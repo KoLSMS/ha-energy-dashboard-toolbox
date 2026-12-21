@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.0-alpha.11 (2026-12-21)
+
+### Changed
+- Moved **Check again / Erneut prüfen** out of the far-right corner and placed it directly in the left-aligned action toolbar right beside the summary and fix controls.
+
 ## v0.2.0-alpha.10 (2026-12-21)
 
 ### Added

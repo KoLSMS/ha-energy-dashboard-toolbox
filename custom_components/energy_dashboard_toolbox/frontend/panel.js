@@ -957,19 +957,16 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       : null;
     return `
       <div class="card">
-        <div class="card-header">
-          <div>
-            <h3>${t.scanTitle}</h3>
-            <p class="muted" style="margin:4px 0 0">
-              ${scannedAt ? `${t.lastScanned}: <strong>${this._esc(scannedAt)}</strong> · ` : ""}${this._scanResult.anomaly_count} ${t.foundAnomalies} ${this._scanResult.scanned_statistics} ${t.statsUnit}.
-            </p>
-          </div>
-          <button class="btn" id="btn-scan" ${this._busy ? "disabled" : ""}>${this._busy ? t.scanning : t.rescanBtn}</button>
-        </div>
+        <h3 style="margin-bottom:4px">${t.scanTitle}</h3>
+        <p class="muted" style="margin:0 0 14px">
+          ${scannedAt ? `${t.lastScanned}: <strong>${this._esc(scannedAt)}</strong> · ` : ""}${this._scanResult.anomaly_count} ${t.foundAnomalies} ${this._scanResult.scanned_statistics} ${t.statsUnit}.
+        </p>
         ${plan.length === 0 ? `
-          <div class="preview-box">${this._esc(t.allClean)}</div>
+          <div class="preview-box" style="margin-bottom:12px">${this._esc(t.allClean)}</div>
+          <button class="btn primary" id="btn-scan" ${this._busy ? "disabled" : ""}>${this._busy ? t.scanning : t.rescanBtn}</button>
         ` : `
-          <div class="toolbar" style="margin-top:12px">
+          <div class="toolbar">
+            <button class="btn" id="btn-scan" ${this._busy ? "disabled" : ""}>${this._busy ? t.scanning : t.rescanBtn}</button>
             <label>${t.strategyLabel}:
               <select id="strategy-select">
                 <option value="remove_spike" ${this._strategy === "remove_spike" ? "selected" : ""}>${t.strategies.remove_spike}</option>
@@ -1239,7 +1236,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.2.0-alpha.10")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.2.0-alpha.11")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       <div class="tabs">
