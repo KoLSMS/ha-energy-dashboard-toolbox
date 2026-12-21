@@ -11,5 +11,5 @@
   "iot_class": "calculated",
   "issue_tracker": "https://github.com/KoLSMS/ha-energy-dashboard-toolbox/issues",
   "requirements": [],
-  "version": "0.1.0-alpha.5"
+  "version": "0.1.0-alpha.6"
 }

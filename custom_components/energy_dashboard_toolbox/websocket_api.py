@@ -34,6 +34,7 @@ from .const import (
 )
 from .core.backup import (
     create_backup,
+    delete_backup,
     find_newer_overlapping_backups,
     list_backups,
     load_backup,
@@ -95,6 +96,8 @@ def async_register_websocket_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_spike_scan)
     websocket_api.async_register_command(hass, ws_spike_fix)
     websocket_api.async_register_command(hass, ws_backups_list)
+    websocket_api.async_register_command(hass, ws_backup_create)
+    websocket_api.async_register_command(hass, ws_backup_delete)
     websocket_api.async_register_command(hass, ws_backup_undo)
     websocket_api.async_register_command(hass, ws_settings_update)
 
@@ -343,6 +346,92 @@ async def ws_backups_list(
         msg["id"],
         {"backups": [r.to_summary_dict() for r in records]},
     )
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/backup_create",
+    }
+)
+@websocket_api.async_response
+async def ws_backup_create(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Create a manual atomic snapshot of the latest state/sum of Energy Dashboard statistics."""
+    opts = _current_options(hass)
+    stat_ids = await async_get_energy_dashboard_statistic_ids(hass)
+    series_map = await async_load_statistics_series(
+        hass, stat_ids, start_time=None, table=TABLE_STATISTICS
+    )
+
+    entries: list[BackupEntry] = []
+    for stat_id, series in sorted(series_map.items()):
+        if not series.points:
+            continue
+        latest = series.points[-1]
+        entries.append(
+            BackupEntry(
+                statistic_id=stat_id,
+                table=TABLE_STATISTICS,
+                unit_of_measurement=series.unit_of_measurement,
+                start_ts=latest.start_ts,
+                old_state=latest.state,
+                new_state=latest.state,
+                old_sum=latest.sum,
+                applied_adjustment=0.0,
+                state_updated=False,
+            )
+        )
+
+    backup_dir = _backup_dir(hass)
+    record = await hass.async_add_executor_job(
+        lambda: create_backup(
+            backup_dir,
+            module="manual",
+            strategy="manual_snapshot",
+            update_state=False,
+            entries=entries,
+        )
+    )
+    await hass.async_add_executor_job(
+        lambda: prune_backups(
+            backup_dir,
+            max_count=opts[CONF_BACKUP_RETENTION_COUNT],
+            max_age_days=opts[CONF_BACKUP_RETENTION_DAYS],
+        )
+    )
+    connection.send_result(msg["id"], {"backup": record.to_summary_dict()})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/backup_delete",
+        vol.Required("backup_id"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_backup_delete(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Delete a stored backup snapshot by ID."""
+    backup_id = str(msg["backup_id"])
+    try:
+        deleted = await hass.async_add_executor_job(
+            delete_backup, _backup_dir(hass), backup_id
+        )
+    except ValueError as err:
+        connection.send_error(msg["id"], "invalid_id", str(err))
+        return
+    if not deleted:
+        connection.send_error(msg["id"], "not_found", f"Backup not found: {backup_id}")
+        return
+    connection.send_result(msg["id"], {"deleted": True, "backup_id": backup_id})
 
 
 @websocket_api.require_admin

@@ -35,8 +35,18 @@ const STRINGS = {
     foundAnomalies: "anomalies detected across",
     statsUnit: "statistics",
     backupsTitle: "Unified Backup & Undo History",
-    noBackups: "No backups created yet. Every write operation automatically stores an atomic snapshot.",
+    createBackupBtn: "Create backup now",
+    creatingBackup: "Creating backup...",
+    backupCreated: "Backup created: {id} ({n} statistics)",
+    noBackups: "No backups created yet. Every write operation automatically stores an atomic snapshot — or create one manually above.",
+    colCreated: "Created",
+    colModule: "Type",
+    colStrategy: "Action",
+    colEntries: "Items",
     undoBtn: "Undo",
+    deleteBtn: "Delete",
+    confirmDelete: "Permanently delete backup {id}?",
+    snapshotBadge: "Snapshot",
     reverted: "Reverted",
     active: "Active",
     saveBtn: "Save settings",
@@ -86,8 +96,18 @@ const STRINGS = {
     foundAnomalies: "Anomalien gefunden in",
     statsUnit: "Statistiken",
     backupsTitle: "Zentraler Backup- & Undo-Verlauf",
-    noBackups: "Noch keine Backups vorhanden. Jeder Schreibvorgang legt automatisch einen atomaren Snapshot an.",
+    createBackupBtn: "Jetzt Backup erstellen",
+    creatingBackup: "Backup wird erstellt...",
+    backupCreated: "Backup erstellt: {id} ({n} Statistiken)",
+    noBackups: "Noch keine Backups vorhanden. Jeder Schreibvorgang legt automatisch einen atomaren Snapshot an – oder erstelle oben direkt manuell eines.",
+    colCreated: "Erstellt",
+    colModule: "Typ",
+    colStrategy: "Aktion",
+    colEntries: "Einträge",
     undoBtn: "Rückgängig",
+    deleteBtn: "Löschen",
+    confirmDelete: "Backup {id} endgültig löschen?",
+    snapshotBadge: "Snapshot",
     reverted: "Zurückgerollt",
     active: "Aktiv",
     saveBtn: "Einstellungen speichern",
@@ -218,6 +238,48 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       this._showToast(`Applied ${res.applied} fix(es). Backup: ${res.backup_id}`);
       await this._loadOverview();
       await this._runScan();
+    } catch (err) {
+      this._showToast(err.message || String(err), true);
+    } finally {
+      this._busy = false;
+      this._render();
+    }
+  }
+
+  async _createBackup() {
+    const t = this._t();
+    this._busy = true;
+    this._render();
+    try {
+      const res = await this._hass.callWS({
+        type: "energy_dashboard_toolbox/backup_create",
+      });
+      const b = res.backup;
+      this._showToast(
+        t.backupCreated.replace("{id}", b.backup_id).replace("{n}", String(b.entry_count))
+      );
+      await this._loadBackups();
+      await this._loadOverview();
+    } catch (err) {
+      this._showToast(err.message || String(err), true);
+    } finally {
+      this._busy = false;
+      this._render();
+    }
+  }
+
+  async _deleteBackup(backupId) {
+    const t = this._t();
+    if (!window.confirm(t.confirmDelete.replace("{id}", backupId))) return;
+    this._busy = true;
+    this._render();
+    try {
+      await this._hass.callWS({
+        type: "energy_dashboard_toolbox/backup_delete",
+        backup_id: backupId,
+      });
+      await this._loadBackups();
+      await this._loadOverview();
     } catch (err) {
       this._showToast(err.message || String(err), true);
     } finally {
@@ -371,26 +433,42 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
   }
 
   _renderBackups(t) {
+    const fmtDate = (iso) => {
+      try {
+        return new Date(iso).toLocaleString(this._hass?.language || "en");
+      } catch {
+        return iso;
+      }
+    };
     return `
       <div class="card">
-        <h3>${t.backupsTitle}</h3>
+        <div class="card-header">
+          <h3>${t.backupsTitle}</h3>
+          <button class="btn primary" id="btn-create-backup" ${this._busy ? "disabled" : ""}>${this._busy ? t.creatingBackup : t.createBackupBtn}</button>
+        </div>
         ${this._backups.length === 0 ? `<p class="muted">${t.noBackups}</p>` : `
           <div class="table-wrap">
             <table>
               <thead>
-                <tr><th>ID</th><th>Module</th><th>Strategy</th><th>Entries</th><th>Status</th><th></th></tr>
+                <tr><th>${t.colCreated}</th><th>ID</th><th>${t.colModule}</th><th>${t.colStrategy}</th><th>${t.colEntries}</th><th>${t.colStatus}</th><th></th></tr>
               </thead>
               <tbody>
-                ${this._backups.map((b) => `
+                ${this._backups.map((b) => {
+                  const isManual = b.strategy === "manual_snapshot" || b.module === "manual";
+                  return `
                   <tr>
+                    <td>${this._esc(fmtDate(b.created_at))}</td>
                     <td class="mono">${this._esc(b.backup_id)}</td>
                     <td>${this._esc(b.module || "spike_cleaner")}</td>
                     <td>${this._esc(b.strategy)}</td>
                     <td>${b.entry_count}</td>
-                    <td><span class="badge ${b.reverted_at ? "muted-b" : "ok"}">${b.reverted_at ? t.reverted : t.active}</span></td>
-                    <td>${b.reverted_at ? "" : `<button class="btn" data-undo="${this._esc(b.backup_id)}" ${this._busy ? "disabled" : ""}>${t.undoBtn}</button>`}</td>
-                  </tr>
-                `).join("")}
+                    <td><span class="badge ${b.reverted_at ? "muted-b" : isManual ? "info" : "ok"}">${b.reverted_at ? t.reverted : isManual ? t.snapshotBadge : t.active}</span></td>
+                    <td class="actions-cell">
+                      ${(!isManual && !b.reverted_at) ? `<button class="btn" data-undo="${this._esc(b.backup_id)}" ${this._busy ? "disabled" : ""}>${t.undoBtn}</button>` : ""}
+                      <button class="btn" data-delete="${this._esc(b.backup_id)}" ${this._busy ? "disabled" : ""}>${t.deleteBtn}</button>
+                    </td>
+                  </tr>`;
+                }).join("")}
               </tbody>
             </table>
           </div>
@@ -465,8 +543,12 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         .mono { font-family: monospace; font-size: 12px; }
         .badge { padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }
         .badge.ok { background: rgba(76,175,80,0.18); color: #4caf50; }
+        .badge.info { background: rgba(3,169,244,0.18); color: #03a9f4; }
         .badge.warn { background: rgba(255,152,0,0.18); color: #ff9800; }
         .badge.muted-b { background: rgba(158,158,158,0.2); color: var(--secondary-text-color); }
+        .card-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+        .card-header h3 { margin: 0; }
+        .actions-cell { display: flex; gap: 6px; justify-content: flex-end; }
         .chk { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
         .chk.block { display: flex; margin-bottom: 8px; }
         .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin: 14px 0; }
@@ -476,7 +558,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.1.0-alpha.5")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.1.0-alpha.6")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       <div class="tabs">
@@ -504,8 +586,13 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         this._render();
       });
     });
+    const createBackupBtn = this.shadowRoot.querySelector("#btn-create-backup");
+    if (createBackupBtn) createBackupBtn.addEventListener("click", () => this._createBackup());
     this.shadowRoot.querySelectorAll("[data-undo]").forEach((btn) => {
       btn.addEventListener("click", () => this._undoBackup(btn.dataset.undo));
+    });
+    this.shadowRoot.querySelectorAll("[data-delete]").forEach((btn) => {
+      btn.addEventListener("click", () => this._deleteBackup(btn.dataset.delete));
     });
     const form = this.shadowRoot.querySelector("#settings-form");
     if (form) form.addEventListener("submit", (e) => { e.preventDefault(); this._saveSettings(form); });

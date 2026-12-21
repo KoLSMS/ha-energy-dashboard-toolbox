@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.1.0-alpha.6 (2026-12-21)
+
+### Added
+- **Create backup now** button directly in the **Backups & Undo** tab (`energy_dashboard_toolbox/backup_create`) — creates an immediate atomic JSON snapshot of the latest state and cumulative `sum` for all Energy Dashboard statistics.
+- **Delete backup** button (`energy_dashboard_toolbox/backup_delete`) and localized creation timestamps in the backup table.
+- Visual `Snapshot` badge to distinguish manual snapshots from undoable adjustment backups.
+
 ## v0.1.0-alpha.5 (2026-12-21)
 
 ### Added
