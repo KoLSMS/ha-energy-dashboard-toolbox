@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.1.0-alpha.4 (2026-12-21)
+
+### Changed
+- **Instant setup:** Adding **Energy Dashboard Toolbox** now creates the integration entry immediately with no empty confirmation dialog in between.
+
 ## v0.1.0-alpha.3 (2026-12-21)
 
 ### Changed
