@@ -96,6 +96,7 @@ def async_register_websocket_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_spike_scan)
     websocket_api.async_register_command(hass, ws_spike_fix)
     websocket_api.async_register_command(hass, ws_backups_list)
+    websocket_api.async_register_command(hass, ws_backup_details)
     websocket_api.async_register_command(hass, ws_backup_create)
     websocket_api.async_register_command(hass, ws_backup_delete)
     websocket_api.async_register_command(hass, ws_backup_undo)
@@ -345,6 +346,44 @@ async def ws_backups_list(
     connection.send_result(
         msg["id"],
         {"backups": [r.to_summary_dict() for r in records]},
+    )
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/backup_details",
+        vol.Required("backup_id"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_backup_details(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Return full entry details for a stored backup/snapshot."""
+    backup_id = str(msg["backup_id"])
+    try:
+        record = await hass.async_add_executor_job(load_backup, _backup_dir(hass), backup_id)
+    except (FileNotFoundError, ValueError) as err:
+        connection.send_error(msg["id"], "not_found", str(err))
+        return
+
+    entries = []
+    for entry in record.entries:
+        row = entry.to_dict()
+        row["local_time"] = _format_local_time(entry.start_ts)
+        entries.append(row)
+
+    connection.send_result(
+        msg["id"],
+        {
+            "backup_id": record.backup_id,
+            "module": record.module,
+            "strategy": record.strategy,
+            "entries": entries,
+        },
     )
 
 

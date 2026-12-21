@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.1.0-alpha.11 (2026-12-21)
+
+### Added
+- Expandable disclosure triangle (`▸` / `▾`) at the start of each row in **Statistics Backups & Undo** to inspect all stored sensors (`statistic_id`, timestamp, state / old → new, cumulative `sum`, and adjustment) on demand via `energy_dashboard_toolbox/backup_details`.
+
 ## v0.1.0-alpha.10 (2026-12-21)
 
 ### Fixed

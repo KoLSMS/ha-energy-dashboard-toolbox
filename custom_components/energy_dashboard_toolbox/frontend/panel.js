@@ -49,6 +49,12 @@ const STRINGS = {
     srcToolbox: "Energy Toolbox",
     srcHa: "Home Assistant",
     colCreated: "Created",
+    colTime: "Time",
+    colState: "State",
+    colSum: "Sum",
+    colAdjustment: "Adjustment",
+    loadingDetails: "Loading entries...",
+    noDetails: "No entries stored in this snapshot.",
     colModule: "Type",
     colStrategy: "Action",
     colEntries: "Items",
@@ -119,6 +125,12 @@ const STRINGS = {
     srcToolbox: "Energy Toolbox",
     srcHa: "Home Assistant",
     colCreated: "Erstellt",
+    colTime: "Zeitpunkt",
+    colState: "Wert (state)",
+    colSum: "Summe (sum)",
+    colAdjustment: "Korrektur",
+    loadingDetails: "Einträge werden geladen...",
+    noDetails: "Keine Einträge in dieser Sicherung vorhanden.",
     colModule: "Typ",
     colStrategy: "Aktion",
     colEntries: "Einträge",
@@ -153,6 +165,8 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this._scanResult = null;
     this._selected = new Set();
     this._backups = [];
+    this._expandedBackups = new Set();
+    this._backupDetails = {};
     this._haBackups = [];
     this._busy = false;
     this._toast = null;
@@ -293,6 +307,29 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       this._busy = false;
       this._render();
     }
+  }
+
+  async _toggleBackupDetails(backupId) {
+    if (this._expandedBackups.has(backupId)) {
+      this._expandedBackups.delete(backupId);
+      this._render();
+      return;
+    }
+    this._expandedBackups.add(backupId);
+    if (!this._backupDetails[backupId]) {
+      this._render();
+      try {
+        const res = await this._hass.callWS({
+          type: "energy_dashboard_toolbox/backup_details",
+          backup_id: backupId,
+        });
+        this._backupDetails[backupId] = res.entries || [];
+      } catch (err) {
+        this._backupDetails[backupId] = [];
+        this._showToast(err.message || String(err), true);
+      }
+    }
+    this._render();
   }
 
   async _deleteBackup(backupId) {
@@ -481,13 +518,19 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           <div class="table-wrap">
             <table>
               <thead>
-                <tr><th>${t.colCreated}</th><th>ID</th><th>${t.colModule}</th><th>${t.colStrategy}</th><th>${t.colEntries}</th><th>${t.colStatus}</th><th></th></tr>
+                <tr><th class="expand-col"></th><th>${t.colCreated}</th><th>ID</th><th>${t.colModule}</th><th>${t.colStrategy}</th><th>${t.colEntries}</th><th>${t.colStatus}</th><th></th></tr>
               </thead>
               <tbody>
                 ${this._backups.map((b) => {
                   const isManual = b.strategy === "manual_snapshot" || b.module === "manual";
+                  const isExpanded = this._expandedBackups.has(b.backup_id);
+                  const details = this._backupDetails[b.backup_id];
+                  const fmtNum = (v, unit) => v === null || v === undefined ? "—" : `${Number(v).toLocaleString(this._hass?.language || "en", { maximumFractionDigits: 4 })}${unit ? " " + unit : ""}`;
                   return `
                   <tr>
+                    <td class="expand-col">
+                      <button class="expand-btn" data-toggle="${this._esc(b.backup_id)}" aria-expanded="${isExpanded}" title="Details">${isExpanded ? "▾" : "▸"}</button>
+                    </td>
                     <td>${this._esc(fmtDate(b.created_at))}</td>
                     <td class="mono">${this._esc(b.backup_id)}</td>
                     <td>${this._esc(b.module || "spike_cleaner")}</td>
@@ -498,7 +541,36 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
                       ${(!isManual && !b.reverted_at) ? `<button class="btn" data-undo="${this._esc(b.backup_id)}" ${this._busy ? "disabled" : ""}>${t.undoBtn}</button>` : ""}
                       <button class="btn" data-delete="${this._esc(b.backup_id)}" ${this._busy ? "disabled" : ""}>${t.deleteBtn}</button>
                     </td>
-                  </tr>`;
+                  </tr>
+                  ${isExpanded ? `
+                  <tr class="details-row">
+                    <td colspan="8">
+                      ${details === undefined ? `<div class="details-box muted">${t.loadingDetails}</div>`
+                        : details.length === 0 ? `<div class="details-box muted">${t.noDetails}</div>`
+                        : `<div class="details-box">
+                            <table class="details-table">
+                              <thead>
+                                <tr><th>${t.colStatistic}</th><th>${t.colTime}</th><th>${t.colState}</th><th>${t.colSum}</th>${isManual ? "" : `<th>${t.colAdjustment}</th>`}</tr>
+                              </thead>
+                              <tbody>
+                                ${details.map((d) => {
+                                  const stateStr = (!isManual && d.new_state !== null && d.new_state !== d.old_state)
+                                    ? `${fmtNum(d.old_state, d.unit_of_measurement)} → ${fmtNum(d.new_state, d.unit_of_measurement)}`
+                                    : fmtNum(d.old_state, d.unit_of_measurement);
+                                  return `
+                                  <tr>
+                                    <td class="mono">${this._esc(d.statistic_id)}</td>
+                                    <td class="mono">${this._esc(d.local_time || "")}</td>
+                                    <td class="mono">${this._esc(stateStr)}</td>
+                                    <td class="mono">${this._esc(fmtNum(d.old_sum, d.unit_of_measurement))}</td>
+                                    ${isManual ? "" : `<td class="mono">${this._esc(fmtNum(d.applied_adjustment, d.unit_of_measurement))}</td>`}
+                                  </tr>`;
+                                }).join("")}
+                              </tbody>
+                            </table>
+                          </div>`}
+                    </td>
+                  </tr>` : ""}`;
                 }).join("")}
               </tbody>
             </table>
@@ -620,6 +692,14 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         .card-header h3 { margin: 0; }
         .header-actions { display: flex; flex-wrap: wrap; gap: 8px; }
         .actions-cell { display: flex; gap: 6px; justify-content: flex-end; }
+        .expand-col { width: 28px; padding-right: 4px; text-align: center; }
+        .expand-btn { background: none; border: none; color: var(--secondary-text-color); cursor: pointer; font-size: 15px; line-height: 1; padding: 4px 6px; border-radius: 6px; }
+        .expand-btn:hover { color: var(--primary-text-color); background: var(--secondary-background-color); }
+        .details-row td { padding: 0; border-bottom: 1px solid var(--divider-color); }
+        .details-box { background: var(--secondary-background-color); padding: 10px 14px 10px 36px; max-height: 360px; overflow: auto; }
+        .details-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+        .details-table th, .details-table td { padding: 5px 8px; border-bottom: 1px solid var(--divider-color); }
+        .details-table tr:last-child td { border-bottom: none; }
         .chk { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
         .chk.block { display: flex; margin-bottom: 8px; }
         .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin: 14px 0; }
@@ -629,7 +709,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.1.0-alpha.10")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.1.0-alpha.11")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       <div class="tabs">
@@ -664,6 +744,9 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     });
     const createBackupBtn = this.shadowRoot.querySelector("#btn-create-backup");
     if (createBackupBtn) createBackupBtn.addEventListener("click", () => this._createBackup());
+    this.shadowRoot.querySelectorAll("[data-toggle]").forEach((btn) => {
+      btn.addEventListener("click", () => this._toggleBackupDetails(btn.dataset.toggle));
+    });
     this.shadowRoot.querySelectorAll("[data-undo]").forEach((btn) => {
       btn.addEventListener("click", () => this._undoBackup(btn.dataset.undo));
     });
