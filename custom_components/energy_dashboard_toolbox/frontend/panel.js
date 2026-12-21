@@ -41,6 +41,13 @@ const STRINGS = {
     creatingBackup: "Saving snapshot...",
     backupCreated: "Snapshot saved: {id} ({n} statistics)",
     noBackups: "No entries yet. Every change to your energy statistics is saved here automatically so you can undo it — or save the current state using the button on the right.",
+    haBackupsTitle: "Existing Home Assistant Backups",
+    haBackupsEmpty: "No Home Assistant backups found (or backup API unavailable).",
+    colName: "Name",
+    colSource: "Source",
+    colSize: "Size",
+    srcToolbox: "Energy Toolbox",
+    srcHa: "Home Assistant",
     colCreated: "Created",
     colModule: "Type",
     colStrategy: "Action",
@@ -104,6 +111,13 @@ const STRINGS = {
     creatingBackup: "Wird gespeichert...",
     backupCreated: "Stand gespeichert: {id} ({n} Statistiken)",
     noBackups: "Noch keine Einträge vorhanden. Vor jeder Änderung an deinen Energiestatistiken wird hier automatisch eine Sicherung abgelegt – oder speichere den aktuellen Stand über den Button rechts.",
+    haBackupsTitle: "Vorhandene Home-Assistant-Backups",
+    haBackupsEmpty: "Keine Home-Assistant-Backups gefunden (oder Backup-API nicht verfügbar).",
+    colName: "Name",
+    colSource: "Quelle",
+    colSize: "Größe",
+    srcToolbox: "Energy Toolbox",
+    srcHa: "Home Assistant",
     colCreated: "Erstellt",
     colModule: "Typ",
     colStrategy: "Aktion",
@@ -139,6 +153,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this._scanResult = null;
     this._selected = new Set();
     this._backups = [];
+    this._haBackups = [];
     this._busy = false;
     this._toast = null;
     this._strategy = "remove_spike";
@@ -195,6 +210,14 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       this._backups = res.backups || [];
     } catch (err) {
       this._showToast(err.message || String(err), true);
+    }
+    try {
+      const haRes = await this._hass.callWS({ type: "backup/info" });
+      const list = Array.isArray(haRes?.backups) ? haRes.backups : [];
+      list.sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
+      this._haBackups = list;
+    } catch {
+      this._haBackups = [];
     }
     this._render();
   }
@@ -386,6 +409,39 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </div>
         `}
       </div>
+      <div class="card" style="margin-top:16px">
+        <div class="card-header">
+          <h3>${t.haBackupsTitle}</h3>
+          <span class="badge muted-b">${this._haBackups.length}</span>
+        </div>
+        ${this._haBackups.length === 0 ? `<p class="muted">${t.haBackupsEmpty}</p>` : `
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>${t.colCreated}</th><th>${t.colName}</th><th>${t.colSource}</th><th>${t.colSize}</th></tr>
+              </thead>
+              <tbody>
+                ${this._haBackups.map((hb) => {
+                  const name = String(hb.name || hb.backup_id || "Backup");
+                  const isToolbox = /energy\s*(dashboard\s*)?toolbox/i.test(name);
+                  const rawSize = hb.size ?? hb.size_bytes ?? null;
+                  const sizeLabel = rawSize === null ? "—"
+                    : rawSize > 1073741824 ? `${(rawSize / 1073741824).toFixed(2)} GB`
+                    : rawSize > 1048576 ? `${(rawSize / 1048576).toFixed(1)} MB`
+                    : `${rawSize} MB`;
+                  return `
+                  <tr>
+                    <td>${this._esc(hb.date ? fmtDate(hb.date) : "—")}</td>
+                    <td>${this._esc(name)}</td>
+                    <td><span class="badge ${isToolbox ? "info" : "muted-b"}">${isToolbox ? t.srcToolbox : t.srcHa}</span></td>
+                    <td class="mono">${this._esc(sizeLabel)}</td>
+                  </tr>`;
+                }).join("")}
+              </tbody>
+            </table>
+          </div>
+        `}
+      </div>
     `;
   }
 
@@ -433,6 +489,39 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           ` : `<p class="muted">${t.noIssues}</p>`}
         `}
       </div>
+      <div class="card" style="margin-top:16px">
+        <div class="card-header">
+          <h3>${t.haBackupsTitle}</h3>
+          <span class="badge muted-b">${this._haBackups.length}</span>
+        </div>
+        ${this._haBackups.length === 0 ? `<p class="muted">${t.haBackupsEmpty}</p>` : `
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>${t.colCreated}</th><th>${t.colName}</th><th>${t.colSource}</th><th>${t.colSize}</th></tr>
+              </thead>
+              <tbody>
+                ${this._haBackups.map((hb) => {
+                  const name = String(hb.name || hb.backup_id || "Backup");
+                  const isToolbox = /energy\s*(dashboard\s*)?toolbox/i.test(name);
+                  const rawSize = hb.size ?? hb.size_bytes ?? null;
+                  const sizeLabel = rawSize === null ? "—"
+                    : rawSize > 1073741824 ? `${(rawSize / 1073741824).toFixed(2)} GB`
+                    : rawSize > 1048576 ? `${(rawSize / 1048576).toFixed(1)} MB`
+                    : `${rawSize} MB`;
+                  return `
+                  <tr>
+                    <td>${this._esc(hb.date ? fmtDate(hb.date) : "—")}</td>
+                    <td>${this._esc(name)}</td>
+                    <td><span class="badge ${isToolbox ? "info" : "muted-b"}">${isToolbox ? t.srcToolbox : t.srcHa}</span></td>
+                    <td class="mono">${this._esc(sizeLabel)}</td>
+                  </tr>`;
+                }).join("")}
+              </tbody>
+            </table>
+          </div>
+        `}
+      </div>
     `;
   }
 
@@ -475,6 +564,39 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
                       ${(!isManual && !b.reverted_at) ? `<button class="btn" data-undo="${this._esc(b.backup_id)}" ${this._busy ? "disabled" : ""}>${t.undoBtn}</button>` : ""}
                       <button class="btn" data-delete="${this._esc(b.backup_id)}" ${this._busy ? "disabled" : ""}>${t.deleteBtn}</button>
                     </td>
+                  </tr>`;
+                }).join("")}
+              </tbody>
+            </table>
+          </div>
+        `}
+      </div>
+      <div class="card" style="margin-top:16px">
+        <div class="card-header">
+          <h3>${t.haBackupsTitle}</h3>
+          <span class="badge muted-b">${this._haBackups.length}</span>
+        </div>
+        ${this._haBackups.length === 0 ? `<p class="muted">${t.haBackupsEmpty}</p>` : `
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>${t.colCreated}</th><th>${t.colName}</th><th>${t.colSource}</th><th>${t.colSize}</th></tr>
+              </thead>
+              <tbody>
+                ${this._haBackups.map((hb) => {
+                  const name = String(hb.name || hb.backup_id || "Backup");
+                  const isToolbox = /energy\s*(dashboard\s*)?toolbox/i.test(name);
+                  const rawSize = hb.size ?? hb.size_bytes ?? null;
+                  const sizeLabel = rawSize === null ? "—"
+                    : rawSize > 1073741824 ? `${(rawSize / 1073741824).toFixed(2)} GB`
+                    : rawSize > 1048576 ? `${(rawSize / 1048576).toFixed(1)} MB`
+                    : `${rawSize} MB`;
+                  return `
+                  <tr>
+                    <td>${this._esc(hb.date ? fmtDate(hb.date) : "—")}</td>
+                    <td>${this._esc(name)}</td>
+                    <td><span class="badge ${isToolbox ? "info" : "muted-b"}">${isToolbox ? t.srcToolbox : t.srcHa}</span></td>
+                    <td class="mono">${this._esc(sizeLabel)}</td>
                   </tr>`;
                 }).join("")}
               </tbody>
@@ -567,7 +689,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.1.0-alpha.8")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.1.0-alpha.9")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       <div class="tabs">

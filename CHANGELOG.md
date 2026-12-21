@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.1.0-alpha.9 (2026-12-21)
+
+### Added
+- **Existing Home Assistant Backups** list directly in the **Backups & Undo** tab (via Home Assistant's `backup/info` API), clearly marking each entry as **Energy Toolbox** or **Home Assistant** alongside date and size.
+
 ## v0.1.0-alpha.8 (2026-12-21)
 
 ### Changed
