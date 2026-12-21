@@ -1,9 +1,9 @@
-/* Energy Dashboard Toolbox - Sidebar Panel (v0.1.0-alpha.1) */
+/* Energy Dashboard Toolbox - Sidebar Panel */
 
 const STRINGS = {
   en: {
     title: "Energy Dashboard Toolbox",
-    subtitle: "Unified toolkit for Home Assistant Energy Dashboard & Long-Term Statistics",
+    subtitle: "All-in-one toolkit for the Home Assistant Energy Dashboard & Long-Term Statistics",
     alphaBadge: "ALPHA",
     tabs: {
       overview: "Overview",
@@ -14,9 +14,8 @@ const STRINGS = {
       settings: "Settings",
     },
     kpiSources: "Energy Sources",
-    kpiModules: "Active Modules",
-    kpiBackups: "Atomic Backups",
-    kpiIssues: "Health Hints",
+    kpiBackups: "Statistics Backups",
+    kpiIssues: "Hints",
     healthTitle: "Energy Dashboard Health Check",
     colCategory: "Category",
     colStatistic: "Statistic ID",
@@ -25,11 +24,39 @@ const STRINGS = {
     colStatus: "Status",
     yes: "Configured",
     no: "Missing",
-    noIssues: "No health issues detected.",
+    statusOk: "OK",
+    statusWarning: "Warning",
+    statusInfo: "Info",
+    categories: {
+      grid_from: "Grid consumption",
+      grid_to: "Return to grid",
+      solar: "Solar",
+      battery: "Battery",
+      gas: "Gas",
+      water: "Water",
+    },
+    strategies: {
+      remove_spike: "Remove spike (set delta to 0)",
+      interpolate: "Interpolate from neighbors",
+      accept_reset: "Accept meter reset",
+    },
+    modules: {
+      manual: "Manual",
+      spike_cleaner: "Statistics Cleanup",
+      cost_backfill: "Historic Costs",
+      base_fee: "Base Fees",
+    },
+    actions: {
+      manual_snapshot: "Snapshot saved",
+      remove_spike: "Spike removed",
+      interpolate: "Interpolated",
+      accept_reset: "Reset accepted",
+    },
+    noIssues: "No issues detected.",
     scanBtn: "Scan Energy Dashboard",
     scanning: "Scanning...",
     strategyLabel: "Repair strategy",
-    applySelected: "Repair selected (with backup)",
+    applySelected: "Repair selected (with undo backup)",
     updateStateLabel: "Also smooth state column",
     noAnomalies: "Run a scan to detect spikes, zero drops, negative jumps, or outliers.",
     foundAnomalies: "anomalies detected across",
@@ -53,6 +80,7 @@ const STRINGS = {
     colState: "State",
     colSum: "Sum",
     colAdjustment: "Adjustment",
+    colDelta: "Delta",
     loadingDetails: "Loading entries...",
     noDetails: "No entries stored in this snapshot.",
     colModule: "Type",
@@ -66,16 +94,15 @@ const STRINGS = {
     active: "Active",
     saveBtn: "Save settings",
     saved: "Settings saved.",
-    enabledModules: "Enabled modules",
     lookbackDays: "Default lookback (days, 0 = entire history)",
-    retentionCount: "Max backups kept",
+    retentionCount: "Max statistics backups kept",
     retentionDays: "Backup retention (days)",
     costRoadmapTitle: "Historic Costs — Alpha Status",
     costRoadmapBody: "The price-period engine (incl. HT/NT off-peak windows) is ready in the core. The interactive period editor and monthly breakdown chart are planned for the next alpha release.",
     feeRoadmapTitle: "Base Fees — Alpha Status",
     feeRoadmapBody: "The DST- and leap-year-aware base fee calculator (daily, monthly, yearly; pro-rata & lump sum) is ready in the core. The interactive fee-period manager is planned for the next alpha release.",
-    confirmFix: "Apply repair to {n} selected anomalies? An atomic backup will be created first.",
-    confirmUndo: "Revert backup {id}? This will adjust the affected Long-Term Statistics back.",
+    confirmFix: "Apply repair to {n} selected anomalies? A statistics backup will be created automatically first.",
+    confirmUndo: "Revert entry {id}? The affected Long-Term Statistics will be restored.",
   },
   de: {
     title: "Energy Dashboard Toolbox",
@@ -90,10 +117,9 @@ const STRINGS = {
       settings: "Einstellungen",
     },
     kpiSources: "Energiequellen",
-    kpiModules: "Aktive Module",
-    kpiBackups: "Atomare Backups",
-    kpiIssues: "Health-Hinweise",
-    healthTitle: "Energiedashboard Health-Check",
+    kpiBackups: "Statistik-Sicherungen",
+    kpiIssues: "Hinweise",
+    healthTitle: "Energiedashboard-Prüfung",
     colCategory: "Kategorie",
     colStatistic: "Statistik-ID",
     colUnit: "Einheit",
@@ -101,11 +127,39 @@ const STRINGS = {
     colStatus: "Status",
     yes: "Konfiguriert",
     no: "Fehlt",
+    statusOk: "OK",
+    statusWarning: "Warnung",
+    statusInfo: "Hinweis",
+    categories: {
+      grid_from: "Strombezug",
+      grid_to: "Einspeisung",
+      solar: "Solar",
+      battery: "Batterie",
+      gas: "Gas",
+      water: "Wasser",
+    },
+    strategies: {
+      remove_spike: "Spike entfernen (Differenz auf 0)",
+      interpolate: "Aus Nachbarwerten interpolieren",
+      accept_reset: "Zähler-Reset akzeptieren",
+    },
+    modules: {
+      manual: "Manuell",
+      spike_cleaner: "Statistik-Bereinigung",
+      cost_backfill: "Historische Kosten",
+      base_fee: "Grundgebühren",
+    },
+    actions: {
+      manual_snapshot: "Stand gesichert",
+      remove_spike: "Spike entfernt",
+      interpolate: "Interpoliert",
+      accept_reset: "Reset akzeptiert",
+    },
     noIssues: "Keine Auffälligkeiten gefunden.",
     scanBtn: "Energiedashboard scannen",
     scanning: "Scanne...",
     strategyLabel: "Reparatur-Strategie",
-    applySelected: "Ausgewählte reparieren (mit Backup)",
+    applySelected: "Ausgewählte reparieren (mit Sicherung)",
     updateStateLabel: "State-Spalte ebenfalls glätten",
     noAnomalies: "Starte einen Scan, um Spikes, 0-Einbrüche, negative Sprünge oder Ausreißer zu finden.",
     foundAnomalies: "Anomalien gefunden in",
@@ -129,6 +183,7 @@ const STRINGS = {
     colState: "Wert (state)",
     colSum: "Summe (sum)",
     colAdjustment: "Korrektur",
+    colDelta: "Abweichung",
     loadingDetails: "Einträge werden geladen...",
     noDetails: "Keine Einträge in dieser Sicherung vorhanden.",
     colModule: "Typ",
@@ -142,16 +197,15 @@ const STRINGS = {
     active: "Aktiv",
     saveBtn: "Einstellungen speichern",
     saved: "Einstellungen gespeichert.",
-    enabledModules: "Aktivierte Module",
     lookbackDays: "Standard-Rückblick (Tage, 0 = gesamte Historie)",
-    retentionCount: "Max. gespeicherte Backups",
-    retentionDays: "Aufbewahrung (Tage)",
+    retentionCount: "Max. Statistik-Sicherungen",
+    retentionDays: "Aufbewahrung der Sicherungen (Tage)",
     costRoadmapTitle: "Historische Kosten — Alpha-Status",
     costRoadmapBody: "Die Preisperioden-Logik (inkl. HT/NT-Zeitfenster) ist im Kern bereits fertig. Der interaktive Perioden-Editor mit Monatsvorschau folgt im nächsten Alpha-Release.",
     feeRoadmapTitle: "Grundgebühren — Alpha-Status",
-    feeRoadmapBody: "Der DST- und schaltjahrsichere Grundgebühren-Rechner (täglich, monatlich, jährlich; anteilig & Stichtag) ist im Kern bereits fertig. Der interaktive Perioden-Manager folgt im nächsten Alpha-Release.",
-    confirmFix: "Reparatur für {n} ausgewählte Anomalien anwenden? Vorher wird automatisch ein Backup erstellt.",
-    confirmUndo: "Backup {id} rückgängig machen? Die betroffenen Langzeitstatistiken werden zurückgestellt.",
+    feeRoadmapBody: "Der sommer-/winterzeit- und schaltjahrsichere Grundgebühren-Rechner (täglich, monatlich, jährlich; anteilig & Stichtag) ist im Kern bereits fertig. Der interaktive Perioden-Manager folgt im nächsten Alpha-Release.",
+    confirmFix: "Reparatur für {n} ausgewählte Anomalien anwenden? Vorher wird automatisch eine Sicherung erstellt.",
+    confirmUndo: "Sicherung {id} rückgängig machen? Die betroffenen Langzeitstatistiken werden zurückgestellt.",
   },
 };
 
@@ -428,11 +482,11 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
               <tbody>
                 ${sources.map((s) => `
                   <tr>
-                    <td>${this._esc(s.category)}</td>
+                    <td>${this._esc(t.categories[s.category] || s.category)}</td>
                     <td class="mono">${this._esc(s.statistic_id)}</td>
                     <td>${this._esc(s.unit || "—")}</td>
                     <td>${s.has_cost_tracking ? `<span class="badge ok">${t.yes}</span>` : `<span class="badge warn">${t.no}</span>`}</td>
-                    <td><span class="badge ${s.status === "ok" ? "ok" : "warn"}">${this._esc(s.status)}</span></td>
+                    <td><span class="badge ${s.status === "ok" ? "ok" : "warn"}">${this._esc(s.status === "ok" ? t.statusOk : s.status === "warning" ? t.statusWarning : t.statusInfo)}</span></td>
                   </tr>
                 `).join("")}
               </tbody>
@@ -450,9 +504,9 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         <div class="toolbar">
           <label>${t.strategyLabel}:
             <select id="strategy-select">
-              <option value="remove_spike" ${this._strategy === "remove_spike" ? "selected" : ""}>remove_spike</option>
-              <option value="interpolate" ${this._strategy === "interpolate" ? "selected" : ""}>interpolate</option>
-              <option value="accept_reset" ${this._strategy === "accept_reset" ? "selected" : ""}>accept_reset</option>
+              <option value="remove_spike" ${this._strategy === "remove_spike" ? "selected" : ""}>${t.strategies.remove_spike}</option>
+              <option value="interpolate" ${this._strategy === "interpolate" ? "selected" : ""}>${t.strategies.interpolate}</option>
+              <option value="accept_reset" ${this._strategy === "accept_reset" ? "selected" : ""}>${t.strategies.accept_reset}</option>
             </select>
           </label>
           <label class="chk"><input type="checkbox" id="chk-state" ${this._updateState ? "checked" : ""}/> ${t.updateStateLabel}</label>
@@ -465,7 +519,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
             <div class="table-wrap">
               <table>
                 <thead>
-                  <tr><th></th><th>Time</th><th>Statistic</th><th>Type</th><th>Delta</th><th>Adjustment</th></tr>
+                  <tr><th></th><th>${t.colTime}</th><th>${t.colStatistic}</th><th>${t.colModule}</th><th>${t.colDelta}</th><th>${t.colAdjustment}</th></tr>
                 </thead>
                 <tbody>
                   ${plan.map((p) => {
@@ -527,8 +581,8 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
                     </td>
                     <td>${this._esc(fmtDate(b.created_at))}</td>
                     <td class="mono">${this._esc(b.backup_id)}</td>
-                    <td>${this._esc(b.module || "spike_cleaner")}</td>
-                    <td>${this._esc(b.strategy)}</td>
+                    <td>${this._esc(t.modules[b.module] || b.module || t.modules.spike_cleaner)}</td>
+                    <td>${this._esc(t.actions[b.strategy] || b.strategy)}</td>
                     <td>${b.entry_count}</td>
                     <td><span class="badge ${b.reverted_at ? "muted-b" : isManual ? "info" : "ok"}">${b.reverted_at ? t.reverted : isManual ? t.snapshotBadge : t.active}</span></td>
                     <td class="actions-cell">
@@ -698,7 +752,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.1.0-alpha.12")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.1.0-alpha.13")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       <div class="tabs">

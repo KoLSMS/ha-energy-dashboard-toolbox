@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.1.0-alpha.13 (2026-12-21)
+
+### Changed
+- Full German & English UI copy review and cleanup:
+  - Replaced technical jargon (*Atomic Backups*, *DST*, *Health-Hinweise*) with clear user-facing labels (*Statistics Backups* / *Statistik-Sicherungen*, *sommer-/winterzeit*, *Hints* / *Hinweise*).
+  - Localized raw internal values (`grid_from` → *Strombezug* / *Grid consumption*, `ok` → *OK*, repair strategy dropdown labels, backup module/action labels, and Statistics Cleanup table headers).
+  - Removed unused legacy string keys (`kpiModules`, `enabledModules`).
+
 ## v0.1.0-alpha.12 (2026-12-21)
 
 ### Changed
