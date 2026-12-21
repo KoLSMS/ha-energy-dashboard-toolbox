@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.1.0-alpha.8 (2026-12-21)
+
+### Changed
+- Clarified the **Backups & Undo** tab (`Statistics Backups & Undo`) with an honest note explaining that undo snapshots do not replace a full Home Assistant backup.
+- Renamed the manual snapshot button to **Save current snapshot** / **Aktuellen Stand sichern**.
+
+### Added
+- Added **Open Home Assistant backups** / **Home-Assistant-Backup öffnen** button linking directly to `/config/backup`.
+
 ## v0.1.0-alpha.7 (2026-12-21)
 
 ### Fixed

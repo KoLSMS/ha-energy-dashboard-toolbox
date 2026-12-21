@@ -34,18 +34,20 @@ const STRINGS = {
     noAnomalies: "Run a scan to detect spikes, zero drops, negative jumps, or outliers.",
     foundAnomalies: "anomalies detected across",
     statsUnit: "statistics",
-    backupsTitle: "Unified Backup & Undo History",
-    createBackupBtn: "Create backup now",
-    creatingBackup: "Creating backup...",
-    backupCreated: "Backup created: {id} ({n} statistics)",
-    noBackups: "No backups yet. A backup is created automatically before every change — or create one manually using the button on the right.",
+    backupsTitle: "Statistics Backups & Undo",
+    backupsNote: "All changes to your energy statistics are recorded here so you can undo them anytime. This does not replace a full Home Assistant backup.",
+    openHaBackupsBtn: "Open Home Assistant backups",
+    createBackupBtn: "Save current snapshot",
+    creatingBackup: "Saving snapshot...",
+    backupCreated: "Snapshot saved: {id} ({n} statistics)",
+    noBackups: "No entries yet. Every change to your energy statistics is saved here automatically so you can undo it — or save the current state using the button on the right.",
     colCreated: "Created",
     colModule: "Type",
     colStrategy: "Action",
     colEntries: "Items",
     undoBtn: "Undo",
     deleteBtn: "Delete",
-    confirmDelete: "Permanently delete backup {id}?",
+    confirmDelete: "Permanently delete entry {id}?",
     snapshotBadge: "Snapshot",
     reverted: "Reverted",
     active: "Active",
@@ -95,18 +97,20 @@ const STRINGS = {
     noAnomalies: "Starte einen Scan, um Spikes, 0-Einbrüche, negative Sprünge oder Ausreißer zu finden.",
     foundAnomalies: "Anomalien gefunden in",
     statsUnit: "Statistiken",
-    backupsTitle: "Zentraler Backup- & Undo-Verlauf",
-    createBackupBtn: "Jetzt Backup erstellen",
-    creatingBackup: "Backup wird erstellt...",
-    backupCreated: "Backup erstellt: {id} ({n} Statistiken)",
-    noBackups: "Noch keine Backups vorhanden. Vor jeder Änderung wird automatisch ein Backup erstellt – oder lege über den Button rechts manuell eines an.",
+    backupsTitle: "Statistik-Sicherungen & Undo",
+    backupsNote: "Hier werden alle Änderungen an deinen Energiestatistiken protokolliert, damit du sie jederzeit rückgängig machen kannst. Dies ersetzt kein vollständiges Home-Assistant-Backup.",
+    openHaBackupsBtn: "Home-Assistant-Backup öffnen",
+    createBackupBtn: "Aktuellen Stand sichern",
+    creatingBackup: "Wird gespeichert...",
+    backupCreated: "Stand gespeichert: {id} ({n} Statistiken)",
+    noBackups: "Noch keine Einträge vorhanden. Vor jeder Änderung an deinen Energiestatistiken wird hier automatisch eine Sicherung abgelegt – oder speichere den aktuellen Stand über den Button rechts.",
     colCreated: "Erstellt",
     colModule: "Typ",
     colStrategy: "Aktion",
     colEntries: "Einträge",
     undoBtn: "Rückgängig",
     deleteBtn: "Löschen",
-    confirmDelete: "Backup {id} endgültig löschen?",
+    confirmDelete: "Eintrag {id} endgültig löschen?",
     snapshotBadge: "Snapshot",
     reverted: "Zurückgerollt",
     active: "Aktiv",
@@ -444,8 +448,12 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       <div class="card">
         <div class="card-header">
           <h3>${t.backupsTitle}</h3>
-          <button class="btn primary" id="btn-create-backup" ${this._busy ? "disabled" : ""}>${this._busy ? t.creatingBackup : t.createBackupBtn}</button>
+          <div class="header-actions">
+            <button class="btn" id="btn-open-ha-backups">${t.openHaBackupsBtn}</button>
+            <button class="btn primary" id="btn-create-backup" ${this._busy ? "disabled" : ""}>${this._busy ? t.creatingBackup : t.createBackupBtn}</button>
+          </div>
         </div>
+        <p class="muted" style="margin-top:0">${t.backupsNote}</p>
         ${this._backups.length === 0 ? `<p class="muted">${t.noBackups}</p>` : `
           <div class="table-wrap">
             <table>
@@ -548,6 +556,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         .badge.muted-b { background: rgba(158,158,158,0.2); color: var(--secondary-text-color); }
         .card-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
         .card-header h3 { margin: 0; }
+        .header-actions { display: flex; flex-wrap: wrap; gap: 8px; }
         .actions-cell { display: flex; gap: 6px; justify-content: flex-end; }
         .chk { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
         .chk.block { display: flex; margin-bottom: 8px; }
@@ -558,7 +567,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.1.0-alpha.7")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.1.0-alpha.8")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       <div class="tabs">
@@ -585,6 +594,11 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         else this._selected.delete(e.target.dataset.key);
         this._render();
       });
+    });
+    const openHaBackupsBtn = this.shadowRoot.querySelector("#btn-open-ha-backups");
+    if (openHaBackupsBtn) openHaBackupsBtn.addEventListener("click", () => {
+      window.history.pushState(null, "", "/config/backup");
+      window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
     });
     const createBackupBtn = this.shadowRoot.querySelector("#btn-create-backup");
     if (createBackupBtn) createBackupBtn.addEventListener("click", () => this._createBackup());
