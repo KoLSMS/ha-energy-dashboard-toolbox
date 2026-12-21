@@ -103,8 +103,37 @@ const STRINGS = {
     retentionDays: "Backup retention (days)",
     costRoadmapTitle: "Historic Costs — Alpha Status",
     costRoadmapBody: "The price-period engine (incl. HT/NT off-peak windows) is ready in the core. The interactive period editor and monthly breakdown chart are planned for the next alpha release.",
-    feeRoadmapTitle: "Base Fees — Alpha Status",
-    feeRoadmapBody: "The DST- and leap-year-aware base fee calculator (daily, monthly, yearly; pro-rata & lump sum) is ready in the core. The interactive fee-period manager is planned for the next alpha release.",
+    feeTitle: "Base Fees",
+    feeNativeNote: "Note: Home Assistant is introducing native fixed costs (lump sum from setup onwards) in January. Use this tool if you want hourly pro-rata distribution (no spike on the 1st), retroactive backfilling for past months/years, or date-range tariff history.",
+    feeAddBtn: "Add base fee",
+    feeEmpty: "No base fees configured yet. Click 'Add base fee' to track fixed daily, monthly, or yearly charges for electricity, gas, or water.",
+    feeName: "Name",
+    feeType: "Energy type",
+    feeBookingMode: "Booking mode",
+    feeEnergyTypes: { electricity: "Electricity (kWh)", gas: "Gas (m³)", water: "Water (m³)" },
+    feeBookingModes: { pro_rata: "Pro-rata hourly", lump_sum: "Lump sum (period start)" },
+    feeCycles: { daily: "Daily", monthly: "Monthly", yearly: "Yearly" },
+    feePeriods: "Fee periods",
+    feeAddPeriod: "Add period",
+    feeStart: "Valid from",
+    feeEnd: "Valid until (optional)",
+    feeAmount: "Amount",
+    feeCycle: "Cycle",
+    feeSaveBtn: "Save base fee",
+    feeCancelBtn: "Cancel",
+    feeSaved: "Base fee saved.",
+    feeEditBtn: "Edit",
+    feeLinked: "Linked in Energy Dashboard",
+    feeNotLinked: "Not yet linked",
+    feePreviewBtn: "Preview backfill",
+    feeWriteBtn: "Write costs",
+    feeConfirmWrite: "Write {hours} hourly base fee entries ({cost})? A statistics backup entry will be recorded.",
+    feeConfirmDelete: "Delete base fee '{name}' and remove its two sensors?",
+    feePreviewSummary: "Preview: {hours} h, total {cost}, adjustment {adj}",
+    feeMissingHours: "Warning: {n} hours have no fee period configured — writing is blocked.",
+    feeWritten: "Wrote {hours} hours ({cost}). Backup: {id}",
+    feeActiveNow: "Active",
+    feeSensorsLabel: "Sensors",
     confirmFix: "Apply repair to {n} selected anomalies? A statistics backup will be created automatically first.",
     confirmUndo: "Revert entry {id}? The affected Long-Term Statistics will be restored.",
   },
@@ -210,8 +239,37 @@ const STRINGS = {
     retentionDays: "Aufbewahrung der Sicherungen (Tage)",
     costRoadmapTitle: "Historische Kosten — Alpha-Status",
     costRoadmapBody: "Die Preisperioden-Logik (inkl. HT/NT-Zeitfenster) ist im Kern bereits fertig. Der interaktive Perioden-Editor mit Monatsvorschau folgt im nächsten Alpha-Release.",
-    feeRoadmapTitle: "Grundgebühren — Alpha-Status",
-    feeRoadmapBody: "Der sommer-/winterzeit- und schaltjahrsichere Grundgebühren-Rechner (täglich, monatlich, jährlich; anteilig & Stichtag) ist im Kern bereits fertig. Der interaktive Perioden-Manager folgt im nächsten Alpha-Release.",
+    feeTitle: "Grundgebühren",
+    feeNativeNote: "Hinweis: Home Assistant bringt ab Januar native Fixkosten (Einmalbetrag ab Einrichtung) mit. Nutze dieses Werkzeug, wenn du eine anteilige stündliche Verteilung (keine Kostenspitze am 1. des Monats), rückwirkendes Nachtragen vergangener Monate/Jahre oder eine datumsgenaue Tarifhistorie brauchst.",
+    feeAddBtn: "Grundgebühr anlegen",
+    feeEmpty: "Noch keine Grundgebühren eingerichtet. Klicke auf „Grundgebühr anlegen“, um feste Tages-, Monats- oder Jahresgebühren für Strom, Gas oder Wasser zu erfassen.",
+    feeName: "Name",
+    feeType: "Energieart",
+    feeBookingMode: "Buchungsmodus",
+    feeEnergyTypes: { electricity: "Strom (kWh)", gas: "Gas (m³)", water: "Wasser (m³)" },
+    feeBookingModes: { pro_rata: "Anteilig stündlich", lump_sum: "Stichtag (Periodenbeginn)" },
+    feeCycles: { daily: "Täglich", monthly: "Monatlich", yearly: "Jährlich" },
+    feePeriods: "Gebührenzeiträume",
+    feeAddPeriod: "Zeitraum hinzufügen",
+    feeStart: "Gültig ab",
+    feeEnd: "Gültig bis (optional)",
+    feeAmount: "Betrag",
+    feeCycle: "Zyklus",
+    feeSaveBtn: "Grundgebühr speichern",
+    feeCancelBtn: "Abbrechen",
+    feeSaved: "Grundgebühr gespeichert.",
+    feeEditBtn: "Bearbeiten",
+    feeLinked: "Im Energiedashboard verknüpft",
+    feeNotLinked: "Noch nicht verknüpft",
+    feePreviewBtn: "Vorschau berechnen",
+    feeWriteBtn: "Kosten schreiben",
+    feeConfirmWrite: "{hours} stündliche Grundgebühren-Einträge ({cost}) schreiben? Eine Statistik-Sicherung wird angelegt.",
+    feeConfirmDelete: "Grundgebühr „{name}“ inkl. der beiden Sensoren löschen?",
+    feePreviewSummary: "Vorschau: {hours} Std., gesamt {cost}, Anpassung {adj}",
+    feeMissingHours: "Warnung: {n} Stunden sind durch keinen Zeitraum abgedeckt – Schreiben ist gesperrt.",
+    feeWritten: "{hours} Stunden geschrieben ({cost}). Sicherung: {id}",
+    feeActiveNow: "Aktiv",
+    feeSensorsLabel: "Sensoren",
     confirmFix: "Reparatur für {n} ausgewählte Anomalien anwenden? Vorher wird automatisch eine Sicherung erstellt.",
     confirmUndo: "Sicherung {id} rückgängig machen? Die betroffenen Langzeitstatistiken werden zurückgestellt.",
   },
@@ -231,6 +289,10 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this._expandedCategories = new Set();
     this._backupDetails = {};
     this._haBackups = [];
+    this._baseFees = [];
+    this._baseFeeCurrency = "EUR";
+    this._feeForm = null;
+    this._feePreviews = {};
     this._busy = false;
     this._toast = null;
     this._strategy = "remove_spike";
@@ -460,7 +522,248 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this._tab = tab;
     if (tab === "backups") this._loadBackups();
     if (tab === "overview") this._loadOverview();
+    if (tab === "base_fee") this._loadBaseFees();
     this._render();
+  }
+
+  async _loadBaseFees() {
+    try {
+      const res = await this._hass.callWS({ type: "energy_dashboard_toolbox/base_fee_list" });
+      this._baseFees = res.items || [];
+      this._baseFeeCurrency = res.currency || "EUR";
+    } catch (err) {
+      this._showToast(err.message || String(err), true);
+    }
+    this._render();
+  }
+
+  _openFeeForm(existing = null) {
+    const today = new Date().toISOString().slice(0, 10);
+    if (existing) {
+      this._feeForm = {
+        id: existing.id,
+        name: existing.name,
+        energy_type: existing.energy_type,
+        booking_mode: existing.booking_mode,
+        periods: (existing.periods || []).map((p) => ({
+          start: p.start,
+          end: p.end || "",
+          fee: p.fee,
+          billing_cycle: p.billing_cycle || "monthly",
+        })),
+      };
+    } else {
+      this._feeForm = {
+        id: "",
+        name: "",
+        energy_type: "electricity",
+        booking_mode: "pro_rata",
+        periods: [{ start: `${today.slice(0, 4)}-01-01`, end: "", fee: "", billing_cycle: "monthly" }],
+      };
+    }
+    this._render();
+  }
+
+  _syncFeeFormFromDom() {
+    if (!this._feeForm) return;
+    const sr = this.shadowRoot;
+    const nameEl = sr.querySelector("#fee-name");
+    if (nameEl) this._feeForm.name = nameEl.value;
+    const typeEl = sr.querySelector("#fee-type");
+    if (typeEl) this._feeForm.energy_type = typeEl.value;
+    const modeEl = sr.querySelector("#fee-mode");
+    if (modeEl) this._feeForm.booking_mode = modeEl.value;
+    const rows = sr.querySelectorAll(".fee-period-row");
+    if (rows.length) {
+      this._feeForm.periods = Array.from(rows).map((row) => ({
+        start: row.querySelector(".fp-start").value,
+        end: row.querySelector(".fp-end").value,
+        fee: row.querySelector(".fp-fee").value,
+        billing_cycle: row.querySelector(".fp-cycle").value,
+      }));
+    }
+  }
+
+  async _saveBaseFee() {
+    const t = this._t();
+    this._syncFeeFormFromDom();
+    const f = this._feeForm;
+    if (!f) return;
+    this._busy = true;
+    this._render();
+    try {
+      const payload = {
+        type: "energy_dashboard_toolbox/base_fee_save",
+        name: f.name.trim(),
+        energy_type: f.energy_type,
+        booking_mode: f.booking_mode,
+        periods: f.periods.map((p) => ({
+          start: p.start,
+          end: p.end ? p.end : null,
+          fee: Number(p.fee),
+          billing_cycle: p.billing_cycle,
+        })),
+      };
+      if (f.id) payload.id = f.id;
+      await this._hass.callWS(payload);
+      this._feeForm = null;
+      this._showToast(t.feeSaved);
+      await this._loadBaseFees();
+    } catch (err) {
+      this._showToast(err.message || String(err), true);
+    } finally {
+      this._busy = false;
+      this._render();
+    }
+  }
+
+  async _deleteBaseFee(id, name) {
+    const t = this._t();
+    if (!window.confirm(t.feeConfirmDelete.replace("{name}", name))) return;
+    this._busy = true;
+    this._render();
+    try {
+      await this._hass.callWS({ type: "energy_dashboard_toolbox/base_fee_delete", id });
+      delete this._feePreviews[id];
+      await this._loadBaseFees();
+    } catch (err) {
+      this._showToast(err.message || String(err), true);
+    } finally {
+      this._busy = false;
+      this._render();
+    }
+  }
+
+  async _runFeeBackfill(id, dryRun) {
+    const t = this._t();
+    if (!dryRun) {
+      const prev = this._feePreviews[id];
+      if (prev && prev.hours_without_fee > 0) {
+        this._showToast(t.feeMissingHours.replace("{n}", String(prev.hours_without_fee)), true);
+        return;
+      }
+      const costStr = prev ? `${prev.cost.toFixed(2)} ${prev.unit || this._baseFeeCurrency}` : "—";
+      const hrs = prev ? prev.hours : "?";
+      if (!window.confirm(t.feeConfirmWrite.replace("{hours}", String(hrs)).replace("{cost}", costStr))) return;
+    }
+    this._busy = true;
+    this._render();
+    try {
+      const res = await this._hass.callWS({
+        type: "energy_dashboard_toolbox/base_fee_backfill",
+        id,
+        dry_run: dryRun,
+      });
+      if (dryRun) {
+        this._feePreviews[id] = res;
+      } else {
+        delete this._feePreviews[id];
+        this._showToast(
+          t.feeWritten
+            .replace("{hours}", String(res.hours))
+            .replace("{cost}", `${Number(res.cost).toFixed(2)} ${res.unit || this._baseFeeCurrency}`)
+            .replace("{id}", res.backup_id || "")
+        );
+        await this._loadOverview();
+      }
+    } catch (err) {
+      this._showToast(err.message || String(err), true);
+    } finally {
+      this._busy = false;
+      this._render();
+    }
+  }
+
+  _renderBaseFees(t) {
+    const formHtml = this._feeForm ? `
+      <div class="card" style="margin-bottom:16px">
+        <div class="form-grid" style="margin-top:0">
+          <label>${t.feeName}<input id="fee-name" type="text" value="${this._esc(this._feeForm.name)}" placeholder="z. B. Strom Grundgebühr"/></label>
+          <label>${t.feeType}
+            <select id="fee-type">
+              <option value="electricity" ${this._feeForm.energy_type === "electricity" ? "selected" : ""}>${t.feeEnergyTypes.electricity}</option>
+              <option value="gas" ${this._feeForm.energy_type === "gas" ? "selected" : ""}>${t.feeEnergyTypes.gas}</option>
+              <option value="water" ${this._feeForm.energy_type === "water" ? "selected" : ""}>${t.feeEnergyTypes.water}</option>
+            </select>
+          </label>
+          <label>${t.feeBookingMode}
+            <select id="fee-mode">
+              <option value="pro_rata" ${this._feeForm.booking_mode === "pro_rata" ? "selected" : ""}>${t.feeBookingModes.pro_rata}</option>
+              <option value="lump_sum" ${this._feeForm.booking_mode === "lump_sum" ? "selected" : ""}>${t.feeBookingModes.lump_sum}</option>
+            </select>
+          </label>
+        </div>
+        <h4>${t.feePeriods}</h4>
+        ${this._feeForm.periods.map((p, idx) => `
+          <div class="fee-period-row">
+            <input class="fp-start" type="date" value="${this._esc(p.start)}" title="${t.feeStart}"/>
+            <input class="fp-end" type="date" value="${this._esc(p.end)}" title="${t.feeEnd}"/>
+            <input class="fp-fee" type="number" step="0.01" min="0" value="${this._esc(p.fee)}" placeholder="${t.feeAmount} (${this._esc(this._baseFeeCurrency)})"/>
+            <select class="fp-cycle">
+              <option value="daily" ${p.billing_cycle === "daily" ? "selected" : ""}>${t.feeCycles.daily}</option>
+              <option value="monthly" ${p.billing_cycle === "monthly" ? "selected" : ""}>${t.feeCycles.monthly}</option>
+              <option value="yearly" ${p.billing_cycle === "yearly" ? "selected" : ""}>${t.feeCycles.yearly}</option>
+            </select>
+            ${this._feeForm.periods.length > 1 ? `<button type="button" class="btn" data-rm-period="${idx}">✕</button>` : ""}
+          </div>
+        `).join("")}
+        <div class="toolbar" style="margin-top:12px;margin-bottom:0">
+          <button type="button" class="btn" id="btn-add-period">+ ${t.feeAddPeriod}</button>
+          <button type="button" class="btn primary" id="btn-save-fee" ${this._busy ? "disabled" : ""}>${t.feeSaveBtn}</button>
+          <button type="button" class="btn" id="btn-cancel-fee">${t.feeCancelBtn}</button>
+        </div>
+      </div>
+    ` : "";
+
+    return `
+      <div class="note-box">${this._esc(t.feeNativeNote)}</div>
+      <div class="card" style="margin-bottom:16px">
+        <div class="card-header">
+          <h3>${t.feeTitle}</h3>
+          ${this._feeForm ? "" : `<button class="btn primary" id="btn-new-fee">${t.feeAddBtn}</button>`}
+        </div>
+        ${this._baseFees.length === 0 ? `<p class="muted">${t.feeEmpty}</p>` : this._baseFees.map((f) => {
+          const prev = this._feePreviews[f.id];
+          const cur = f.currency || this._baseFeeCurrency;
+          const activeLabel = f.active_fee !== null && f.active_fee !== undefined
+            ? `${Number(f.active_fee).toFixed(2)} ${cur} / ${t.feeCycles[f.active_cycle] || f.active_cycle}`
+            : "—";
+          return `
+            <div class="fee-item">
+              <div class="card-header">
+                <div>
+                  <strong>${this._esc(f.name)}</strong>
+                  <span class="badge muted-b" style="margin-left:8px">${this._esc(t.feeEnergyTypes[f.energy_type] || f.energy_type)}</span>
+                  <span class="badge ${f.linked ? "ok" : "warn"}" style="margin-left:4px">${f.linked ? t.feeLinked : t.feeNotLinked}</span>
+                </div>
+                <div class="header-actions">
+                  <button class="btn" data-fee-preview="${this._esc(f.id)}" ${this._busy ? "disabled" : ""}>${t.feePreviewBtn}</button>
+                  <button class="btn primary" data-fee-write="${this._esc(f.id)}" ${this._busy ? "disabled" : ""}>${t.feeWriteBtn}</button>
+                  <button class="btn" data-fee-edit="${this._esc(f.id)}">${t.feeEditBtn}</button>
+                  <button class="btn" data-fee-del="${this._esc(f.id)}" data-fee-name="${this._esc(f.name)}" ${this._busy ? "disabled" : ""}>${t.deleteBtn}</button>
+                </div>
+              </div>
+              <div class="muted" style="font-size:13px">
+                ${t.feeBookingMode}: <strong>${this._esc(t.feeBookingModes[f.booking_mode] || f.booking_mode)}</strong> ·
+                ${t.feeActiveNow}: <strong>${this._esc(activeLabel)}</strong> ·
+                ${t.feePeriods}: <strong>${(f.periods || []).length}</strong>
+              </div>
+              ${f.energy_entity_id || f.cost_entity_id ? `<div class="muted mono" style="font-size:12px;margin-top:4px">${t.feeSensorsLabel}: ${this._esc(f.energy_entity_id || "—")} · ${this._esc(f.cost_entity_id || "—")}</div>` : ""}
+              ${prev ? `
+                <div class="preview-box ${prev.hours_without_fee > 0 ? "warn" : ""}">
+                  ${this._esc(t.feePreviewSummary
+                    .replace("{hours}", String(prev.hours))
+                    .replace("{cost}", `${Number(prev.cost).toFixed(2)} ${prev.unit || cur}`)
+                    .replace("{adj}", `${Number(prev.adjustment).toFixed(2)} ${prev.unit || cur}`))}
+                  ${prev.hours_without_fee > 0 ? `<div style="margin-top:4px"><strong>${this._esc(t.feeMissingHours.replace("{n}", String(prev.hours_without_fee)))}</strong></div>` : ""}
+                </div>
+              ` : ""}
+            </div>
+          `;
+        }).join("")}
+      </div>
+      ${formHtml}
+    `;
   }
 
   _renderOverview(t) {
@@ -751,7 +1054,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     if (this._tab === "overview") body = this._renderOverview(t);
     else if (this._tab === "spike_cleaner") body = this._renderSpikeCleaner(t);
     else if (this._tab === "cost_backfill") body = `<div class="card"><h3>${t.costRoadmapTitle}</h3><p class="muted">${t.costRoadmapBody}</p></div>`;
-    else if (this._tab === "base_fee") body = `<div class="card"><h3>${t.feeRoadmapTitle}</h3><p class="muted">${t.feeRoadmapBody}</p></div>`;
+    else if (this._tab === "base_fee") body = this._renderBaseFees(t);
     else if (this._tab === "backups") body = this._renderBackups(t);
     else if (this._tab === "settings") body = this._renderSettings(t);
 
@@ -803,13 +1106,19 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         .chk.block { display: flex; margin-bottom: 8px; }
         .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin: 14px 0; }
         .form-grid label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; min-width: 0; }
-        .form-grid input { width: 100%; box-sizing: border-box; }
+        .form-grid input, .form-grid select { width: 100%; box-sizing: border-box; }
+        input[type=text], input[type=date] { padding: 6px 8px; border-radius: 6px; border: 1px solid var(--divider-color); background: var(--card-background-color); color: var(--primary-text-color); box-sizing: border-box; }
+        .note-box { background: rgba(3,169,244,0.1); border: 1px solid rgba(3,169,244,0.3); border-radius: 10px; padding: 12px 14px; font-size: 13px; margin-bottom: 16px; color: var(--primary-text-color); }
+        .fee-item { border-top: 1px solid var(--divider-color); padding-top: 14px; margin-top: 14px; }
+        .fee-period-row { display: grid; grid-template-columns: 1fr 1fr 1fr 1fr auto; gap: 8px; margin-bottom: 8px; align-items: center; }
+        .preview-box { margin-top: 10px; padding: 8px 12px; border-radius: 8px; background: rgba(76,175,80,0.12); font-size: 13px; }
+        .preview-box.warn { background: rgba(255,152,0,0.16); }
         .toast { position: fixed; bottom: 20px; right: 20px; padding: 10px 16px; border-radius: 8px; background: var(--primary-color); color: #fff; font-size: 13px; box-shadow: 0 4px 12px rgba(0,0,0,0.25); }
         .toast.err { background: var(--error-color, #db4437); }
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.1.0-alpha.14")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.2.0-alpha.1")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       <div class="tabs">
@@ -863,6 +1172,40 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     });
     const form = this.shadowRoot.querySelector("#settings-form");
     if (form) form.addEventListener("submit", (e) => { e.preventDefault(); this._saveSettings(form); });
+    const newFeeBtn = this.shadowRoot.querySelector("#btn-new-fee");
+    if (newFeeBtn) newFeeBtn.addEventListener("click", () => this._openFeeForm());
+    const cancelFeeBtn = this.shadowRoot.querySelector("#btn-cancel-fee");
+    if (cancelFeeBtn) cancelFeeBtn.addEventListener("click", () => { this._feeForm = null; this._render(); });
+    const saveFeeBtn = this.shadowRoot.querySelector("#btn-save-fee");
+    if (saveFeeBtn) saveFeeBtn.addEventListener("click", () => this._saveBaseFee());
+    const addPeriodBtn = this.shadowRoot.querySelector("#btn-add-period");
+    if (addPeriodBtn) addPeriodBtn.addEventListener("click", () => {
+      this._syncFeeFormFromDom();
+      this._feeForm.periods.push({ start: "", end: "", fee: "", billing_cycle: "monthly" });
+      this._render();
+    });
+    this.shadowRoot.querySelectorAll("[data-rm-period]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        this._syncFeeFormFromDom();
+        this._feeForm.periods.splice(Number(btn.dataset.rmPeriod), 1);
+        this._render();
+      });
+    });
+    this.shadowRoot.querySelectorAll("[data-fee-edit]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const found = this._baseFees.find((x) => x.id === btn.dataset.feeEdit);
+        if (found) this._openFeeForm(found);
+      });
+    });
+    this.shadowRoot.querySelectorAll("[data-fee-del]").forEach((btn) => {
+      btn.addEventListener("click", () => this._deleteBaseFee(btn.dataset.feeDel, btn.dataset.feeName));
+    });
+    this.shadowRoot.querySelectorAll("[data-fee-preview]").forEach((btn) => {
+      btn.addEventListener("click", () => this._runFeeBackfill(btn.dataset.feePreview, true));
+    });
+    this.shadowRoot.querySelectorAll("[data-fee-write]").forEach((btn) => {
+      btn.addEventListener("click", () => this._runFeeBackfill(btn.dataset.feeWrite, false));
+    });
   }
 }
 

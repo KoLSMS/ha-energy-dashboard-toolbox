@@ -2,32 +2,45 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
+import uuid
 
 import voluptuous as vol
 
 from homeassistant.components import websocket_api
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.util import dt as dt_util
 
 from .const import (
+    BILLING_CYCLES,
+    BOOKING_MODES,
     CONF_BACKUP_RETENTION_COUNT,
     CONF_BACKUP_RETENTION_DAYS,
+    CONF_BASE_FEES,
     CONF_DEFAULT_LOOKBACK_DAYS,
     CONF_DEFAULT_STRATEGY,
+    CONF_PERIOD_CYCLE,
+    CONF_PERIOD_END,
+    CONF_PERIOD_FEE,
+    CONF_PERIOD_START,
     DEFAULT_BACKUP_RETENTION_COUNT,
     DEFAULT_BACKUP_RETENTION_DAYS,
     DEFAULT_LOOKBACK_DAYS,
     DEFAULT_STRATEGY,
     DOMAIN,
+    ENERGY_TYPES,
+    MODULE_BASE_FEE,
     MODULE_SPIKE_CLEANER,
     REPAIR_STRATEGIES,
     STORAGE_SUBDIR,
     TABLE_STATISTICS,
     VERSION,
+    signal_base_fee_sync,
 )
 from .core.backup import (
     create_backup,
@@ -38,13 +51,24 @@ from .core.backup import (
     mark_backup_reverted,
     prune_backups,
 )
-from .core.energy_sources import async_get_energy_dashboard_statistic_ids
+from .core.energy_sources import (
+    async_get_energy_dashboard_data,
+    async_get_energy_dashboard_statistic_ids,
+    extract_source_entries,
+)
 from .core.health import async_run_health_check
 from .core.models import BackupEntry, DetectionConfig
 from .core.recorder_io import (
     apply_sum_adjustment,
     async_load_statistics_series,
     async_update_statistic_state,
+)
+from .modules.base_fee.fee_calculator import (
+    BaseFeeError,
+    FeePeriod,
+    async_backfill_base_fee,
+    period_for_day,
+    validate_periods,
 )
 from .modules.spike_cleaner.detector import detect_anomalies
 from .modules.spike_cleaner.planner import build_fix_plan
@@ -97,6 +121,10 @@ def async_register_websocket_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_backup_delete)
     websocket_api.async_register_command(hass, ws_backup_undo)
     websocket_api.async_register_command(hass, ws_settings_update)
+    websocket_api.async_register_command(hass, ws_base_fee_list)
+    websocket_api.async_register_command(hass, ws_base_fee_save)
+    websocket_api.async_register_command(hass, ws_base_fee_delete)
+    websocket_api.async_register_command(hass, ws_base_fee_backfill)
 
 
 @websocket_api.require_admin
@@ -576,3 +604,303 @@ async def ws_settings_update(
 
     hass.config_entries.async_update_entry(entry, options=new_opts)
     connection.send_result(msg["id"], {"options": _current_options(hass)})
+
+
+def _parse_fee_periods(raw_periods: list[dict[str, Any]]) -> list[FeePeriod]:
+    periods: list[FeePeriod] = []
+    for item in raw_periods:
+        end_val = item.get(CONF_PERIOD_END) or None
+        periods.append(
+            FeePeriod(
+                start=date.fromisoformat(str(item[CONF_PERIOD_START])),
+                end=date.fromisoformat(str(end_val)) if end_val else None,
+                monthly_fee=float(item[CONF_PERIOD_FEE]),
+                billing_cycle=str(item.get(CONF_PERIOD_CYCLE, "monthly")),
+            )
+        )
+    periods.sort(key=lambda p: p.start)
+    return periods
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/base_fee_list",
+    }
+)
+@websocket_api.async_response
+async def ws_base_fee_list(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """List configured base fees with live entity IDs and Energy Dashboard linkage."""
+    entry = _get_entry(hass)
+    raw_list = list(entry.options.get(CONF_BASE_FEES) or []) if entry else []
+    entity_map = hass.data.get(DOMAIN, {}).get("base_fee_entity_map", {})
+
+    ed_data = await async_get_energy_dashboard_data(hass)
+    ed_sources = extract_source_entries(ed_data)
+    ed_stat_ids = {s["statistic_id"] for s in ed_sources}
+    ed_cost_ids = {s.get("cost_statistic_id") for s in ed_sources if s.get("cost_statistic_id")}
+
+    today = dt_util.now().date()
+    currency = hass.config.currency or "EUR"
+    items: list[dict[str, Any]] = []
+    for cfg in raw_list:
+        if not isinstance(cfg, dict):
+            continue
+        fee_id = str(cfg.get("id") or "")
+        e_map = entity_map.get(fee_id, {})
+        energy_eid = e_map.get("energy_entity_id")
+        cost_eid = e_map.get("cost_entity_id")
+        linked = bool(
+            energy_eid
+            and cost_eid
+            and energy_eid in ed_stat_ids
+            and cost_eid in ed_cost_ids
+        )
+        active_fee = None
+        active_cycle = None
+        try:
+            active_period = period_for_day(today, _parse_fee_periods(cfg.get("periods") or []))
+            if active_period is not None:
+                active_fee = active_period.monthly_fee
+                active_cycle = active_period.billing_cycle
+        except (KeyError, ValueError, TypeError):
+            pass
+
+        items.append(
+            {
+                **cfg,
+                "energy_entity_id": energy_eid,
+                "cost_entity_id": cost_eid,
+                "linked": linked,
+                "active_fee": active_fee,
+                "active_cycle": active_cycle,
+                "currency": currency,
+            }
+        )
+
+    connection.send_result(msg["id"], {"currency": currency, "items": items})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/base_fee_save",
+        vol.Optional("id"): str,
+        vol.Required("name"): str,
+        vol.Required("energy_type"): vol.In(ENERGY_TYPES),
+        vol.Required("booking_mode"): vol.In(BOOKING_MODES),
+        vol.Required("periods"): [
+            vol.Schema(
+                {
+                    vol.Required(CONF_PERIOD_START): str,
+                    vol.Optional(CONF_PERIOD_END): vol.Any(str, None),
+                    vol.Required(CONF_PERIOD_FEE): vol.Coerce(float),
+                    vol.Optional(CONF_PERIOD_CYCLE, default="monthly"): vol.In(BILLING_CYCLES),
+                }
+            )
+        ],
+    }
+)
+@websocket_api.async_response
+async def ws_base_fee_save(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Create or update a base fee configuration."""
+    entry = _get_entry(hass)
+    if entry is None:
+        connection.send_error(msg["id"], "not_found", "Config entry not found")
+        return
+
+    name = msg["name"].strip()
+    if not name:
+        connection.send_error(msg["id"], "invalid_input", "Name must not be empty.")
+        return
+
+    try:
+        parsed_periods = _parse_fee_periods(msg["periods"])
+    except (KeyError, ValueError, TypeError) as err:
+        connection.send_error(msg["id"], "invalid_input", f"Invalid period: {err}")
+        return
+
+    err_msg = validate_periods(parsed_periods)
+    if err_msg:
+        connection.send_error(msg["id"], "invalid_input", err_msg)
+        return
+
+    fee_id = str(msg.get("id") or "").strip() or uuid.uuid4().hex[:8]
+    normalized_periods = [
+        {
+            CONF_PERIOD_START: p.start.isoformat(),
+            CONF_PERIOD_END: p.end.isoformat() if p.end else None,
+            CONF_PERIOD_FEE: round(p.monthly_fee, 4),
+            CONF_PERIOD_CYCLE: p.billing_cycle,
+        }
+        for p in parsed_periods
+    ]
+    new_item = {
+        "id": fee_id,
+        "name": name,
+        "energy_type": str(msg["energy_type"]),
+        "booking_mode": str(msg["booking_mode"]),
+        "periods": normalized_periods,
+    }
+
+    current_list = [
+        item for item in (entry.options.get(CONF_BASE_FEES) or []) if isinstance(item, dict)
+    ]
+    updated_list = [item for item in current_list if item.get("id") != fee_id]
+    updated_list.append(new_item)
+
+    new_opts = dict(entry.options)
+    new_opts[CONF_BASE_FEES] = updated_list
+    hass.config_entries.async_update_entry(entry, options=new_opts)
+    connection.send_result(msg["id"], {"item": new_item})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/base_fee_delete",
+        vol.Required("id"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_base_fee_delete(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Delete a base fee configuration and remove its registered entities."""
+    entry = _get_entry(hass)
+    if entry is None:
+        connection.send_error(msg["id"], "not_found", "Config entry not found")
+        return
+
+    fee_id = str(msg["id"])
+    current_list = [
+        item for item in (entry.options.get(CONF_BASE_FEES) or []) if isinstance(item, dict)
+    ]
+    updated_list = [item for item in current_list if item.get("id") != fee_id]
+    if len(updated_list) == len(current_list):
+        connection.send_error(msg["id"], "not_found", f"Base fee not found: {fee_id}")
+        return
+
+    ent_reg = er.async_get(hass)
+    for suffix in ("energy", "cost"):
+        unique_id = f"{DOMAIN}_base_fee_{fee_id}_{suffix}"
+        if entity_id := ent_reg.async_get_entity_id("sensor", DOMAIN, unique_id):
+            ent_reg.async_remove(entity_id)
+
+    hass.data.get(DOMAIN, {}).get("base_fee_entity_map", {}).pop(fee_id, None)
+    hass.data.get(DOMAIN, {}).get("base_fee_entities_ids", set()).discard(fee_id)
+
+    new_opts = dict(entry.options)
+    new_opts[CONF_BASE_FEES] = updated_list
+    hass.config_entries.async_update_entry(entry, options=new_opts)
+    connection.send_result(msg["id"], {"deleted": True, "id": fee_id})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/base_fee_backfill",
+        vol.Required("id"): str,
+        vol.Optional("dry_run", default=True): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_base_fee_backfill(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Preview or write historic hourly base fee statistics."""
+    entry = _get_entry(hass)
+    if entry is None:
+        connection.send_error(msg["id"], "not_found", "Config entry not found")
+        return
+
+    fee_id = str(msg["id"])
+    dry_run = bool(msg["dry_run"])
+    cfg = next(
+        (
+            item
+            for item in (entry.options.get(CONF_BASE_FEES) or [])
+            if isinstance(item, dict) and item.get("id") == fee_id
+        ),
+        None,
+    )
+    if cfg is None:
+        connection.send_error(msg["id"], "not_found", f"Base fee not found: {fee_id}")
+        return
+
+    entity_map = hass.data.get(DOMAIN, {}).get("base_fee_entity_map", {}).get(fee_id, {})
+    cost_eid = entity_map.get("cost_entity_id")
+    if not cost_eid:
+        connection.send_error(
+            msg["id"], "not_ready", "Cost sensor is not registered yet. Wait a moment and retry."
+        )
+        return
+
+    try:
+        periods = _parse_fee_periods(cfg.get("periods") or [])
+        earliest = periods[0].start
+        start_dt = dt_util.start_of_local_day(datetime(earliest.year, earliest.month, earliest.day))
+        cutoff_dt = dt_util.utcnow().replace(minute=0, second=0, microsecond=0)
+        result = await async_backfill_base_fee(
+            hass,
+            cost_statistic=cost_eid,
+            start=start_dt,
+            cutoff=cutoff_dt,
+            periods=periods,
+            dry_run=dry_run,
+            booking_mode=str(cfg.get("booking_mode") or "pro_rata"),
+        )
+    except (BaseFeeError, IndexError, ValueError) as err:
+        connection.send_error(msg["id"], "backfill_error", str(err))
+        return
+
+    backup_id: str | None = None
+    if not dry_run:
+        opts = _current_options(hass)
+        backup_dir = _backup_dir(hass)
+        record = await hass.async_add_executor_job(
+            lambda: create_backup(
+                backup_dir,
+                module=MODULE_BASE_FEE,
+                strategy="base_fee_backfill",
+                update_state=True,
+                entries=[
+                    BackupEntry(
+                        statistic_id=cost_eid,
+                        table=TABLE_STATISTICS,
+                        unit_of_measurement=result.unit,
+                        start_ts=result.cutoff.timestamp(),
+                        old_state=result.previous_sum_before_cutoff,
+                        new_state=result.new_total,
+                        old_sum=result.previous_sum_before_cutoff,
+                        applied_adjustment=result.adjustment,
+                        state_updated=True,
+                    )
+                ],
+            )
+        )
+        backup_id = record.backup_id
+        await hass.async_add_executor_job(
+            lambda: prune_backups(
+                backup_dir,
+                max_count=opts[CONF_BACKUP_RETENTION_COUNT],
+                max_age_days=opts[CONF_BACKUP_RETENTION_DAYS],
+            )
+        )
+        async_dispatcher_send(hass, signal_base_fee_sync(fee_id), result.new_total)
+
+    payload = result.as_dict()
+    payload["backup_id"] = backup_id
+    connection.send_result(msg["id"], payload)

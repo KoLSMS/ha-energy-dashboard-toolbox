@@ -1,11 +1,12 @@
-"""Pure base-fee calculation helpers (daily/monthly/yearly, pro-rata & lump sum)."""
+"""Base-fee calculation and recorder backfill helpers (DST- and leap-year-aware)."""
 
 from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone, tzinfo
-from functools import lru_cache
+from functools import lru_cache, partial
+import logging
 from typing import Any
 
 from ...const import (
@@ -19,6 +20,15 @@ from ...const import (
     CONF_PERIOD_FEE,
     CONF_PERIOD_START,
 )
+
+_LOGGER = logging.getLogger(__name__)
+
+EPOCH = datetime(2000, 1, 1, tzinfo=timezone.utc)
+ROUND_DIGITS = 6
+
+
+class BaseFeeError(Exception):
+    """Raised when a base fee calculation or backfill cannot be performed."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,11 +46,11 @@ class FeePeriod:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> FeePeriod:
-        """Create from stored config entry data."""
+        """Create from stored config dict."""
         end = data.get(CONF_PERIOD_END)
         return cls(
-            start=date.fromisoformat(data[CONF_PERIOD_START]),
-            end=date.fromisoformat(end) if end else None,
+            start=date.fromisoformat(str(data[CONF_PERIOD_START])),
+            end=date.fromisoformat(str(end)) if end else None,
             monthly_fee=float(data[CONF_PERIOD_FEE]),
             billing_cycle=str(data.get(CONF_PERIOD_CYCLE, BILLING_CYCLE_MONTHLY)),
         )
@@ -50,6 +60,48 @@ class FeePeriod:
         self_end = self.end or date.max
         other_end = other.end or date.max
         return self.start <= other_end and other.start <= self_end
+
+
+@dataclass(slots=True)
+class BaseFeeResult:
+    """Result of a dry-run or applied base fee backfill run."""
+
+    dry_run: bool
+    cost_statistic: str
+    start: datetime
+    cutoff: datetime
+    executed_at: datetime
+    unit: str | None = None
+    hours: int = 0
+    hours_without_fee: int = 0
+    cost: float = 0.0
+    previous_sum_before_cutoff: float = 0.0
+    adjustment: float = 0.0
+    rows_after_cutoff: bool = False
+    new_total: float = 0.0
+
+    def as_dict(self) -> dict[str, Any]:
+        """Return a JSON-serializable summary."""
+        return {
+            "dry_run": self.dry_run,
+            "cost_statistic": self.cost_statistic,
+            "start": self.start.isoformat(),
+            "cutoff": self.cutoff.isoformat(),
+            "executed_at": self.executed_at.isoformat(),
+            "unit": self.unit,
+            "hours": self.hours,
+            "hours_without_fee": self.hours_without_fee,
+            "cost": round(self.cost, 2),
+            "previous_sum_before_cutoff": round(self.previous_sum_before_cutoff, 2),
+            "adjustment": round(self.adjustment, 2),
+            "rows_after_cutoff": self.rows_after_cutoff,
+            "new_total": round(self.new_total, ROUND_DIGITS),
+        }
+
+
+def floor_to_hour(dt: datetime) -> datetime:
+    """Normalize a datetime to UTC on the full hour."""
+    return dt.astimezone(timezone.utc).replace(minute=0, second=0, microsecond=0)
 
 
 @lru_cache(maxsize=256)
@@ -124,3 +176,194 @@ def hourly_fee_for(
     else:
         hours = hours_in_local_month(local_dt.year, local_dt.month, str(tz), tz)
     return period.monthly_fee / hours
+
+
+def validate_periods(periods: list[FeePeriod]) -> str | None:
+    """Return an error string if periods are empty, inverted, or overlapping."""
+    if not periods:
+        return "At least one fee period is required."
+    for idx, p in enumerate(periods):
+        if p.monthly_fee < 0:
+            return "Fee amount must not be negative."
+        if p.end is not None and p.end < p.start:
+            return f"Period end ({p.end}) must not be before start ({p.start})."
+        for other in periods[idx + 1 :]:
+            if p.overlaps(other):
+                return (
+                    f"Overlapping fee periods: {p.start}..{p.end or 'open'} "
+                    f"and {other.start}..{other.end or 'open'}."
+                )
+    return None
+
+
+def _build_cost_metadata(statistic_id: str, unit: str):
+    """Build StatisticMetaData for a recorder cost sensor."""
+    from homeassistant.components.recorder.models import StatisticMetaData
+
+    kwargs: dict[str, Any] = {
+        "has_sum": True,
+        "name": None,
+        "source": "recorder",
+        "statistic_id": statistic_id,
+        "unit_of_measurement": unit,
+    }
+    try:
+        from homeassistant.components.recorder.models import StatisticMeanType
+
+        kwargs["mean_type"] = StatisticMeanType.NONE
+    except ImportError:
+        kwargs["has_mean"] = False
+    return StatisticMetaData(**kwargs)
+
+
+async def _async_sums(
+    hass,
+    statistic_id: str,
+    start: datetime,
+    end: datetime,
+) -> list[tuple[datetime, float]]:
+    """Return sorted (hour_start_utc, sum) tuples from recorder statistics."""
+    from homeassistant.components.recorder import get_instance
+    from homeassistant.components.recorder.statistics import statistics_during_period
+    from homeassistant.util import dt as dt_util
+
+    instance = get_instance(hass)
+    stats = await instance.async_add_executor_job(
+        statistics_during_period,
+        hass,
+        start,
+        end,
+        {statistic_id},
+        "hour",
+        None,
+        {"sum"},
+    )
+    rows = stats.get(statistic_id, [])
+    result: list[tuple[datetime, float]] = []
+    for row in rows:
+        raw_start = row["start"]
+        row_dt = (
+            dt_util.utc_from_timestamp(raw_start)
+            if isinstance(raw_start, (int, float))
+            else dt_util.as_utc(raw_start)
+        )
+        value = row.get("sum")
+        if value is not None:
+            result.append((row_dt, float(value)))
+    result.sort(key=lambda item: item[0])
+    return result
+
+
+async def async_backfill_base_fee(
+    hass,
+    *,
+    cost_statistic: str,
+    start: datetime,
+    cutoff: datetime,
+    periods: list[FeePeriod],
+    dry_run: bool,
+    booking_mode: str = BOOKING_MODE_PRO_RATA,
+) -> BaseFeeResult:
+    """Calculate and (unless dry_run) write historic hourly base fee statistics."""
+    from homeassistant.components.recorder import get_instance
+    from homeassistant.components.recorder.statistics import (
+        async_import_statistics,
+        get_metadata,
+    )
+    from homeassistant.util import dt as dt_util
+
+    start_bound = floor_to_hour(start)
+    cutoff_bound = floor_to_hour(cutoff)
+    if cutoff_bound > dt_util.utcnow():
+        raise BaseFeeError("End time must not be in the future.")
+    if start_bound >= cutoff_bound:
+        raise BaseFeeError("Start date must be before the cutoff.")
+
+    tz = dt_util.get_default_time_zone()
+    unit = hass.config.currency or "EUR"
+    instance = get_instance(hass)
+    meta_map = await instance.async_add_executor_job(
+        partial(get_metadata, hass, statistic_ids={cost_statistic})
+    )
+    cost_meta = (
+        meta_map[cost_statistic][1]
+        if cost_statistic in meta_map
+        else _build_cost_metadata(cost_statistic, unit)
+    )
+    resolved_unit = cost_meta.get("unit_of_measurement") or unit
+
+    result = BaseFeeResult(
+        dry_run=dry_run,
+        cost_statistic=cost_statistic,
+        start=start_bound,
+        cutoff=cutoff_bound,
+        executed_at=dt_util.utcnow(),
+        unit=resolved_unit,
+    )
+
+    initial_sum = 0.0
+    pre_cost = await _async_sums(hass, cost_statistic, EPOCH, start_bound)
+    if pre_cost:
+        initial_sum = pre_cost[-1][1]
+
+    cumulative = initial_sum
+    new_sums: dict[datetime, float] = {}
+    cursor = start_bound
+    while cursor < cutoff_bound:
+        fee = hourly_fee_for(cursor, periods, tz, booking_mode)
+        if fee is None:
+            result.hours_without_fee += 1
+        else:
+            cumulative += fee
+        result.hours += 1
+        new_sums[cursor] = round(cumulative, ROUND_DIGITS)
+        cursor += timedelta(hours=1)
+
+    result.cost = cumulative - initial_sum
+    result.new_total = round(cumulative, ROUND_DIGITS)
+
+    existing_in_window = await _async_sums(hass, cost_statistic, start_bound, cutoff_bound)
+    result.previous_sum_before_cutoff = (
+        existing_in_window[-1][1] if existing_in_window else initial_sum
+    )
+
+    after = await _async_sums(
+        hass, cost_statistic, cutoff_bound, dt_util.utcnow() + timedelta(hours=1)
+    )
+    result.rows_after_cutoff = bool(after)
+    result.adjustment = round(cumulative - result.previous_sum_before_cutoff, ROUND_DIGITS)
+
+    if dry_run:
+        return result
+
+    if result.hours_without_fee > 0:
+        raise BaseFeeError(
+            f"{result.hours_without_fee} hours before {cutoff_bound.isoformat()} have no "
+            "base fee period configured."
+        )
+
+    if result.rows_after_cutoff and result.adjustment != 0:
+        instance.async_adjust_statistics(
+            cost_statistic, cutoff_bound, result.adjustment, resolved_unit
+        )
+
+    statistics = [
+        {"start": row_start, "sum": value, "state": value}
+        for row_start, value in sorted(new_sums.items())
+    ]
+    async_import_statistics(hass, cost_meta, statistics)
+
+    if hasattr(instance, "async_block_till_done"):
+        await instance.async_block_till_done()
+    else:  # pragma: no cover
+        await hass.async_add_executor_job(instance.block_till_done)
+
+    _LOGGER.info(
+        "Base fee backfill wrote %s hours (%.2f %s) into %s (adjustment %.2f)",
+        len(statistics),
+        result.cost,
+        resolved_unit,
+        cost_statistic,
+        result.adjustment,
+    )
+    return result

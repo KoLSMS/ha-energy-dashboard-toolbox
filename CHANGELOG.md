@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.2.0-alpha.1 (2026-12-21)
+
+### Added
+- **Full Base Fees tool directly in the sidebar panel:**
+  - Create, edit, and delete base fee entries for **electricity** (`kWh`), **gas** (`m³`), and **water** (`m³`).
+  - Dynamic multi-period tariff editor (**daily**, **monthly**, **yearly**; **pro-rata hourly** or **lump sum**) with overlap validation.
+  - Automatic virtual `0.0` energy/gas/water sensor and cumulative monetary cost sensor (`sensor.py`, hourly update at `:00:05`, restart-safe via `RestoreSensor`).
+  - Live Energy Dashboard linkage badge (`Linked` / `Not yet linked`).
+  - Dry-run preview and retroactive backfill write with gap protection, live sensor sync, and automatic entry in **Backups & Undo**.
+  - Transparent info banner noting Home Assistant's upcoming native fixed costs (starting January) and when this tool adds extra value.
+
 ## v0.1.0-alpha.14 (2026-12-21)
 
 ### Added

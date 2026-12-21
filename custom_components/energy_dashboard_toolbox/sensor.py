@@ -1,0 +1,235 @@
+"""Dynamic sensor platform for Energy Dashboard Toolbox (Base Fees)."""
+
+from __future__ import annotations
+
+from datetime import datetime
+import logging
+from typing import Any
+
+from homeassistant.components.sensor import (
+    RestoreSensor,
+    SensorDeviceClass,
+    SensorEntity,
+    SensorStateClass,
+)
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import UnitOfEnergy, UnitOfVolume
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.event import async_track_time_change
+from homeassistant.util import dt as dt_util
+
+from .const import (
+    CONF_BASE_FEES,
+    CONF_PERIOD_CYCLE,
+    CONF_PERIOD_END,
+    CONF_PERIOD_FEE,
+    CONF_PERIOD_START,
+    DOMAIN,
+    ENERGY_TYPE_ELECTRICITY,
+    ENERGY_TYPE_GAS,
+    ENERGY_TYPE_WATER,
+    NAME,
+    signal_base_fee_sync,
+)
+from .modules.base_fee.fee_calculator import (
+    ROUND_DIGITS,
+    FeePeriod,
+    floor_to_hour,
+    hourly_fee_for,
+)
+
+_LOGGER = logging.getLogger(__name__)
+
+
+def _fee_device_info(fee_id: str, fee_name: str) -> DeviceInfo:
+    return DeviceInfo(
+        identifiers={(DOMAIN, f"base_fee_{fee_id}")},
+        name=fee_name,
+        manufacturer=NAME,
+        model="Base Fee",
+    )
+
+
+def _parse_periods(raw_periods: list[dict[str, Any]]) -> list[FeePeriod]:
+    parsed: list[FeePeriod] = []
+    for item in raw_periods:
+        try:
+            parsed.append(
+                FeePeriod.from_dict(
+                    {
+                        CONF_PERIOD_START: item["start"],
+                        CONF_PERIOD_END: item.get("end") or None,
+                        CONF_PERIOD_FEE: item["fee"],
+                        CONF_PERIOD_CYCLE: item.get("billing_cycle", "monthly"),
+                    }
+                )
+            )
+        except (KeyError, ValueError, TypeError):
+            continue
+    return parsed
+
+
+def _get_fee_cfg(hass: HomeAssistant, entry_id: str, fee_id: str) -> dict[str, Any] | None:
+    entry = hass.config_entries.async_get_entry(entry_id)
+    if entry is None:
+        return None
+    for item in entry.options.get(CONF_BASE_FEES) or []:
+        if isinstance(item, dict) and item.get("id") == fee_id:
+            return item
+    return None
+
+
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    async_add_entities: AddEntitiesCallback,
+) -> None:
+    """Set up dynamic base fee sensors and register callback for live additions."""
+    hass.data.setdefault(DOMAIN, {})
+    created_ids: set[str] = set()
+    hass.data[DOMAIN]["base_fee_entities_ids"] = created_ids
+
+    @callback
+    def _async_add_missing_entities() -> None:
+        new_entities: list[SensorEntity] = []
+        for cfg in entry.options.get(CONF_BASE_FEES) or []:
+            if not isinstance(cfg, dict):
+                continue
+            fee_id = str(cfg.get("id") or "")
+            if not fee_id or fee_id in created_ids:
+                continue
+            created_ids.add(fee_id)
+            new_entities.append(BaseFeeEnergySensor(hass, entry.entry_id, fee_id, cfg))
+            new_entities.append(BaseFeeCostSensor(hass, entry.entry_id, fee_id, cfg))
+        if new_entities:
+            async_add_entities(new_entities)
+
+    hass.data[DOMAIN]["add_base_fee_entities"] = _async_add_missing_entities
+    _async_add_missing_entities()
+
+
+class BaseFeeEnergySensor(SensorEntity):
+    """Virtual 0-consumption energy/gas/water sensor for the Energy Dashboard."""
+
+    _attr_state_class = SensorStateClass.TOTAL_INCREASING
+    _attr_suggested_display_precision = 2
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        entry_id: str,
+        fee_id: str,
+        cfg: dict[str, Any],
+    ) -> None:
+        self._hass = hass
+        self._entry_id = entry_id
+        self._fee_id = fee_id
+        name = str(cfg.get("name") or fee_id)
+        energy_type = str(cfg.get("energy_type") or ENERGY_TYPE_ELECTRICITY)
+
+        self._attr_unique_id = f"{DOMAIN}_base_fee_{fee_id}_energy"
+        self._attr_name = f"{name} Energy (0-consumption)"
+        self._attr_device_info = _fee_device_info(fee_id, name)
+        self._attr_native_value = 0.0
+
+        if energy_type == ENERGY_TYPE_GAS:
+            self._attr_device_class = SensorDeviceClass.GAS
+            self._attr_native_unit_of_measurement = UnitOfVolume.CUBIC_METERS
+            self._attr_icon = "mdi:fire"
+        elif energy_type == ENERGY_TYPE_WATER:
+            self._attr_device_class = SensorDeviceClass.WATER
+            self._attr_native_unit_of_measurement = UnitOfVolume.CUBIC_METERS
+            self._attr_icon = "mdi:water"
+        else:
+            self._attr_device_class = SensorDeviceClass.ENERGY
+            self._attr_native_unit_of_measurement = UnitOfEnergy.KILO_WATT_HOUR
+            self._attr_icon = "mdi:lightning-bolt-outline"
+
+    async def async_added_to_hass(self) -> None:
+        """Register entity_id in runtime map for panel linkage checks."""
+        self._hass.data.setdefault(DOMAIN, {}).setdefault("base_fee_entity_map", {}).setdefault(
+            self._fee_id, {}
+        )["energy_entity_id"] = self.entity_id
+
+
+class BaseFeeCostSensor(RestoreSensor):
+    """Cumulative monetary base fee sensor updated hourly at :00:05."""
+
+    _attr_device_class = SensorDeviceClass.MONETARY
+    _attr_state_class = SensorStateClass.TOTAL
+    _attr_suggested_display_precision = 2
+    _attr_icon = "mdi:cash-multiple"
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        entry_id: str,
+        fee_id: str,
+        cfg: dict[str, Any],
+    ) -> None:
+        self._hass = hass
+        self._entry_id = entry_id
+        self._fee_id = fee_id
+        name = str(cfg.get("name") or fee_id)
+        self._attr_unique_id = f"{DOMAIN}_base_fee_{fee_id}_cost"
+        self._attr_name = f"{name} Base fee costs"
+        self._attr_device_info = _fee_device_info(fee_id, name)
+        self._attr_native_unit_of_measurement = hass.config.currency or "EUR"
+        self._attr_native_value = 0.0
+
+    async def async_added_to_hass(self) -> None:
+        """Restore last total, register entity_id, and schedule hourly updates."""
+        await super().async_added_to_hass()
+        self._hass.data.setdefault(DOMAIN, {}).setdefault("base_fee_entity_map", {}).setdefault(
+            self._fee_id, {}
+        )["cost_entity_id"] = self.entity_id
+
+        last = await self.async_get_last_sensor_data()
+        if last is not None and last.native_value is not None:
+            try:
+                self._attr_native_value = round(float(last.native_value), ROUND_DIGITS)
+            except (TypeError, ValueError):
+                pass
+
+        self.async_on_remove(
+            async_track_time_change(
+                self.hass,
+                self._async_hourly_tick,
+                minute=0,
+                second=5,
+            )
+        )
+        self.async_on_remove(
+            async_dispatcher_connect(
+                self.hass,
+                signal_base_fee_sync(self._fee_id),
+                self._handle_sync,
+            )
+        )
+
+    @callback
+    def _handle_sync(self, new_total: float) -> None:
+        """Sync live sensor value after a historic backfill run."""
+        self._attr_native_value = round(float(new_total), ROUND_DIGITS)
+        self.async_write_ha_state()
+
+    async def _async_hourly_tick(self, now: datetime) -> None:
+        """Book the hourly base fee share for the just-elapsed full hour."""
+        cfg = _get_fee_cfg(self._hass, self._entry_id, self._fee_id)
+        if cfg is None:
+            return
+        periods = _parse_periods(cfg.get("periods") or [])
+        if not periods:
+            return
+        booking_mode = str(cfg.get("booking_mode") or "pro_rata")
+        tz = dt_util.get_default_time_zone()
+        hour_utc = floor_to_hour(now)
+        fee = hourly_fee_for(hour_utc, periods, tz, booking_mode)
+        if fee is None or fee == 0.0:
+            return
+        current = float(self._attr_native_value or 0.0)
+        self._attr_native_value = round(current + fee, ROUND_DIGITS)
+        self.async_write_ha_state()

@@ -6,7 +6,7 @@ from typing import Final
 
 DOMAIN: Final = "energy_dashboard_toolbox"
 NAME: Final = "Energy Dashboard Toolbox"
-VERSION: Final = "0.1.0-alpha.14"
+VERSION: Final = "0.2.0-alpha.1"
 
 PANEL_URL_PATH: Final = "energy-toolbox"
 PANEL_TITLE: Final = "Energy Toolbox"
@@ -70,10 +70,33 @@ CONF_PERIOD_OFF_PEAK_START: Final = "off_peak_start"
 CONF_PERIOD_OFF_PEAK_END: Final = "off_peak_end"
 
 # Base fee constants
+CONF_BASE_FEES: Final = "base_fees"
 CONF_PERIOD_FEE: Final = "fee"
 CONF_PERIOD_CYCLE: Final = "billing_cycle"
 BILLING_CYCLE_DAILY: Final = "daily"
 BILLING_CYCLE_MONTHLY: Final = "monthly"
 BILLING_CYCLE_YEARLY: Final = "yearly"
+BILLING_CYCLES: Final[tuple[str, ...]] = (
+    BILLING_CYCLE_DAILY,
+    BILLING_CYCLE_MONTHLY,
+    BILLING_CYCLE_YEARLY,
+)
 BOOKING_MODE_PRO_RATA: Final = "pro_rata"
 BOOKING_MODE_LUMP_SUM: Final = "lump_sum"
+BOOKING_MODES: Final[tuple[str, ...]] = (
+    BOOKING_MODE_PRO_RATA,
+    BOOKING_MODE_LUMP_SUM,
+)
+ENERGY_TYPE_ELECTRICITY: Final = "electricity"
+ENERGY_TYPE_GAS: Final = "gas"
+ENERGY_TYPE_WATER: Final = "water"
+ENERGY_TYPES: Final[tuple[str, ...]] = (
+    ENERGY_TYPE_ELECTRICITY,
+    ENERGY_TYPE_GAS,
+    ENERGY_TYPE_WATER,
+)
+
+
+def signal_base_fee_sync(fee_id: str) -> str:
+    """Return dispatcher signal emitted when a base fee cost sensor must sync."""
+    return f"{DOMAIN}_base_fee_sync_{fee_id}"
