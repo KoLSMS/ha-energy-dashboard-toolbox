@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.1.0-alpha.2 (2026-12-21)
+
+### Changed
+- Fully standalone **Energy Dashboard Toolbox** identity across docs, UI, and config flow.
+- Unified tool naming in English & German (*Overview*, *Statistics Cleanup*, *Historic Costs*, *Base Fees*, *Backups & Undo*, *Settings*).
+
+### Added
+- Brand assets (`icon.png` 256×256 and `icon@2x.png` 512×512) and GitHub repository topics.
+- GitHub Downloads badge in `README.md`.
+- All CI checks passing (`Hassfest`, `HACS / Marketplace`, `ruff`, `pytest`).
+
 ## v0.1.0-alpha.1 (2026-12-21)
 
 Initial alpha release of **Energy Dashboard Toolbox** — an extensible all-in-one toolkit for the Home Assistant Energy Dashboard.

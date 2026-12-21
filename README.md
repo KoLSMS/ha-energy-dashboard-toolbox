@@ -8,6 +8,7 @@
   <a href="https://www.home-assistant.io/"><img src="https://img.shields.io/badge/Home%20Assistant-2025.1%2B-41BDF5.svg" alt="Home Assistant" /></a>
   <a href="https://github.com/KoLSMS/ha-energy-dashboard-toolbox/actions/workflows/validate.yml"><img src="https://github.com/KoLSMS/ha-energy-dashboard-toolbox/actions/workflows/validate.yml/badge.svg" alt="Validate" /></a>
   <a href="https://github.com/KoLSMS/ha-energy-dashboard-toolbox/releases"><img src="https://img.shields.io/github/v/release/KoLSMS/ha-energy-dashboard-toolbox?include_prereleases" alt="Release" /></a>
+  <a href="https://github.com/KoLSMS/ha-energy-dashboard-toolbox/releases"><img src="https://img.shields.io/github/downloads/KoLSMS/ha-energy-dashboard-toolbox/total.svg" alt="Downloads" /></a>
 </p>
 
 <p align="center">
@@ -15,7 +16,7 @@
 </p>
 
 > [!WARNING]
-> **Alpha Release (`v0.1.0-alpha.1`)**  
+> **Alpha Release (`v0.1.0-alpha.2`)**  
 > This is an early public alpha of **Energy Dashboard Toolbox**.  
 > Always create a Home Assistant backup before modifying recorder statistics.
 
