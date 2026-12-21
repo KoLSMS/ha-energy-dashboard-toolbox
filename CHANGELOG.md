@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.0-alpha.9 (2026-12-21)
+
+### Added
+- **Overview Hints linked to last scan:** The **Hints / Hinweise** KPI card now includes all open anomalies from the persisted scan (`energy_dashboard_toolbox/overview` returns `last_scan_summary`).
+- Clicking the **Hints** card or any amber anomaly badge on a category or sensor jumps straight to **Statistics Cleanup** to review and fix them.
+
 ## v0.2.0-alpha.8 (2026-12-21)
 
 ### Changed

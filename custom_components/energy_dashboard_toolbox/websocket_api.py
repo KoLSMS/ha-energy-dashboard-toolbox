@@ -163,6 +163,18 @@ async def ws_overview(
     """Return toolbox overview, health check, module settings, and backup summary."""
     health = await async_run_health_check(hass)
     backups = await hass.async_add_executor_job(list_backups, _backup_dir(hass))
+    last_scan = await hass.async_add_executor_job(_load_last_scan, _last_scan_path(hass))
+    by_stat: dict[str, int] = {}
+    anomaly_count = 0
+    scanned_at: str | None = None
+    if last_scan and isinstance(last_scan.get("plan"), list):
+        scanned_at = last_scan.get("scanned_at")
+        anomaly_count = len(last_scan["plan"])
+        for row in last_scan["plan"]:
+            sid = str(row.get("statistic_id") or "")
+            if sid:
+                by_stat[sid] = by_stat.get(sid, 0) + 1
+
     options = _current_options(hass)
     connection.send_result(
         msg["id"],
@@ -172,6 +184,11 @@ async def ws_overview(
             "health": health,
             "backup_count": len(backups),
             "latest_backup": backups[0].to_summary_dict() if backups else None,
+            "last_scan_summary": {
+                "scanned_at": scanned_at,
+                "anomaly_count": anomaly_count,
+                "by_statistic": by_stat,
+            },
         },
     )
 

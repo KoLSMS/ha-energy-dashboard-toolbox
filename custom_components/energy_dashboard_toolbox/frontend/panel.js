@@ -16,6 +16,9 @@ const STRINGS = {
     kpiSources: "Monitored Sensors",
     kpiBackups: "Statistics Backups",
     kpiIssues: "Hints",
+    kpiFixLink: "Review & fix →",
+    issuesCountOne: "1 issue",
+    issuesCountMany: "{n} issues",
     healthTitle: "Energy Dashboard Overview",
     colCategory: "Category",
     colCount: "Sensors",
@@ -163,6 +166,9 @@ const STRINGS = {
     kpiSources: "Überwachte Sensoren",
     kpiBackups: "Statistik-Sicherungen",
     kpiIssues: "Hinweise",
+    kpiFixLink: "Prüfen & beheben →",
+    issuesCountOne: "1 Auffälligkeit",
+    issuesCountMany: "{n} Auffälligkeiten",
     healthTitle: "Energiedashboard-Übersicht",
     colCategory: "Kategorie",
     colCount: "Sensoren",
@@ -820,6 +826,10 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     const health = this._overview?.health || { sources: [], issues: [] };
     const sources = health.sources || [];
     const issues = health.issues || [];
+    const scanSummary = this._overview?.last_scan_summary || { anomaly_count: 0, by_statistic: {} };
+    const anomalyCount = Number(scanSummary.anomaly_count || 0);
+    const byStat = scanSummary.by_statistic || {};
+    const totalHints = issues.length + anomalyCount;
     const categoryOrder = [
       "grid_from",
       "grid_to",
@@ -841,7 +851,11 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       <div class="grid">
         <div class="kpi"><div class="kpi-label">${t.kpiSources}</div><div class="kpi-val">${sources.length}</div></div>
         <div class="kpi"><div class="kpi-label">${t.kpiBackups}</div><div class="kpi-val">${this._overview?.backup_count ?? 0}</div></div>
-        <div class="kpi"><div class="kpi-label">${t.kpiIssues}</div><div class="kpi-val">${issues.length}</div></div>
+        <div class="kpi ${anomalyCount > 0 ? "kpi-clickable" : ""}" ${anomalyCount > 0 ? `id="kpi-hints"` : ""}>
+          <div class="kpi-label">${t.kpiIssues}</div>
+          <div class="kpi-val ${totalHints > 0 ? "kpi-warn" : ""}">${totalHints}</div>
+          ${anomalyCount > 0 ? `<div class="kpi-link">${this._esc(t.kpiFixLink)}</div>` : ""}
+        </div>
       </div>
       <div class="card">
         <h3>${t.healthTitle}</h3>
@@ -862,10 +876,16 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
                 );
                 const isExpanded = items.length > 0 && this._expandedCategories.has(cat);
                 const showCost = !cat.startsWith("device_consumption");
-                const hasWarn = items.some((i) => i.status === "warning");
+                const catAnomalies = items.reduce((acc, i) => acc + Number(byStat[i.statistic_id] || 0), 0);
+                const hasWarn = items.some((i) => i.status === "warning") || catAnomalies > 0;
                 const hasInfo = items.some((i) => i.status === "info");
                 const badgeClass = items.length === 0 ? "muted-b" : hasWarn ? "warn" : hasInfo ? "info" : "ok";
-                const badgeText = items.length === 0 ? t.notConfigured : hasWarn ? t.statusWarning : hasInfo ? t.statusInfo : t.statusOk;
+                const badgeText = items.length === 0 ? t.notConfigured
+                  : catAnomalies === 1 ? t.issuesCountOne
+                  : catAnomalies > 1 ? t.issuesCountMany.replace("{n}", String(catAnomalies))
+                  : hasWarn ? t.statusWarning
+                  : hasInfo ? t.statusInfo
+                  : t.statusOk;
                 return `
                 <tr class="${items.length === 0 ? "row-empty" : ""}">
                   <td class="expand-col">
@@ -873,7 +893,9 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
                   </td>
                   <td>${this._esc(t.categories[cat] || cat)}</td>
                   <td class="mono num-col">${items.length}</td>
-                  <td class="status-col"><span class="badge ${badgeClass}">${this._esc(badgeText)}</span></td>
+                  <td class="status-col">${catAnomalies > 0
+                    ? `<button class="badge-btn warn" data-goto-cleanup="1">${this._esc(badgeText)}</button>`
+                    : `<span class="badge ${badgeClass}">${this._esc(badgeText)}</span>`}</td>
                 </tr>
                 ${isExpanded ? `
                 <tr class="details-row">
@@ -889,14 +911,23 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
                           </tr>
                         </thead>
                         <tbody>
-                          ${items.map((s) => `
+                          ${items.map((s) => {
+                            const sCount = Number(byStat[s.statistic_id] || 0);
+                            const sLabel = sCount === 1 ? t.issuesCountOne
+                              : sCount > 1 ? t.issuesCountMany.replace("{n}", String(sCount))
+                              : s.status === "ok" ? t.statusOk
+                              : s.status === "warning" ? t.statusWarning
+                              : t.statusInfo;
+                            return `
                             <tr>
                               <td class="mono">${this._esc(s.statistic_id)}${s.name ? ` <span class="muted">(${this._esc(s.name)})</span>` : ""}</td>
                               <td class="unit-col">${this._esc(s.unit || "—")}</td>
                               ${showCost ? `<td class="cost-col">${s.supports_cost === false ? `<span class="muted">—</span>` : s.has_cost_tracking ? `<span class="badge ok">${t.yes}</span>` : `<span class="badge warn">${t.no}</span>`}</td>` : ""}
-                              <td class="status-col"><span class="badge ${s.status === "ok" ? "ok" : "warn"}">${this._esc(s.status === "ok" ? t.statusOk : s.status === "warning" ? t.statusWarning : t.statusInfo)}</span></td>
-                            </tr>
-                          `).join("")}
+                              <td class="status-col">${sCount > 0
+                                ? `<button class="badge-btn warn" data-goto-cleanup="1">${this._esc(sLabel)}</button>`
+                                : `<span class="badge ${s.status === "ok" ? "ok" : "warn"}">${this._esc(sLabel)}</span>`}</td>
+                            </tr>`;
+                          }).join("")}
                         </tbody>
                       </table>
                     </div>
@@ -1144,6 +1175,12 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         .kpi, .card { background: var(--card-background-color); border: 1px solid var(--divider-color); border-radius: 12px; padding: 16px; }
         .kpi-label { font-size: 12px; color: var(--secondary-text-color); text-transform: uppercase; letter-spacing: 0.04em; }
         .kpi-val { font-size: 28px; font-weight: 500; margin-top: 6px; }
+        .kpi-val.kpi-warn { color: #ff9800; }
+        .kpi-clickable { cursor: pointer; transition: border-color 0.15s ease; }
+        .kpi-clickable:hover { border-color: #ff9800; }
+        .kpi-link { font-size: 12px; color: var(--primary-color); margin-top: 4px; font-weight: 500; }
+        .badge-btn { border: none; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; cursor: pointer; background: rgba(255,152,0,0.18); color: #ff9800; }
+        .badge-btn:hover { background: rgba(255,152,0,0.3); }
         h3, h4 { margin: 0 0 12px; font-weight: 500; }
         .muted { color: var(--secondary-text-color); font-size: 14px; }
         .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 14px; }
@@ -1199,7 +1236,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.2.0-alpha.8")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.2.0-alpha.9")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       <div class="tabs">
@@ -1234,6 +1271,11 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     });
     const createBackupBtn = this.shadowRoot.querySelector("#btn-create-backup");
     if (createBackupBtn) createBackupBtn.addEventListener("click", () => this._createBackup());
+    const kpiHints = this.shadowRoot.querySelector("#kpi-hints");
+    if (kpiHints) kpiHints.addEventListener("click", () => this._switchTab("spike_cleaner"));
+    this.shadowRoot.querySelectorAll("[data-goto-cleanup]").forEach((btn) => {
+      btn.addEventListener("click", () => this._switchTab("spike_cleaner"));
+    });
     this.shadowRoot.querySelectorAll("[data-toggle-cat]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const cat = btn.dataset.toggleCat;
