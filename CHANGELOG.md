@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.0-alpha.10 (2026-12-21)
+
+### Added
+- Select-all / deselect-all checkbox in the **Statistics Cleanup** table header (with indeterminate state when partially selected).
+
 ## v0.2.0-alpha.9 (2026-12-21)
 
 ### Added

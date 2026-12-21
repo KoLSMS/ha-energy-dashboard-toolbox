@@ -983,7 +983,10 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           <div class="table-wrap">
             <table>
               <thead>
-                <tr><th></th><th>${t.colTime}</th><th>${t.colStatistic}</th><th>${t.colModule}</th><th>${t.colDelta}</th><th>${t.colAdjustment}</th></tr>
+                <tr>
+                  <th><input type="checkbox" id="chk-all" ${plan.length > 0 && this._selected.size === plan.length ? "checked" : ""} title="Select all / none"/></th>
+                  <th>${t.colTime}</th><th>${t.colStatistic}</th><th>${t.colModule}</th><th>${t.colDelta}</th><th>${t.colAdjustment}</th>
+                </tr>
               </thead>
               <tbody>
                 ${plan.map((p) => {
@@ -1236,7 +1239,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.2.0-alpha.9")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.2.0-alpha.10")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       <div class="tabs">
@@ -1257,6 +1260,19 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     if (strat) strat.addEventListener("change", (e) => { this._strategy = e.target.value; });
     const chkState = this.shadowRoot.querySelector("#chk-state");
     if (chkState) chkState.addEventListener("change", (e) => { this._updateState = e.target.checked; });
+    const chkAll = this.shadowRoot.querySelector("#chk-all");
+    if (chkAll) {
+      const plan = this._scanResult?.plan || [];
+      chkAll.indeterminate = this._selected.size > 0 && this._selected.size < plan.length;
+      chkAll.addEventListener("change", (e) => {
+        if (e.target.checked) {
+          this._selected = new Set(plan.map((p) => `${p.statistic_id}|${p.start_ts}`));
+        } else {
+          this._selected = new Set();
+        }
+        this._render();
+      });
+    }
     this.shadowRoot.querySelectorAll(".row-chk").forEach((chk) => {
       chk.addEventListener("change", (e) => {
         if (e.target.checked) this._selected.add(e.target.dataset.key);
