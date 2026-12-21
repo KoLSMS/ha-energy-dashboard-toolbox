@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.0-alpha.3 (2026-12-21)
+
+### Changed
+- **Base Fees form:** Default **Valid from** date is now the 1st of the current month (instead of January 1st).
+- Added visible column headers (**Valid from**, **Valid until**, **Amount**, **Cycle**) above period rows and a clear hint that leaving **Valid until** empty means ongoing validity.
+
 ## v0.2.0-alpha.2 (2026-12-21)
 
 ### Changed

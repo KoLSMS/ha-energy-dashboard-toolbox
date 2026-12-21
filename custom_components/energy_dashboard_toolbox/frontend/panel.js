@@ -116,7 +116,8 @@ const STRINGS = {
     feePeriods: "Fee periods",
     feeAddPeriod: "Add period",
     feeStart: "Valid from",
-    feeEnd: "Valid until (optional)",
+    feeEnd: "Valid until",
+    feeEndHint: "Leave \"Valid until\" empty for an ongoing fee.",
     feeAmount: "Amount",
     feeCycle: "Cycle",
     feeSaveBtn: "Save base fee",
@@ -252,7 +253,8 @@ const STRINGS = {
     feePeriods: "Gebührenzeiträume",
     feeAddPeriod: "Zeitraum hinzufügen",
     feeStart: "Gültig ab",
-    feeEnd: "Gültig bis (optional)",
+    feeEnd: "Gültig bis",
+    feeEndHint: "„Gültig bis“ leer lassen = fortlaufend gültig.",
     feeAmount: "Betrag",
     feeCycle: "Zyklus",
     feeSaveBtn: "Grundgebühr speichern",
@@ -558,7 +560,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         name: "",
         energy_type: "electricity",
         booking_mode: "pro_rata",
-        periods: [{ start: `${today.slice(0, 4)}-01-01`, end: "", fee: "", billing_cycle: "monthly" }],
+        periods: [{ start: `${today.slice(0, 7)}-01`, end: "", fee: "", billing_cycle: "monthly" }],
       };
     }
     this._render();
@@ -694,6 +696,14 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </label>
         </div>
         <h4>${t.feePeriods}</h4>
+        <div class="muted" style="font-size:12px;margin:-6px 0 10px">${this._esc(t.feeEndHint)}</div>
+        <div class="fee-period-header">
+          <span>${t.feeStart}</span>
+          <span>${t.feeEnd}</span>
+          <span>${t.feeAmount} (${this._esc(this._baseFeeCurrency)})</span>
+          <span>${t.feeCycle}</span>
+          <span></span>
+        </div>
         ${this._feeForm.periods.map((p, idx) => `
           <div class="fee-period-row">
             <input class="fp-start" type="date" value="${this._esc(p.start)}" title="${t.feeStart}"/>
@@ -1121,7 +1131,8 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         input[type=text], input[type=date] { padding: 6px 8px; border-radius: 6px; border: 1px solid var(--divider-color); background: var(--card-background-color); color: var(--primary-text-color); box-sizing: border-box; }
         .note-box { background: rgba(3,169,244,0.1); border: 1px solid rgba(3,169,244,0.3); border-radius: 10px; padding: 12px 14px; font-size: 13px; margin-bottom: 16px; color: var(--primary-text-color); }
         .fee-item { border-top: 1px solid var(--divider-color); padding-top: 14px; margin-top: 14px; }
-        .fee-period-row { display: grid; grid-template-columns: 1fr 1fr 1fr 1fr auto; gap: 8px; margin-bottom: 8px; align-items: center; }
+        .fee-period-header, .fee-period-row { display: grid; grid-template-columns: 1fr 1fr 1fr 1fr auto; gap: 8px; margin-bottom: 8px; align-items: center; }
+        .fee-period-header { font-size: 12px; color: var(--secondary-text-color); margin-bottom: 4px; }
         .preview-box { margin-top: 10px; padding: 8px 12px; border-radius: 8px; background: rgba(76,175,80,0.12); font-size: 13px; }
         .preview-box.warn { background: rgba(255,152,0,0.16); }
         .toast { position: fixed; bottom: 20px; right: 20px; padding: 10px 16px; border-radius: 8px; background: var(--primary-color); color: #fff; font-size: 13px; box-shadow: 0 4px 12px rgba(0,0,0,0.25); }
@@ -1129,7 +1140,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.2.0-alpha.2")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.2.0-alpha.3")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       <div class="tabs">
