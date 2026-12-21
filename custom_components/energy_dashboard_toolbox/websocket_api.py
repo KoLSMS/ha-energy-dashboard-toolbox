@@ -14,15 +14,12 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.util import dt as dt_util
 
 from .const import (
-    ALL_MODULES,
     CONF_BACKUP_RETENTION_COUNT,
     CONF_BACKUP_RETENTION_DAYS,
     CONF_DEFAULT_LOOKBACK_DAYS,
     CONF_DEFAULT_STRATEGY,
-    CONF_ENABLED_MODULES,
     DEFAULT_BACKUP_RETENTION_COUNT,
     DEFAULT_BACKUP_RETENTION_DAYS,
-    DEFAULT_ENABLED_MODULES,
     DEFAULT_LOOKBACK_DAYS,
     DEFAULT_STRATEGY,
     DOMAIN,
@@ -69,7 +66,6 @@ def _current_options(hass: HomeAssistant) -> dict[str, Any]:
     entry = _get_entry(hass)
     opts = dict(entry.options) if entry else {}
     return {
-        CONF_ENABLED_MODULES: list(opts.get(CONF_ENABLED_MODULES, DEFAULT_ENABLED_MODULES)),
         CONF_DEFAULT_LOOKBACK_DAYS: int(
             opts.get(CONF_DEFAULT_LOOKBACK_DAYS, DEFAULT_LOOKBACK_DAYS)
         ),
@@ -550,7 +546,6 @@ async def ws_backup_undo(
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/settings_update",
-        vol.Optional(CONF_ENABLED_MODULES): [vol.In(ALL_MODULES)],
         vol.Optional(CONF_DEFAULT_LOOKBACK_DAYS): vol.All(int, vol.Range(min=0, max=3650)),
         vol.Optional(CONF_DEFAULT_STRATEGY): vol.In(REPAIR_STRATEGIES),
         vol.Optional(CONF_BACKUP_RETENTION_COUNT): vol.All(int, vol.Range(min=1, max=200)),
@@ -571,7 +566,6 @@ async def ws_settings_update(
 
     new_opts = dict(entry.options)
     for key in (
-        CONF_ENABLED_MODULES,
         CONF_DEFAULT_LOOKBACK_DAYS,
         CONF_DEFAULT_STRATEGY,
         CONF_BACKUP_RETENTION_COUNT,

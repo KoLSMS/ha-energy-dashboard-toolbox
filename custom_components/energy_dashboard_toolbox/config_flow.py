@@ -10,12 +10,10 @@ from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResu
 from homeassistant.core import callback
 
 from .const import (
-    ALL_MODULES,
     CONF_BACKUP_RETENTION_COUNT,
     CONF_BACKUP_RETENTION_DAYS,
     CONF_DEFAULT_LOOKBACK_DAYS,
     CONF_DEFAULT_STRATEGY,
-    CONF_ENABLED_MODULES,
     DEFAULT_BACKUP_RETENTION_COUNT,
     DEFAULT_BACKUP_RETENTION_DAYS,
     DEFAULT_LOOKBACK_DAYS,
@@ -41,7 +39,6 @@ class EnergyDashboardToolboxConfigFlow(ConfigFlow, domain=DOMAIN):
             title=NAME,
             data={},
             options={
-                CONF_ENABLED_MODULES: list(ALL_MODULES),
                 CONF_DEFAULT_LOOKBACK_DAYS: DEFAULT_LOOKBACK_DAYS,
                 CONF_DEFAULT_STRATEGY: DEFAULT_STRATEGY,
                 CONF_BACKUP_RETENTION_COUNT: DEFAULT_BACKUP_RETENTION_COUNT,

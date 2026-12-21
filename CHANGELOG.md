@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.1.0-alpha.12 (2026-12-21)
+
+### Changed
+- Removed redundant **Enabled modules** toggles from Settings, backend options, and the Overview KPI card — all tools in the toolbox are always available.
+- Fixed Settings form input sizing (`box-sizing: border-box`) so fields align cleanly inside the card.
+
 ## v0.1.0-alpha.11 (2026-12-21)
 
 ### Added

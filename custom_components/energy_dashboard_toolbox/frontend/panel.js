@@ -376,16 +376,12 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
 
   async _saveSettings(formEl) {
     const t = this._t();
-    const enabled = Array.from(formEl.querySelectorAll("input[name=mod]:checked")).map(
-      (el) => el.value
-    );
     const lookback_days = Number(formEl.querySelector("#opt-lookback").value);
     const backup_retention_count = Number(formEl.querySelector("#opt-ret-count").value);
     const backup_retention_days = Number(formEl.querySelector("#opt-ret-days").value);
     try {
       await this._hass.callWS({
         type: "energy_dashboard_toolbox/settings_update",
-        enabled_modules: enabled,
         lookback_days,
         backup_retention_count,
         backup_retention_days,
@@ -406,14 +402,12 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
 
   _renderOverview(t) {
     const health = this._overview?.health || { sources: [], issues: [] };
-    const opts = this._overview?.options || { enabled_modules: [] };
     const sources = health.sources || [];
     const issues = health.issues || [];
 
     return `
       <div class="grid">
         <div class="kpi"><div class="kpi-label">${t.kpiSources}</div><div class="kpi-val">${sources.length}</div></div>
-        <div class="kpi"><div class="kpi-label">${t.kpiModules}</div><div class="kpi-val">${(opts.enabled_modules || []).length}/3</div></div>
         <div class="kpi"><div class="kpi-label">${t.kpiBackups}</div><div class="kpi-val">${this._overview?.backup_count ?? 0}</div></div>
         <div class="kpi"><div class="kpi-label">${t.kpiIssues}</div><div class="kpi-val">${issues.length}</div></div>
       </div>
@@ -621,20 +615,14 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
 
   _renderSettings(t) {
     const opts = this._overview?.options || {
-      enabled_modules: ["spike_cleaner", "cost_backfill", "base_fee"],
       lookback_days: 0,
       backup_retention_count: 25,
       backup_retention_days: 90,
     };
-    const enabled = new Set(opts.enabled_modules || []);
     return `
       <div class="card">
         <form id="settings-form">
-          <h4>${t.enabledModules}</h4>
-          <label class="chk block"><input type="checkbox" name="mod" value="spike_cleaner" ${enabled.has("spike_cleaner") ? "checked" : ""}/> ${t.tabs.spike_cleaner}</label>
-          <label class="chk block"><input type="checkbox" name="mod" value="cost_backfill" ${enabled.has("cost_backfill") ? "checked" : ""}/> ${t.tabs.cost_backfill}</label>
-          <label class="chk block"><input type="checkbox" name="mod" value="base_fee" ${enabled.has("base_fee") ? "checked" : ""}/> ${t.tabs.base_fee}</label>
-          <div class="form-grid">
+          <div class="form-grid" style="margin-top:0">
             <label>${t.lookbackDays}<input id="opt-lookback" type="number" min="0" max="3650" value="${opts.lookback_days}"/></label>
             <label>${t.retentionCount}<input id="opt-ret-count" type="number" min="1" max="200" value="${opts.backup_retention_count}"/></label>
             <label>${t.retentionDays}<input id="opt-ret-days" type="number" min="1" max="3650" value="${opts.backup_retention_days}"/></label>
@@ -702,14 +690,15 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         .details-table tr:last-child td { border-bottom: none; }
         .chk { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
         .chk.block { display: flex; margin-bottom: 8px; }
-        .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin: 14px 0; }
-        .form-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+        .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin: 14px 0; }
+        .form-grid label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; min-width: 0; }
+        .form-grid input { width: 100%; box-sizing: border-box; }
         .toast { position: fixed; bottom: 20px; right: 20px; padding: 10px 16px; border-radius: 8px; background: var(--primary-color); color: #fff; font-size: 13px; box-shadow: 0 4px 12px rgba(0,0,0,0.25); }
         .toast.err { background: var(--error-color, #db4437); }
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.1.0-alpha.11")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.1.0-alpha.12")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       <div class="tabs">
