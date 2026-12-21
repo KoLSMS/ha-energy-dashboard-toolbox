@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.0-alpha.4 (2026-12-21)
+
+### Changed
+- **Statistics Cleanup** now uses a clean 2-step flow: starts with a clear read-only scan screen (**Scan statistics** / **Statistiken untersuchen**), and only shows repair strategy, `state` smoothing, and fix actions after anomalies are actually found.
+- Localized anomaly type badges (*Negative jump* / *Negativer Sprung*, *Zero drop* / *0-Einbruch*, *Threshold exceeded* / *Limit überschritten*, *Outlier* / *Ausreißer*).
+
 ## v0.2.0-alpha.3 (2026-12-21)
 
 ### Changed

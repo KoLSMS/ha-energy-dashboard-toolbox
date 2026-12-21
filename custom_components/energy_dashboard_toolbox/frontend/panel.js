@@ -57,14 +57,23 @@ const STRINGS = {
       accept_reset: "Reset accepted",
     },
     noIssues: "No issues detected.",
-    scanBtn: "Scan Energy Dashboard",
+    scanTitle: "Statistics Cleanup",
+    scanIntro: "Checks all statistics configured in your Energy Dashboard (entire history) for anomalies such as spikes, zero drops, negative jumps, or outliers. Scanning is read-only and does not change any data.",
+    scanBtn: "Scan statistics",
+    rescanBtn: "Scan again",
     scanning: "Scanning...",
     strategyLabel: "Repair strategy",
     applySelected: "Repair selected (with undo backup)",
     updateStateLabel: "Also smooth state column",
-    noAnomalies: "Run a scan to detect spikes, zero drops, negative jumps, or outliers.",
     foundAnomalies: "anomalies detected across",
     statsUnit: "statistics",
+    allClean: "No anomalies found — all checked statistics look clean.",
+    anomalyTypes: {
+      negative_jump: "Negative jump",
+      zero_drop: "Zero drop",
+      threshold_exceeded: "Threshold exceeded",
+      outlier: "Outlier",
+    },
     backupsTitle: "Statistics Backups & Undo",
     backupsNote: "All changes to your energy statistics are recorded here so you can undo them anytime. This does not replace a full Home Assistant backup.",
     openHaBackupsBtn: "Open Home Assistant backups",
@@ -194,14 +203,23 @@ const STRINGS = {
       accept_reset: "Reset akzeptiert",
     },
     noIssues: "Keine Auffälligkeiten gefunden.",
-    scanBtn: "Energiedashboard scannen",
-    scanning: "Scanne...",
+    scanTitle: "Statistik-Bereinigung",
+    scanIntro: "Untersucht alle im Energiedashboard hinterlegten Sensoren (gesamte Historie) auf Auffälligkeiten wie Spikes, 0-Einbrüche, negative Sprünge oder Ausreißer. Beim Scannen wird noch nichts verändert.",
+    scanBtn: "Statistiken untersuchen",
+    rescanBtn: "Erneut untersuchen",
+    scanning: "Wird untersucht...",
     strategyLabel: "Reparatur-Strategie",
     applySelected: "Ausgewählte reparieren (mit Sicherung)",
-    updateStateLabel: "State-Spalte ebenfalls glätten",
-    noAnomalies: "Starte einen Scan, um Spikes, 0-Einbrüche, negative Sprünge oder Ausreißer zu finden.",
-    foundAnomalies: "Anomalien gefunden in",
+    updateStateLabel: "Zählerstand-Spalte (state) ebenfalls glätten",
+    foundAnomalies: "Auffälligkeiten gefunden in",
     statsUnit: "Statistiken",
+    allClean: "Keine Auffälligkeiten gefunden – alle geprüften Statistiken sehen sauber aus.",
+    anomalyTypes: {
+      negative_jump: "Negativer Sprung",
+      zero_drop: "0-Einbruch",
+      threshold_exceeded: "Limit überschritten",
+      outlier: "Ausreißer",
+    },
     backupsTitle: "Statistik-Sicherungen & Undo",
     backupsNote: "Hier werden alle Änderungen an deinen Energiestatistiken protokolliert, damit du sie jederzeit rückgängig machen kannst. Dies ersetzt kein vollständiges Home-Assistant-Backup.",
     openHaBackupsBtn: "Home-Assistant-Backup öffnen",
@@ -871,47 +889,61 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
   }
 
   _renderSpikeCleaner(t) {
-    const plan = this._scanResult?.plan || [];
+    if (!this._scanResult) {
+      return `
+        <div class="card">
+          <h3>${t.scanTitle}</h3>
+          <p class="muted" style="margin-top:0;max-width:680px">${this._esc(t.scanIntro)}</p>
+          <button class="btn primary" id="btn-scan" ${this._busy ? "disabled" : ""}>${this._busy ? t.scanning : t.scanBtn}</button>
+        </div>
+      `;
+    }
+    const plan = this._scanResult.plan || [];
     return `
       <div class="card">
-        <div class="toolbar">
-          <label>${t.strategyLabel}:
-            <select id="strategy-select">
-              <option value="remove_spike" ${this._strategy === "remove_spike" ? "selected" : ""}>${t.strategies.remove_spike}</option>
-              <option value="interpolate" ${this._strategy === "interpolate" ? "selected" : ""}>${t.strategies.interpolate}</option>
-              <option value="accept_reset" ${this._strategy === "accept_reset" ? "selected" : ""}>${t.strategies.accept_reset}</option>
-            </select>
-          </label>
-          <label class="chk"><input type="checkbox" id="chk-state" ${this._updateState ? "checked" : ""}/> ${t.updateStateLabel}</label>
-          <button class="btn primary" id="btn-scan" ${this._busy ? "disabled" : ""}>${this._busy ? t.scanning : t.scanBtn}</button>
-          ${plan.length ? `<button class="btn danger" id="btn-fix" ${this._busy || !this._selected.size ? "disabled" : ""}>${t.applySelected} (${this._selected.size})</button>` : ""}
+        <div class="card-header">
+          <div>
+            <h3>${t.scanTitle}</h3>
+            <p class="muted" style="margin:4px 0 0">${this._scanResult.anomaly_count} ${t.foundAnomalies} ${this._scanResult.scanned_statistics} ${t.statsUnit}.</p>
+          </div>
+          <button class="btn" id="btn-scan" ${this._busy ? "disabled" : ""}>${this._busy ? t.scanning : t.rescanBtn}</button>
         </div>
-        ${!this._scanResult ? `<p class="muted">${t.noAnomalies}</p>` : `
-          <p class="muted">${this._scanResult.anomaly_count} ${t.foundAnomalies} ${this._scanResult.scanned_statistics} ${t.statsUnit}.</p>
-          ${plan.length ? `
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr><th></th><th>${t.colTime}</th><th>${t.colStatistic}</th><th>${t.colModule}</th><th>${t.colDelta}</th><th>${t.colAdjustment}</th></tr>
-                </thead>
-                <tbody>
-                  ${plan.map((p) => {
-                    const key = `${p.statistic_id}|${p.start_ts}`;
-                    const checked = this._selected.has(key) ? "checked" : "";
-                    return `
-                      <tr>
-                        <td><input type="checkbox" class="row-chk" data-key="${this._esc(key)}" ${checked}/></td>
-                        <td class="mono">${this._esc(p.local_time || p.utc_time)}</td>
-                        <td class="mono">${this._esc(p.statistic_id)}</td>
-                        <td><span class="badge warn">${this._esc(p.anomaly_type)}</span></td>
-                        <td class="mono">${this._esc(p.delta_sum)} ${this._esc(p.unit_of_measurement || "")}</td>
-                        <td class="mono">${this._esc(p.adjustment)} ${this._esc(p.unit_of_measurement || "")}</td>
-                      </tr>`;
-                  }).join("")}
-                </tbody>
-              </table>
-            </div>
-          ` : `<p class="muted">${t.noIssues}</p>`}
+        ${plan.length === 0 ? `
+          <div class="preview-box">${this._esc(t.allClean)}</div>
+        ` : `
+          <div class="toolbar" style="margin-top:12px">
+            <label>${t.strategyLabel}:
+              <select id="strategy-select">
+                <option value="remove_spike" ${this._strategy === "remove_spike" ? "selected" : ""}>${t.strategies.remove_spike}</option>
+                <option value="interpolate" ${this._strategy === "interpolate" ? "selected" : ""}>${t.strategies.interpolate}</option>
+                <option value="accept_reset" ${this._strategy === "accept_reset" ? "selected" : ""}>${t.strategies.accept_reset}</option>
+              </select>
+            </label>
+            <label class="chk"><input type="checkbox" id="chk-state" ${this._updateState ? "checked" : ""}/> ${t.updateStateLabel}</label>
+            <button class="btn danger" id="btn-fix" ${this._busy || !this._selected.size ? "disabled" : ""}>${t.applySelected} (${this._selected.size})</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th></th><th>${t.colTime}</th><th>${t.colStatistic}</th><th>${t.colModule}</th><th>${t.colDelta}</th><th>${t.colAdjustment}</th></tr>
+              </thead>
+              <tbody>
+                ${plan.map((p) => {
+                  const key = `${p.statistic_id}|${p.start_ts}`;
+                  const checked = this._selected.has(key) ? "checked" : "";
+                  return `
+                    <tr>
+                      <td><input type="checkbox" class="row-chk" data-key="${this._esc(key)}" ${checked}/></td>
+                      <td class="mono">${this._esc(p.local_time || p.utc_time)}</td>
+                      <td class="mono">${this._esc(p.statistic_id)}</td>
+                      <td><span class="badge warn">${this._esc(t.anomalyTypes[p.anomaly_type] || p.anomaly_type)}</span></td>
+                      <td class="mono">${this._esc(p.delta_sum)} ${this._esc(p.unit_of_measurement || "")}</td>
+                      <td class="mono">${this._esc(p.adjustment)} ${this._esc(p.unit_of_measurement || "")}</td>
+                    </tr>`;
+                }).join("")}
+              </tbody>
+            </table>
+          </div>
         `}
       </div>
     `;
@@ -1140,7 +1172,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.2.0-alpha.3")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.2.0-alpha.4")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       <div class="tabs">
