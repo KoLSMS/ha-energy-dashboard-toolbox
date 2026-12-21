@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.1.0-alpha.3 (2026-12-21)
+
+### Changed
+- **One-click setup:** Removed module checkboxes, lookback limit, and strategy selection from the initial setup dialog — all tools are active automatically and all settings live inside the **Energy Toolbox** sidebar panel.
+- **Full-history scan by default:** Changed default `lookback_days` from `90` to `0` (`0` = scan entire available Energy Dashboard history).
+
 ## v0.1.0-alpha.2 (2026-12-21)
 
 ### Changed

@@ -132,7 +132,7 @@ async def ws_overview(
     {
         vol.Required("type"): f"{DOMAIN}/spike_scan",
         vol.Optional("statistic_ids"): [str],
-        vol.Optional("lookback_days"): vol.All(int, vol.Range(min=1, max=3650)),
+        vol.Optional("lookback_days"): vol.All(int, vol.Range(min=0, max=3650)),
         vol.Optional("strategy", default=DEFAULT_STRATEGY): vol.In(REPAIR_STRATEGIES),
     }
 )
@@ -147,7 +147,11 @@ async def ws_spike_scan(
     stat_ids = msg.get("statistic_ids") or await async_get_energy_dashboard_statistic_ids(hass)
     lookback = int(msg.get("lookback_days", opts[CONF_DEFAULT_LOOKBACK_DAYS]))
     strategy = str(msg.get("strategy", opts[CONF_DEFAULT_STRATEGY]))
-    start_time = datetime.now(timezone.utc) - timedelta(days=lookback)
+    start_time = (
+        datetime.now(timezone.utc) - timedelta(days=lookback)
+        if lookback > 0
+        else None
+    )
 
     series_map = await async_load_statistics_series(
         hass, stat_ids, start_time=start_time, table=TABLE_STATISTICS
@@ -198,7 +202,7 @@ async def ws_spike_scan(
             )
         ],
         vol.Optional("strategy", default=DEFAULT_STRATEGY): vol.In(REPAIR_STRATEGIES),
-        vol.Optional("lookback_days"): vol.All(int, vol.Range(min=1, max=3650)),
+        vol.Optional("lookback_days"): vol.All(int, vol.Range(min=0, max=3650)),
         vol.Optional("update_state", default=False): bool,
         vol.Optional("dry_run", default=True): bool,
     }
@@ -218,7 +222,11 @@ async def ws_spike_fix(
     target_keys = {(t["statistic_id"], round(float(t["start_ts"]), 3)) for t in msg["targets"]}
     target_ids = sorted({t["statistic_id"] for t in msg["targets"]})
 
-    start_time = datetime.now(timezone.utc) - timedelta(days=lookback)
+    start_time = (
+        datetime.now(timezone.utc) - timedelta(days=lookback)
+        if lookback > 0
+        else None
+    )
     series_map = await async_load_statistics_series(
         hass, target_ids, start_time=start_time, table=TABLE_STATISTICS
     )
@@ -415,7 +423,7 @@ async def ws_backup_undo(
     {
         vol.Required("type"): f"{DOMAIN}/settings_update",
         vol.Optional(CONF_ENABLED_MODULES): [vol.In(ALL_MODULES)],
-        vol.Optional(CONF_DEFAULT_LOOKBACK_DAYS): vol.All(int, vol.Range(min=1, max=3650)),
+        vol.Optional(CONF_DEFAULT_LOOKBACK_DAYS): vol.All(int, vol.Range(min=0, max=3650)),
         vol.Optional(CONF_DEFAULT_STRATEGY): vol.In(REPAIR_STRATEGIES),
         vol.Optional(CONF_BACKUP_RETENTION_COUNT): vol.All(int, vol.Range(min=1, max=200)),
         vol.Optional(CONF_BACKUP_RETENTION_DAYS): vol.All(int, vol.Range(min=1, max=3650)),

@@ -3,12 +3,7 @@
     "step": {
       "user": {
         "title": "Energy Dashboard Toolbox einrichten",
-        "description": "Wähle, welche Module standardmäßig aktiviert sind. Alle Einstellungen lassen sich später im Seitenleisten-Panel oder in den Optionen ändern.",
-        "data": {
-          "enabled_modules": "Aktivierte Module",
-          "lookback_days": "Standard-Rückblick (Tage)",
-          "default_strategy": "Standard-Reparaturstrategie"
-        }
+        "description": "Klicke auf OK, um das Seitenleisten-Panel „Energy Toolbox“ zu aktivieren. Alle Werkzeuge sind automatisch verfügbar und werden direkt im Panel konfiguriert."
       }
     },
     "abort": {
@@ -19,13 +14,7 @@
     "step": {
       "init": {
         "title": "Energy Dashboard Toolbox Einstellungen",
-        "data": {
-          "enabled_modules": "Aktivierte Module",
-          "lookback_days": "Standard-Rückblick (Tage)",
-          "default_strategy": "Standard-Reparaturstrategie",
-          "backup_retention_count": "Max. gespeicherte Backups",
-          "backup_retention_days": "Backup-Aufbewahrung (Tage)"
-        }
+        "description": "Alle Einstellungen und Werkzeuge werden direkt im Seitenleisten-Panel „Energy Toolbox“ konfiguriert."
       }
     }
   }

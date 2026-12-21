@@ -42,7 +42,7 @@ const STRINGS = {
     saveBtn: "Save settings",
     saved: "Settings saved.",
     enabledModules: "Enabled modules",
-    lookbackDays: "Default lookback (days)",
+    lookbackDays: "Default lookback (days, 0 = entire history)",
     retentionCount: "Max backups kept",
     retentionDays: "Backup retention (days)",
     costRoadmapTitle: "Historic Costs — Alpha Status",
@@ -93,7 +93,7 @@ const STRINGS = {
     saveBtn: "Einstellungen speichern",
     saved: "Einstellungen gespeichert.",
     enabledModules: "Aktivierte Module",
-    lookbackDays: "Standard-Rückblick (Tage)",
+    lookbackDays: "Standard-Rückblick (Tage, 0 = gesamte Historie)",
     retentionCount: "Max. gespeicherte Backups",
     retentionDays: "Aufbewahrung (Tage)",
     costRoadmapTitle: "Historische Kosten — Alpha-Status",
@@ -402,7 +402,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
   _renderSettings(t) {
     const opts = this._overview?.options || {
       enabled_modules: ["spike_cleaner", "cost_backfill", "base_fee"],
-      lookback_days: 90,
+      lookback_days: 0,
       backup_retention_count: 25,
       backup_retention_days: 90,
     };
@@ -415,7 +415,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           <label class="chk block"><input type="checkbox" name="mod" value="cost_backfill" ${enabled.has("cost_backfill") ? "checked" : ""}/> ${t.tabs.cost_backfill}</label>
           <label class="chk block"><input type="checkbox" name="mod" value="base_fee" ${enabled.has("base_fee") ? "checked" : ""}/> ${t.tabs.base_fee}</label>
           <div class="form-grid">
-            <label>${t.lookbackDays}<input id="opt-lookback" type="number" min="1" max="3650" value="${opts.lookback_days}"/></label>
+            <label>${t.lookbackDays}<input id="opt-lookback" type="number" min="0" max="3650" value="${opts.lookback_days}"/></label>
             <label>${t.retentionCount}<input id="opt-ret-count" type="number" min="1" max="200" value="${opts.backup_retention_count}"/></label>
             <label>${t.retentionDays}<input id="opt-ret-days" type="number" min="1" max="3650" value="${opts.backup_retention_days}"/></label>
           </div>
@@ -476,7 +476,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.1.0-alpha.2")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.1.0-alpha.3")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       <div class="tabs">
