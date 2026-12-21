@@ -9,6 +9,7 @@
   <a href="https://github.com/KoLSMS/ha-energy-dashboard-toolbox/actions/workflows/validate.yml"><img src="https://github.com/KoLSMS/ha-energy-dashboard-toolbox/actions/workflows/validate.yml/badge.svg" alt="Validate" /></a>
   <a href="https://github.com/KoLSMS/ha-energy-dashboard-toolbox/releases"><img src="https://img.shields.io/github/v/release/KoLSMS/ha-energy-dashboard-toolbox?include_prereleases" alt="Release" /></a>
   <a href="https://github.com/KoLSMS/ha-energy-dashboard-toolbox/releases"><img src="https://img.shields.io/github/downloads/KoLSMS/ha-energy-dashboard-toolbox/total.svg" alt="Downloads" /></a>
+  <a href="https://ko-fi.com/kolsms"><img src="https://img.shields.io/badge/Buy%20me%20a%20coffee-Ko--fi-FF5E5B.svg?logo=ko-fi&logoColor=white" alt="Buy me a coffee" /></a>
 </p>
 
 <p align="center">
@@ -57,3 +58,13 @@
 [![Open your Home Assistant instance and start setting up a new integration.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=energy_dashboard_toolbox)
 
 5. Open **Energy Toolbox** in your sidebar.
+
+## Support
+
+If this integration helps you manage your Energy Dashboard and you'd like to buy me a coffee:
+
+[![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/kolsms)
+
+## License
+
+[MIT](LICENSE)
