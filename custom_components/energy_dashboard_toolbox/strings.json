@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Set up Energy Dashboard Toolbox",
-        "description": "Click OK to enable the Energy Toolbox sidebar panel. All tools are active automatically and all settings are configured directly inside the panel."
+        "description": "Adds the Energy Toolbox panel to your sidebar."
       }
     },
     "create_entry": {
@@ -11,14 +11,6 @@
     },
     "abort": {
       "already_configured": "Energy Dashboard Toolbox is already configured."
-    }
-  },
-  "options": {
-    "step": {
-      "init": {
-        "title": "Energy Dashboard Toolbox Settings",
-        "description": "All settings and tools are configured directly inside the Energy Toolbox sidebar panel."
-      }
     }
   }
 }

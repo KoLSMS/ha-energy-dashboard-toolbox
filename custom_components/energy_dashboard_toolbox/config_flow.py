@@ -4,10 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-import voluptuous as vol
-
-from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
-from homeassistant.core import callback
+from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
 
 from .const import (
     CONF_BACKUP_RETENTION_COUNT,
@@ -45,21 +42,3 @@ class EnergyDashboardToolboxConfigFlow(ConfigFlow, domain=DOMAIN):
                 CONF_BACKUP_RETENTION_DAYS: DEFAULT_BACKUP_RETENTION_DAYS,
             },
         )
-
-    @staticmethod
-    @callback
-    def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
-        """Return the options flow handler."""
-        return EnergyDashboardToolboxOptionsFlow()
-
-
-class EnergyDashboardToolboxOptionsFlow(OptionsFlow):
-    """Minimal options flow — all configuration lives in the Energy Toolbox panel."""
-
-    async def async_step_init(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        """Close cleanly; settings live in the Energy Toolbox sidebar panel."""
-        if user_input is not None:
-            return self.async_create_entry(title="", data=dict(self.config_entry.options))
-        return self.async_show_form(step_id="init", data_schema=vol.Schema({}))

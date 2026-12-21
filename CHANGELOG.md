@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.0-alpha.8 (2026-12-21)
+
+### Changed
+- Added `"single_config_entry": true` to `manifest.json` and removed the empty `OptionsFlow` so the integration page no longer shows a redundant **Add service** button or empty gear dialog.
+- Made `brand/icon.png` (256×256) and `brand/icon@2x.png` (512×512) transparent around the rounded-square badge.
+
 ## v0.2.0-alpha.7 (2026-12-21)
 
 ### Changed
