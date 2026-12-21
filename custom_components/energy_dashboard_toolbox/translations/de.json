@@ -6,6 +6,9 @@
         "description": "Klicke auf OK, um das Seitenleisten-Panel „Energy Toolbox“ zu aktivieren. Alle Werkzeuge sind automatisch verfügbar und werden direkt im Panel konfiguriert."
       }
     },
+    "create_entry": {
+      "default": "Energy Dashboard Toolbox ist bereit! Du findest das Panel „Energy Toolbox“ ab sofort direkt in der Seitenleiste."
+    },
     "abort": {
       "already_configured": "Energy Dashboard Toolbox ist bereits eingerichtet."
     }

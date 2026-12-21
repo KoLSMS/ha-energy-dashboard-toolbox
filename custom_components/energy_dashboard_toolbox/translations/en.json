@@ -6,6 +6,9 @@
         "description": "Click OK to enable the Energy Toolbox sidebar panel. All tools are active automatically and all settings are configured directly inside the panel."
       }
     },
+    "create_entry": {
+      "default": "Energy Dashboard Toolbox is ready! You can now open Energy Toolbox directly from your sidebar."
+    },
     "abort": {
       "already_configured": "Energy Dashboard Toolbox is already configured."
     }
