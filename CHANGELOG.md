@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.1.0-alpha.7 (2026-12-21)
+
+### Fixed
+- Improved empty-state backup copy in German and English for clarity and grammar.
+
 ## v0.1.0-alpha.6 (2026-12-21)
 
 ### Added

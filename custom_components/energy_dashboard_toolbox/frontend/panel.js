@@ -38,7 +38,7 @@ const STRINGS = {
     createBackupBtn: "Create backup now",
     creatingBackup: "Creating backup...",
     backupCreated: "Backup created: {id} ({n} statistics)",
-    noBackups: "No backups created yet. Every write operation automatically stores an atomic snapshot — or create one manually above.",
+    noBackups: "No backups yet. A backup is created automatically before every change — or create one manually using the button on the right.",
     colCreated: "Created",
     colModule: "Type",
     colStrategy: "Action",
@@ -99,7 +99,7 @@ const STRINGS = {
     createBackupBtn: "Jetzt Backup erstellen",
     creatingBackup: "Backup wird erstellt...",
     backupCreated: "Backup erstellt: {id} ({n} Statistiken)",
-    noBackups: "Noch keine Backups vorhanden. Jeder Schreibvorgang legt automatisch einen atomaren Snapshot an – oder erstelle oben direkt manuell eines.",
+    noBackups: "Noch keine Backups vorhanden. Vor jeder Änderung wird automatisch ein Backup erstellt – oder lege über den Button rechts manuell eines an.",
     colCreated: "Erstellt",
     colModule: "Typ",
     colStrategy: "Aktion",
@@ -558,7 +558,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.1.0-alpha.6")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.1.0-alpha.7")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       <div class="tabs">
