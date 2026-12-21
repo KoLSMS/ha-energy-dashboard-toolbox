@@ -7,7 +7,6 @@
 <p align="center">
   <a href="https://www.home-assistant.io/"><img src="https://img.shields.io/badge/Home%20Assistant-2025.1%2B-41BDF5.svg" alt="Home Assistant" /></a>
   <a href="https://github.com/KoLSMS/ha-energy-dashboard-toolbox/actions/workflows/validate.yml"><img src="https://github.com/KoLSMS/ha-energy-dashboard-toolbox/actions/workflows/validate.yml/badge.svg" alt="Validate" /></a>
-  <a href="https://github.com/KoLSMS/ha-energy-dashboard-toolbox/releases"><img src="https://img.shields.io/github/v/release/KoLSMS/ha-energy-dashboard-toolbox?include_prereleases" alt="Release" /></a>
   <a href="https://github.com/KoLSMS/ha-energy-dashboard-toolbox/releases"><img src="https://img.shields.io/github/downloads/KoLSMS/ha-energy-dashboard-toolbox/total.svg" alt="Downloads" /></a>
   <a href="https://ko-fi.com/kolsms"><img src="https://img.shields.io/badge/Buy%20me%20a%20coffee-Ko--fi-FF5E5B.svg?logo=ko-fi&logoColor=white" alt="Buy me a coffee" /></a>
 </p>
