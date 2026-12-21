@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.2.0-alpha.6 (2026-12-21)
+
+### Added
+- **Persistent last scan:** The most recent Statistics Cleanup scan result (including exact `scanned_at` timestamp and each anomaly's occurrence time) is now saved atomically to `/config/.storage/energy_dashboard_toolbox/last_scan.json` and restored automatically across page reloads and Home Assistant restarts.
+- Displays **Last scanned / Zuletzt untersucht** timestamp right in the summary line of **Statistics Cleanup**.
+- Automatically removes repaired items from the persisted scan list after applying fixes.
+
 ## v0.2.0-alpha.5 (2026-12-21)
 
 ### Changed

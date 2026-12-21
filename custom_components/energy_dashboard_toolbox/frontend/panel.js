@@ -66,6 +66,7 @@ const STRINGS = {
     applySelected: "Repair selected (with undo backup)",
     updateStateLabel: "Also smooth state column",
     foundAnomalies: "anomalies detected across",
+    lastScanned: "Last scanned",
     statsUnit: "statistics",
     allClean: "No anomalies found — all checked statistics look clean.",
     anomalyTypes: {
@@ -212,6 +213,7 @@ const STRINGS = {
     applySelected: "Ausgewählte reparieren (mit Sicherung)",
     updateStateLabel: "Zählerstand-Spalte (state) ebenfalls glätten",
     foundAnomalies: "Auffälligkeiten gefunden in",
+    lastScanned: "Zuletzt untersucht",
     statsUnit: "Statistiken",
     allClean: "Keine Auffälligkeiten gefunden – alle geprüften Statistiken sehen sauber aus.",
     anomalyTypes: {
@@ -303,6 +305,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this._tab = "overview";
     this._overview = null;
     this._scanResult = null;
+    this._scanLoaded = false;
     this._selected = new Set();
     this._backups = [];
     this._expandedBackups = new Set();
@@ -543,6 +546,25 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     if (tab === "backups") this._loadBackups();
     if (tab === "overview") this._loadOverview();
     if (tab === "base_fee") this._loadBaseFees();
+    if (tab === "spike_cleaner" && !this._scanLoaded) this._loadLastScan();
+    this._render();
+  }
+
+  async _loadLastScan() {
+    this._scanLoaded = true;
+    try {
+      const res = await this._hass.callWS({
+        type: "energy_dashboard_toolbox/spike_last_scan",
+      });
+      if (res && res.scan) {
+        this._scanResult = res.scan;
+        this._selected = new Set(
+          (this._scanResult.plan || []).map((p) => `${p.statistic_id}|${p.start_ts}`)
+        );
+      }
+    } catch {
+      // ignore if unavailable
+    }
     this._render();
   }
 
@@ -899,12 +921,17 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       `;
     }
     const plan = this._scanResult.plan || [];
+    const scannedAt = this._scanResult.scanned_at
+      ? new Date(this._scanResult.scanned_at).toLocaleString(this._hass?.language || "en")
+      : null;
     return `
       <div class="card">
         <div class="card-header">
           <div>
             <h3>${t.scanTitle}</h3>
-            <p class="muted" style="margin:4px 0 0">${this._scanResult.anomaly_count} ${t.foundAnomalies} ${this._scanResult.scanned_statistics} ${t.statsUnit}.</p>
+            <p class="muted" style="margin:4px 0 0">
+              ${scannedAt ? `${t.lastScanned}: <strong>${this._esc(scannedAt)}</strong> · ` : ""}${this._scanResult.anomaly_count} ${t.foundAnomalies} ${this._scanResult.scanned_statistics} ${t.statsUnit}.
+            </p>
           </div>
           <button class="btn" id="btn-scan" ${this._busy ? "disabled" : ""}>${this._busy ? t.scanning : t.rescanBtn}</button>
         </div>
@@ -1172,7 +1199,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.2.0-alpha.5")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.2.0-alpha.6")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       <div class="tabs">

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
+import json
 from pathlib import Path
 from typing import Any
 import uuid
@@ -43,6 +44,7 @@ from .const import (
     signal_base_fee_sync,
 )
 from .core.backup import (
+    _atomic_write_json,
     create_backup,
     delete_backup,
     find_newer_overlapping_backups,
@@ -76,6 +78,24 @@ from .modules.spike_cleaner.planner import build_fix_plan
 
 def _backup_dir(hass: HomeAssistant) -> Path:
     return Path(hass.config.path(".storage", STORAGE_SUBDIR))
+
+
+def _last_scan_path(hass: HomeAssistant) -> Path:
+    return Path(hass.config.path(".storage", DOMAIN, "last_scan.json"))
+
+
+def _save_last_scan(path: Path, payload: dict[str, Any]) -> None:
+    _atomic_write_json(path, payload)
+
+
+def _load_last_scan(path: Path) -> dict[str, Any] | None:
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else None
+    except (OSError, ValueError):
+        return None
 
 
 def _get_entry(hass: HomeAssistant) -> ConfigEntry | None:
@@ -114,6 +134,7 @@ def async_register_websocket_commands(hass: HomeAssistant) -> None:
     """Register all toolbox WebSocket commands."""
     websocket_api.async_register_command(hass, ws_overview)
     websocket_api.async_register_command(hass, ws_spike_scan)
+    websocket_api.async_register_command(hass, ws_spike_last_scan)
     websocket_api.async_register_command(hass, ws_spike_fix)
     websocket_api.async_register_command(hass, ws_backups_list)
     websocket_api.async_register_command(hass, ws_backup_details)
@@ -205,16 +226,33 @@ async def ws_spike_scan(
         row["local_time"] = _format_local_time(item.start_ts)
         serialized_plan.append(row)
 
-    connection.send_result(
-        msg["id"],
-        {
-            "scanned_statistics": len(series_map),
-            "lookback_days": lookback,
-            "strategy": strategy,
-            "anomaly_count": len(all_anomalies),
-            "plan": serialized_plan,
-        },
-    )
+    payload = {
+        "scanned_at": datetime.now(timezone.utc).isoformat(),
+        "scanned_statistics": len(series_map),
+        "lookback_days": lookback,
+        "strategy": strategy,
+        "anomaly_count": len(all_anomalies),
+        "plan": serialized_plan,
+    }
+    await hass.async_add_executor_job(_save_last_scan, _last_scan_path(hass), payload)
+    connection.send_result(msg["id"], payload)
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/spike_last_scan",
+    }
+)
+@websocket_api.async_response
+async def ws_spike_last_scan(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Return the persisted result of the most recent scan, if any."""
+    data = await hass.async_add_executor_job(_load_last_scan, _last_scan_path(hass))
+    connection.send_result(msg["id"], {"scan": data})
 
 
 @websocket_api.require_admin
@@ -342,6 +380,19 @@ async def ws_spike_fix(
             max_age_days=opts[CONF_BACKUP_RETENTION_DAYS],
         )
     )
+
+    last_path = _last_scan_path(hass)
+    prev_scan = await hass.async_add_executor_job(_load_last_scan, last_path)
+    if prev_scan and isinstance(prev_scan.get("plan"), list):
+        remaining = [
+            row
+            for row in prev_scan["plan"]
+            if (row.get("statistic_id"), round(float(row.get("start_ts", 0)), 3))
+            not in target_keys
+        ]
+        prev_scan["plan"] = remaining
+        prev_scan["anomaly_count"] = len(remaining)
+        await hass.async_add_executor_job(_save_last_scan, last_path, prev_scan)
 
     connection.send_result(
         msg["id"],
