@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.0-alpha.2 (2026-12-21)
+
+### Changed
+- Renamed **Energiedashboard-Prüfung** to **Energiedashboard-Übersicht**.
+- Polished the collapsible Overview table layout: fixed aligned columns across categories and subtables, inset rounded detail boxes, hidden Cost Tracking column for individual devices, alphabetical device sorting, and subtler styling for unconfigured categories.
+
 ## v0.2.0-alpha.1 (2026-12-21)
 
 ### Added

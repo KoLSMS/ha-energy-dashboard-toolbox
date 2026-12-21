@@ -152,7 +152,7 @@ const STRINGS = {
     kpiSources: "Überwachte Sensoren",
     kpiBackups: "Statistik-Sicherungen",
     kpiIssues: "Hinweise",
-    healthTitle: "Energiedashboard-Prüfung",
+    healthTitle: "Energiedashboard-Übersicht",
     colCategory: "Kategorie",
     colCount: "Sensoren",
     colStatistic: "Statistik-ID",
@@ -796,52 +796,55 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       <div class="card">
         <h3>${t.healthTitle}</h3>
         <div class="table-wrap">
-          <table>
+          <table class="overview-table">
             <thead>
               <tr>
                 <th class="expand-col"></th>
                 <th>${t.colCategory}</th>
-                <th>${t.colCount}</th>
-                <th>${t.colStatus}</th>
+                <th class="num-col">${t.colCount}</th>
+                <th class="status-col">${t.colStatus}</th>
               </tr>
             </thead>
             <tbody>
               ${categoryOrder.map((cat) => {
-                const items = grouped[cat] || [];
+                const items = (grouped[cat] || []).slice().sort((a, b) =>
+                  String(a.name || a.statistic_id).localeCompare(String(b.name || b.statistic_id))
+                );
                 const isExpanded = items.length > 0 && this._expandedCategories.has(cat);
+                const showCost = !cat.startsWith("device_consumption");
                 const hasWarn = items.some((i) => i.status === "warning");
                 const hasInfo = items.some((i) => i.status === "info");
                 const badgeClass = items.length === 0 ? "muted-b" : hasWarn ? "warn" : hasInfo ? "info" : "ok";
                 const badgeText = items.length === 0 ? t.notConfigured : hasWarn ? t.statusWarning : hasInfo ? t.statusInfo : t.statusOk;
                 return `
-                <tr>
+                <tr class="${items.length === 0 ? "row-empty" : ""}">
                   <td class="expand-col">
                     ${items.length > 0 ? `<button class="expand-btn" data-toggle-cat="${this._esc(cat)}" aria-expanded="${isExpanded}" title="Details">${isExpanded ? "▾" : "▸"}</button>` : ""}
                   </td>
                   <td>${this._esc(t.categories[cat] || cat)}</td>
-                  <td class="mono">${items.length}</td>
-                  <td><span class="badge ${badgeClass}">${this._esc(badgeText)}</span></td>
+                  <td class="mono num-col">${items.length}</td>
+                  <td class="status-col"><span class="badge ${badgeClass}">${this._esc(badgeText)}</span></td>
                 </tr>
                 ${isExpanded ? `
                 <tr class="details-row">
                   <td colspan="4">
-                    <div class="details-box">
-                      <table class="details-table">
+                    <div class="details-box overview-details">
+                      <table class="details-table overview-subtable">
                         <thead>
                           <tr>
                             <th>${t.colStatistic}</th>
-                            <th>${t.colUnit}</th>
-                            <th>${t.colCost}</th>
-                            <th>${t.colStatus}</th>
+                            <th class="unit-col">${t.colUnit}</th>
+                            ${showCost ? `<th class="cost-col">${t.colCost}</th>` : ""}
+                            <th class="status-col">${t.colStatus}</th>
                           </tr>
                         </thead>
                         <tbody>
                           ${items.map((s) => `
                             <tr>
                               <td class="mono">${this._esc(s.statistic_id)}${s.name ? ` <span class="muted">(${this._esc(s.name)})</span>` : ""}</td>
-                              <td>${this._esc(s.unit || "—")}</td>
-                              <td>${s.supports_cost === false ? `<span class="muted">—</span>` : s.has_cost_tracking ? `<span class="badge ok">${t.yes}</span>` : `<span class="badge warn">${t.no}</span>`}</td>
-                              <td><span class="badge ${s.status === "ok" ? "ok" : "warn"}">${this._esc(s.status === "ok" ? t.statusOk : s.status === "warning" ? t.statusWarning : t.statusInfo)}</span></td>
+                              <td class="unit-col">${this._esc(s.unit || "—")}</td>
+                              ${showCost ? `<td class="cost-col">${s.supports_cost === false ? `<span class="muted">—</span>` : s.has_cost_tracking ? `<span class="badge ok">${t.yes}</span>` : `<span class="badge warn">${t.no}</span>`}</td>` : ""}
+                              <td class="status-col"><span class="badge ${s.status === "ok" ? "ok" : "warn"}">${this._esc(s.status === "ok" ? t.statusOk : s.status === "warning" ? t.statusWarning : t.statusInfo)}</span></td>
                             </tr>
                           `).join("")}
                         </tbody>
@@ -1099,6 +1102,14 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         .expand-btn:hover { color: var(--primary-text-color); background: var(--secondary-background-color); }
         .details-row td { padding: 0; border-bottom: 1px solid var(--divider-color); }
         .details-box { background: var(--secondary-background-color); padding: 10px 14px 10px 36px; max-height: 360px; overflow: auto; }
+        .details-box.overview-details { margin: 6px 12px 10px 36px; padding: 8px 14px; border: 1px solid var(--divider-color); border-radius: 8px; }
+        .overview-table { table-layout: fixed; }
+        .overview-subtable { table-layout: fixed; }
+        .num-col { width: 100px; text-align: right; padding-right: 24px; }
+        .unit-col { width: 90px; }
+        .cost-col { width: 150px; }
+        .status-col { width: 160px; text-align: right; }
+        .row-empty td { opacity: 0.6; }
         .details-table { width: 100%; border-collapse: collapse; font-size: 12px; }
         .details-table th, .details-table td { padding: 5px 8px; border-bottom: 1px solid var(--divider-color); }
         .details-table tr:last-child td { border-bottom: none; }
@@ -1118,7 +1129,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.2.0-alpha.1")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.2.0-alpha.2")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       <div class="tabs">
