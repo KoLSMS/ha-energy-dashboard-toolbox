@@ -215,7 +215,7 @@ const STRINGS = {
     scanBtn: "Daten prüfen",
     rescanBtn: "Erneut prüfen",
     scanning: "Wird geprüft...",
-    strategyLabel: "Wie korrigieren?",
+    strategyLabel: "Korrektur",
     applySelected: "Ausgewählte korrigieren (mit Sicherung)",
     updateStateLabel: "Falschen Zählerstand ebenfalls korrigieren",
     foundAnomalies: "Auffälligkeiten gefunden in",
@@ -264,7 +264,7 @@ const STRINGS = {
     lookbackDays: "Prüfzeitraum (Tage, 0 = alles)",
     retentionCount: "Max. gespeicherte Einträge",
     retentionDays: "Sicherungen aufheben (Tage)",
-    costRoadmapTitle: "Historische Kosten — Demnächst",
+    costRoadmapTitle: "Historische Kosten – Demnächst",
     costRoadmapBody: "Die Berechnung für vergangene Strom-, Gas- und Wasserpreise (inkl. Tag-/Nachttarif) ist im Hintergrund bereits fertig. Der Editor und die Monatsvorschau folgen im nächsten Update.",
     feeTitle: "Grundgebühren",
     feeNativeNote: "Hinweis: Home Assistant bringt ab Januar eigene Fixkosten (Einmalbetrag ab Einrichtung) mit. Nutze dieses Werkzeug, wenn du Gebühren gleichmäßig auf jede Stunde verteilen möchtest (keine Spitze am 1. des Monats), vergangene Monate/Jahre nachtragen oder mehrere Tarifzeiträume pflegen willst.",
@@ -1236,7 +1236,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.2.0-alpha.11")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.2.0-alpha.12")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       <div class="tabs">

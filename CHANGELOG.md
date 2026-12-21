@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.0-alpha.12 (2026-12-21)
+
+### Fixed
+- Fixed double punctuation (`Wie korrigieren?:` → `Korrektur:`) in the **Statistics Cleanup** toolbar.
+- Replaced English em-dash with German en-dash in `Historische Kosten – Demnächst`.
+
 ## v0.2.0-alpha.11 (2026-12-21)
 
 ### Changed
