@@ -88,6 +88,33 @@ def extract_source_entries(data: dict[str, Any]) -> list[dict[str, Any]]:
                         "number_energy_price": source.get("number_energy_price"),
                     }
                 )
+
+    for device in data.get("device_consumption") or []:
+        if isinstance(device, dict) and (stat := device.get("stat_consumption")):
+            entries.append(
+                {
+                    "category": "device_consumption",
+                    "statistic_id": str(stat),
+                    "name": device.get("name") or None,
+                    "cost_statistic_id": None,
+                    "entity_energy_price": None,
+                    "number_energy_price": None,
+                }
+            )
+
+    for device in data.get("device_consumption_water") or []:
+        if isinstance(device, dict) and (stat := device.get("stat_consumption")):
+            entries.append(
+                {
+                    "category": "device_consumption_water",
+                    "statistic_id": str(stat),
+                    "name": device.get("name") or None,
+                    "cost_statistic_id": None,
+                    "entity_energy_price": None,
+                    "number_energy_price": None,
+                }
+            )
+
     return entries
 
 

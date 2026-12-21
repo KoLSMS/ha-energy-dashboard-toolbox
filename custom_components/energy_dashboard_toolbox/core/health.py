@@ -66,9 +66,11 @@ async def async_run_health_check(hass: HomeAssistant) -> dict[str, Any]:
             {
                 "category": category,
                 "statistic_id": stat_id,
+                "name": entry.get("name"),
                 "unit": unit,
                 "cost_statistic_id": entry.get("cost_statistic_id"),
                 "has_cost_tracking": has_cost,
+                "supports_cost": category in ("grid_from", "grid_to", "gas", "water"),
                 "exists_in_recorder": exists_in_recorder,
                 "status": status,
             }

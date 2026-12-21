@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.1.0-alpha.14 (2026-12-21)
+
+### Added
+- **Overview** now lists all Energy Dashboard categories (**Grid consumption**, **Return to grid**, **Solar**, **Battery**, **Gas**, **Water**, **Individual devices (electricity)**, **Individual devices (water)**) as clean collapsible rows with `▸` / `▾` disclosure triangles showing each sensor's unit, cost tracking, and status.
+- Included individual electricity and water devices in `core/energy_sources.py` and `core/health.py` (without false missing-cost hints).
+
 ## v0.1.0-alpha.13 (2026-12-21)
 
 ### Changed

@@ -13,17 +13,19 @@ const STRINGS = {
       backups: "Backups & Undo",
       settings: "Settings",
     },
-    kpiSources: "Energy Sources",
+    kpiSources: "Monitored Sensors",
     kpiBackups: "Statistics Backups",
     kpiIssues: "Hints",
-    healthTitle: "Energy Dashboard Health Check",
+    healthTitle: "Energy Dashboard Overview",
     colCategory: "Category",
+    colCount: "Sensors",
     colStatistic: "Statistic ID",
     colUnit: "Unit",
     colCost: "Cost Tracking",
     colStatus: "Status",
     yes: "Configured",
     no: "Missing",
+    notConfigured: "Not configured",
     statusOk: "OK",
     statusWarning: "Warning",
     statusInfo: "Info",
@@ -34,6 +36,8 @@ const STRINGS = {
       battery: "Battery",
       gas: "Gas",
       water: "Water",
+      device_consumption: "Individual devices (electricity)",
+      device_consumption_water: "Individual devices (water)",
     },
     strategies: {
       remove_spike: "Remove spike (set delta to 0)",
@@ -116,17 +120,19 @@ const STRINGS = {
       backups: "Backups & Undo",
       settings: "Einstellungen",
     },
-    kpiSources: "Energiequellen",
+    kpiSources: "Überwachte Sensoren",
     kpiBackups: "Statistik-Sicherungen",
     kpiIssues: "Hinweise",
     healthTitle: "Energiedashboard-Prüfung",
     colCategory: "Kategorie",
+    colCount: "Sensoren",
     colStatistic: "Statistik-ID",
     colUnit: "Einheit",
     colCost: "Kostenerfassung",
     colStatus: "Status",
     yes: "Konfiguriert",
     no: "Fehlt",
+    notConfigured: "Nicht konfiguriert",
     statusOk: "OK",
     statusWarning: "Warnung",
     statusInfo: "Hinweis",
@@ -137,6 +143,8 @@ const STRINGS = {
       battery: "Batterie",
       gas: "Gas",
       water: "Wasser",
+      device_consumption: "Einzelgeräte (Strom)",
+      device_consumption_water: "Einzelgeräte (Wasser)",
     },
     strategies: {
       remove_spike: "Spike entfernen (Differenz auf 0)",
@@ -220,6 +228,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this._selected = new Set();
     this._backups = [];
     this._expandedBackups = new Set();
+    this._expandedCategories = new Set();
     this._backupDetails = {};
     this._haBackups = [];
     this._busy = false;
@@ -458,6 +467,22 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     const health = this._overview?.health || { sources: [], issues: [] };
     const sources = health.sources || [];
     const issues = health.issues || [];
+    const categoryOrder = [
+      "grid_from",
+      "grid_to",
+      "solar",
+      "battery",
+      "gas",
+      "water",
+      "device_consumption",
+      "device_consumption_water",
+    ];
+    const grouped = {};
+    for (const cat of categoryOrder) grouped[cat] = [];
+    for (const s of sources) {
+      const cat = categoryOrder.includes(s.category) ? s.category : "grid_from";
+      grouped[cat].push(s);
+    }
 
     return `
       <div class="grid">
@@ -467,32 +492,64 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </div>
       <div class="card">
         <h3>${t.healthTitle}</h3>
-        ${sources.length === 0 ? `<p class="muted">${t.noIssues}</p>` : `
-          <div class="table-wrap">
-            <table>
-              <thead>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th class="expand-col"></th>
+                <th>${t.colCategory}</th>
+                <th>${t.colCount}</th>
+                <th>${t.colStatus}</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${categoryOrder.map((cat) => {
+                const items = grouped[cat] || [];
+                const isExpanded = items.length > 0 && this._expandedCategories.has(cat);
+                const hasWarn = items.some((i) => i.status === "warning");
+                const hasInfo = items.some((i) => i.status === "info");
+                const badgeClass = items.length === 0 ? "muted-b" : hasWarn ? "warn" : hasInfo ? "info" : "ok";
+                const badgeText = items.length === 0 ? t.notConfigured : hasWarn ? t.statusWarning : hasInfo ? t.statusInfo : t.statusOk;
+                return `
                 <tr>
-                  <th>${t.colCategory}</th>
-                  <th>${t.colStatistic}</th>
-                  <th>${t.colUnit}</th>
-                  <th>${t.colCost}</th>
-                  <th>${t.colStatus}</th>
+                  <td class="expand-col">
+                    ${items.length > 0 ? `<button class="expand-btn" data-toggle-cat="${this._esc(cat)}" aria-expanded="${isExpanded}" title="Details">${isExpanded ? "▾" : "▸"}</button>` : ""}
+                  </td>
+                  <td>${this._esc(t.categories[cat] || cat)}</td>
+                  <td class="mono">${items.length}</td>
+                  <td><span class="badge ${badgeClass}">${this._esc(badgeText)}</span></td>
                 </tr>
-              </thead>
-              <tbody>
-                ${sources.map((s) => `
-                  <tr>
-                    <td>${this._esc(t.categories[s.category] || s.category)}</td>
-                    <td class="mono">${this._esc(s.statistic_id)}</td>
-                    <td>${this._esc(s.unit || "—")}</td>
-                    <td>${s.has_cost_tracking ? `<span class="badge ok">${t.yes}</span>` : `<span class="badge warn">${t.no}</span>`}</td>
-                    <td><span class="badge ${s.status === "ok" ? "ok" : "warn"}">${this._esc(s.status === "ok" ? t.statusOk : s.status === "warning" ? t.statusWarning : t.statusInfo)}</span></td>
-                  </tr>
-                `).join("")}
-              </tbody>
-            </table>
-          </div>
-        `}
+                ${isExpanded ? `
+                <tr class="details-row">
+                  <td colspan="4">
+                    <div class="details-box">
+                      <table class="details-table">
+                        <thead>
+                          <tr>
+                            <th>${t.colStatistic}</th>
+                            <th>${t.colUnit}</th>
+                            <th>${t.colCost}</th>
+                            <th>${t.colStatus}</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          ${items.map((s) => `
+                            <tr>
+                              <td class="mono">${this._esc(s.statistic_id)}${s.name ? ` <span class="muted">(${this._esc(s.name)})</span>` : ""}</td>
+                              <td>${this._esc(s.unit || "—")}</td>
+                              <td>${s.supports_cost === false ? `<span class="muted">—</span>` : s.has_cost_tracking ? `<span class="badge ok">${t.yes}</span>` : `<span class="badge warn">${t.no}</span>`}</td>
+                              <td><span class="badge ${s.status === "ok" ? "ok" : "warn"}">${this._esc(s.status === "ok" ? t.statusOk : s.status === "warning" ? t.statusWarning : t.statusInfo)}</span></td>
+                            </tr>
+                          `).join("")}
+                        </tbody>
+                      </table>
+                    </div>
+                  </td>
+                </tr>` : ""}`;
+              }).join("")}
+            </tbody>
+          </table>
+        </div>
       </div>
     `;
   }
@@ -752,7 +809,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.1.0-alpha.13")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.1.0-alpha.14")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       <div class="tabs">
@@ -787,6 +844,14 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     });
     const createBackupBtn = this.shadowRoot.querySelector("#btn-create-backup");
     if (createBackupBtn) createBackupBtn.addEventListener("click", () => this._createBackup());
+    this.shadowRoot.querySelectorAll("[data-toggle-cat]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const cat = btn.dataset.toggleCat;
+        if (this._expandedCategories.has(cat)) this._expandedCategories.delete(cat);
+        else this._expandedCategories.add(cat);
+        this._render();
+      });
+    });
     this.shadowRoot.querySelectorAll("[data-toggle]").forEach((btn) => {
       btn.addEventListener("click", () => this._toggleBackupDetails(btn.dataset.toggle));
     });
