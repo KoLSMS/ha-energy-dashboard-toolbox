@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.0-alpha.7 (2026-12-21)
+
+### Changed
+- **Plain-language UI overhaul (EN & DE):** Replaced technical jargon across the entire panel with everyday, easy-to-understand wording (*Meter reading* / *Zählerstand*, *Total* / *Gesamtverbrauch*, *Change* / *Sprung*, *Saved state* / *Zwischenstand*, *Undone* / *Rückgängig gemacht*, *Dropped backwards* / *Rückwärtssprung*, *Brief drop to 0* / *Kurz auf 0 gefallen*, *Unusually high value* / *Ungewöhnlich hoher Wert*, *Spread evenly across hours* / *Gleichmäßig auf jede Stunde verteilt*, *Check range* / *Prüfzeitraum*, etc.).
+
 ## v0.2.0-alpha.6 (2026-12-21)
 
 ### Added
