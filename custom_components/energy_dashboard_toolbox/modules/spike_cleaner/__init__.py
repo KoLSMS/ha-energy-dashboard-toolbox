@@ -1,1 +1,1 @@
-"""Spike & Anomaly Cleaner module."""
+"""Statistics cleanup tool."""

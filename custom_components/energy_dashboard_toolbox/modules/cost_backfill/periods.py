@@ -1,4 +1,4 @@
-"""Pure price-period helpers (incl. HT/NT off-peak windows) for Cost Backfill & Fix."""
+"""Pure price-period helpers (incl. HT/NT off-peak windows) for historic cost calculation."""
 
 from __future__ import annotations
 

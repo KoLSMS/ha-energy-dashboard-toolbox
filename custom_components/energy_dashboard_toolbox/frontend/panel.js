@@ -7,9 +7,9 @@ const STRINGS = {
     alphaBadge: "ALPHA",
     tabs: {
       overview: "Overview",
-      spike_cleaner: "Spike Cleaner",
-      cost_backfill: "Cost Backfill",
-      base_fee: "Base Fee",
+      spike_cleaner: "Statistics Cleanup",
+      cost_backfill: "Historic Costs",
+      base_fee: "Base Fees",
       backups: "Backups & Undo",
       settings: "Settings",
     },
@@ -45,10 +45,10 @@ const STRINGS = {
     lookbackDays: "Default lookback (days)",
     retentionCount: "Max backups kept",
     retentionDays: "Backup retention (days)",
-    costRoadmapTitle: "Cost Backfill & Fix — Alpha Status",
-    costRoadmapBody: "The core price-period engine (incl. HT/NT off-peak windows) is already integrated in this toolbox. The full interactive period editor and monthly breakdown chart are planned for v0.2.0-alpha.2.",
-    feeRoadmapTitle: "Energy Base Fee — Alpha Status",
-    feeRoadmapBody: "The DST- and leap-year-aware base fee calculator (daily, monthly, yearly; pro-rata & lump sum) is already integrated in this toolbox. The full interactive fee-period manager is planned for v0.2.0-alpha.2.",
+    costRoadmapTitle: "Historic Costs — Alpha Status",
+    costRoadmapBody: "The price-period engine (incl. HT/NT off-peak windows) is ready in the core. The interactive period editor and monthly breakdown chart are planned for the next alpha release.",
+    feeRoadmapTitle: "Base Fees — Alpha Status",
+    feeRoadmapBody: "The DST- and leap-year-aware base fee calculator (daily, monthly, yearly; pro-rata & lump sum) is ready in the core. The interactive fee-period manager is planned for the next alpha release.",
     confirmFix: "Apply repair to {n} selected anomalies? An atomic backup will be created first.",
     confirmUndo: "Revert backup {id}? This will adjust the affected Long-Term Statistics back.",
   },
@@ -58,9 +58,9 @@ const STRINGS = {
     alphaBadge: "ALPHA",
     tabs: {
       overview: "Übersicht",
-      spike_cleaner: "Spike Cleaner",
-      cost_backfill: "Kosten-Backfill",
-      base_fee: "Grundgebühr",
+      spike_cleaner: "Statistik-Bereinigung",
+      cost_backfill: "Historische Kosten",
+      base_fee: "Grundgebühren",
       backups: "Backups & Undo",
       settings: "Einstellungen",
     },
@@ -96,10 +96,10 @@ const STRINGS = {
     lookbackDays: "Standard-Rückblick (Tage)",
     retentionCount: "Max. gespeicherte Backups",
     retentionDays: "Aufbewahrung (Tage)",
-    costRoadmapTitle: "Kosten-Backfill & Fix — Alpha-Status",
-    costRoadmapBody: "Die Preisperioden-Logik (inkl. HT/NT-Zeitfenster) ist bereits in der Toolbox integriert. Der interaktive Perioden-Editor mit Monatsvorschau folgt in v0.2.0-alpha.2.",
-    feeRoadmapTitle: "Grundgebühr — Alpha-Status",
-    feeRoadmapBody: "Der DST- und schaltjahrsichere Grundgebühren-Rechner (täglich, monatlich, jährlich; anteilig & Stichtag) ist bereits integriert. Der interaktive Perioden-Manager folgt in v0.2.0-alpha.2.",
+    costRoadmapTitle: "Historische Kosten — Alpha-Status",
+    costRoadmapBody: "Die Preisperioden-Logik (inkl. HT/NT-Zeitfenster) ist im Kern bereits fertig. Der interaktive Perioden-Editor mit Monatsvorschau folgt im nächsten Alpha-Release.",
+    feeRoadmapTitle: "Grundgebühren — Alpha-Status",
+    feeRoadmapBody: "Der DST- und schaltjahrsichere Grundgebühren-Rechner (täglich, monatlich, jährlich; anteilig & Stichtag) ist im Kern bereits fertig. Der interaktive Perioden-Manager folgt im nächsten Alpha-Release.",
     confirmFix: "Reparatur für {n} ausgewählte Anomalien anwenden? Vorher wird automatisch ein Backup erstellt.",
     confirmUndo: "Backup {id} rückgängig machen? Die betroffenen Langzeitstatistiken werden zurückgestellt.",
   },
@@ -411,9 +411,9 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       <div class="card">
         <form id="settings-form">
           <h4>${t.enabledModules}</h4>
-          <label class="chk block"><input type="checkbox" name="mod" value="spike_cleaner" ${enabled.has("spike_cleaner") ? "checked" : ""}/> Spike & Anomaly Cleaner</label>
-          <label class="chk block"><input type="checkbox" name="mod" value="cost_backfill" ${enabled.has("cost_backfill") ? "checked" : ""}/> Cost Backfill & Fix</label>
-          <label class="chk block"><input type="checkbox" name="mod" value="base_fee" ${enabled.has("base_fee") ? "checked" : ""}/> Energy Base Fee</label>
+          <label class="chk block"><input type="checkbox" name="mod" value="spike_cleaner" ${enabled.has("spike_cleaner") ? "checked" : ""}/> ${t.tabs.spike_cleaner}</label>
+          <label class="chk block"><input type="checkbox" name="mod" value="cost_backfill" ${enabled.has("cost_backfill") ? "checked" : ""}/> ${t.tabs.cost_backfill}</label>
+          <label class="chk block"><input type="checkbox" name="mod" value="base_fee" ${enabled.has("base_fee") ? "checked" : ""}/> ${t.tabs.base_fee}</label>
           <div class="form-grid">
             <label>${t.lookbackDays}<input id="opt-lookback" type="number" min="1" max="3650" value="${opts.lookback_days}"/></label>
             <label>${t.retentionCount}<input id="opt-ret-count" type="number" min="1" max="200" value="${opts.backup_retention_count}"/></label>

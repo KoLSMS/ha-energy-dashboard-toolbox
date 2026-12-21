@@ -43,9 +43,9 @@ def _module_selector() -> SelectSelector:
     return SelectSelector(
         SelectSelectorConfig(
             options=[
-                SelectOptionDict(value=MODULE_SPIKE_CLEANER, label="Spike & Anomaly Cleaner"),
-                SelectOptionDict(value=MODULE_COST_BACKFILL, label="Cost Backfill & Fix"),
-                SelectOptionDict(value=MODULE_BASE_FEE, label="Energy Base Fee"),
+                SelectOptionDict(value=MODULE_SPIKE_CLEANER, label="Statistics Cleanup"),
+                SelectOptionDict(value=MODULE_COST_BACKFILL, label="Historic Costs"),
+                SelectOptionDict(value=MODULE_BASE_FEE, label="Base Fees"),
             ],
             multiple=True,
             mode=SelectSelectorMode.LIST,

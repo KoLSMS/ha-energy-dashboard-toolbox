@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="custom_components/energy_dashboard_toolbox/brand/icon.png" alt="Energy Dashboard Toolbox" width="128" />
+</p>
+
 <h1 align="center">Energy Dashboard Toolbox for Home Assistant</h1>
 
 <p align="center">
@@ -7,37 +11,39 @@
 </p>
 
 <p align="center">
-  An all-in-one, modular Home Assistant integration with a built-in <strong>sidebar panel</strong> unifying:
+  An extensible all-in-one toolkit for the Home Assistant <strong>Energy Dashboard</strong> with its own built-in <strong>sidebar panel</strong>.
 </p>
-
-- **Spike & Anomaly Cleaner** (`ha-energy-spike-cleaner`) — detect, select, repair, and undo spikes, zero-drops, and negative jumps in Long-Term Statistics.
-- **Cost Backfill & Fix** (`ha-energy-cost-backfill`) — historic energy cost calculation & HT/NT tariff periods.
-- **Energy Base Fee** (`ha-energy-base-fee`) — DST- and leap-year-aware fixed base fees for electricity, gas, and water.
 
 > [!WARNING]
 > **Alpha Release (`v0.1.0-alpha.1`)**  
-> This is the first public alpha preview of the unified **Energy Dashboard Toolbox**.  
+> This is an early public alpha of **Energy Dashboard Toolbox**.  
 > Always create a Home Assistant backup before modifying recorder statistics.
 
-## What works in `v0.1.0-alpha.1`
+## Built-in Tools
 
-- **Built-in Sidebar Panel (`Energy Toolbox`)** — zero build step, native Home Assistant theme (Light & Dark), automatic **English & German** UI.
-- **Overview & Energy Dashboard Health Check** — live KPI cards and automatic inspection of configured energy sources, cost tracking, and unit hints (`Wh` / `L`).
-- **Spike Cleaner Tab** — live scan across Energy Dashboard statistics, strategy selection (`remove_spike`, `interpolate`, `accept_reset`), checkbox selection, optional `state` smoothing, and automatic atomic backup before writing.
-- **Unified Backups & Undo Tab** — chronological list of atomic JSON backups across modules with 1-click Undo.
-- **Settings & Modules Tab** — toggle modules and backup retention directly inside the panel.
-- **Core engines included** — `core/backup.py`, `core/energy_sources.py`, `core/recorder_io.py`, `core/health.py`, plus pure calculation modules for Spike Cleaner, Cost Backfill (`PricePeriod` incl. HT/NT), and Base Fee (`FeePeriod` DST/leap-year-aware).
+- **Overview & Health Check** — live KPI summary, configured Energy Dashboard sources, cost-tracking status, and unit checks (`Wh` / `L`).
+- **Statistics Cleanup** — detect, select, preview, and safely repair spikes, zero-drops, negative jumps, and outliers in Long-Term Statistics (with optional `state` smoothing).
+- **Historic Costs** — foundation for recalculating and backfilling historic energy costs, including date-range tariff history and HT/NT off-peak windows.
+- **Base Fees** — DST- and leap-year-aware engine for fixed daily, monthly, or yearly base fees (pro-rata or lump sum) across electricity, gas, and water.
+- **Backups & Undo** — unified atomic JSON backup history across all write operations with 1-click Undo.
+- **Settings** — enable or disable individual tools and configure backup retention directly from the panel.
 
-## Roadmap for `v0.2.0-alpha.2`
+## Interface
 
-- Interactive **Cost Backfill & Fix** period editor + monthly breakdown chart directly in the panel.
-- Interactive **Energy Base Fee** period manager + live sensor status in the panel.
-- Migration assistant to import existing configurations from the three standalone integrations.
+- Built-in **Energy Toolbox** sidebar panel (zero build step, fast load).
+- Native Home Assistant theme support (Light & Dark mode).
+- Automatic **English & German** UI based on your Home Assistant language.
+
+## Planned Additions
+
+- Interactive **Historic Costs** period editor and monthly breakdown chart directly in the panel.
+- Interactive **Base Fees** manager with live Energy Dashboard linkage checks.
+- Additional Energy Dashboard utilities such as meter replacement assistance, CSV import, bill reconciliation, and tariff simulation.
 
 ## Installation (HACS / Marketplace Custom Repository)
 
 1. Open *Settings → Marketplace / HACS → Custom repositories*.
 2. Add `https://github.com/KoLSMS/ha-energy-dashboard-toolbox` as **Integration**.
-3. Install **Energy Dashboard Toolbox** (enable pre-releases to see `v0.1.0-alpha.1`).
+3. Install **Energy Dashboard Toolbox** (enable pre-releases to see alpha builds).
 4. Restart Home Assistant and add the integration via *Settings → Devices & services → Add integration → Energy Dashboard Toolbox*.
 5. Open **Energy Toolbox** in your sidebar.
