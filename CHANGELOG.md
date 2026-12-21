@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.0-alpha.5 (2026-12-21)
+
+### Changed
+- Replaced the English term *Spikes* in the German UI with **plötzliche Sprünge** / **Sprung**.
+
 ## v0.2.0-alpha.4 (2026-12-21)
 
 ### Changed

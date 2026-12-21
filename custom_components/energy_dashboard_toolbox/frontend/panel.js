@@ -186,7 +186,7 @@ const STRINGS = {
       device_consumption_water: "Einzelgeräte (Wasser)",
     },
     strategies: {
-      remove_spike: "Spike entfernen (Differenz auf 0)",
+      remove_spike: "Sprung entfernen (Differenz auf 0)",
       interpolate: "Aus Nachbarwerten interpolieren",
       accept_reset: "Zähler-Reset akzeptieren",
     },
@@ -198,13 +198,13 @@ const STRINGS = {
     },
     actions: {
       manual_snapshot: "Stand gesichert",
-      remove_spike: "Spike entfernt",
+      remove_spike: "Sprung entfernt",
       interpolate: "Interpoliert",
       accept_reset: "Reset akzeptiert",
     },
     noIssues: "Keine Auffälligkeiten gefunden.",
     scanTitle: "Statistik-Bereinigung",
-    scanIntro: "Untersucht alle im Energiedashboard hinterlegten Sensoren (gesamte Historie) auf Auffälligkeiten wie Spikes, 0-Einbrüche, negative Sprünge oder Ausreißer. Beim Scannen wird noch nichts verändert.",
+    scanIntro: "Untersucht alle im Energiedashboard hinterlegten Sensoren (gesamte Historie) auf Auffälligkeiten wie plötzliche Sprünge, 0-Einbrüche, negative Sprünge oder Ausreißer. Beim Scannen wird noch nichts verändert.",
     scanBtn: "Statistiken untersuchen",
     rescanBtn: "Erneut untersuchen",
     scanning: "Wird untersucht...",
@@ -1172,7 +1172,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.2.0-alpha.4")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.2.0-alpha.5")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       <div class="tabs">
