@@ -48,9 +48,8 @@
 ## Installation (HACS / Marketplace Custom Repository)
 
 [![Open your Home Assistant instance and open a repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=KoLSMS&repository=ha-energy-dashboard-toolbox&category=integration)
-[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=KoLSMS&repository=ha-energy-dashboard-toolbox&category=integration)
 
-1. Click one of the buttons above (or open *Settings → Marketplace / HACS → Custom repositories* and add `https://github.com/KoLSMS/ha-energy-dashboard-toolbox` as **Integration**).
+1. Click the button above (or open *Settings → Marketplace / HACS → Custom repositories* and add `https://github.com/KoLSMS/ha-energy-dashboard-toolbox` as **Integration**).
 2. Install **Energy Dashboard Toolbox** (enable pre-releases to see alpha builds).
 3. Restart Home Assistant.
 4. Add the integration using the button below (or via *Settings → Devices & services → Add integration → Energy Dashboard Toolbox*):
