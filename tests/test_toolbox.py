@@ -1,0 +1,132 @@
+"""Unit tests for the unified core backup manager, detector, planner, and fee calculator."""
+
+from __future__ import annotations
+
+from datetime import date, datetime, timezone
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from custom_components.energy_dashboard_toolbox.const import (
+    ANOMALY_NEGATIVE_JUMP,
+    ANOMALY_ZERO_DROP,
+    BILLING_CYCLE_MONTHLY,
+    BOOKING_MODE_PRO_RATA,
+    MODULE_SPIKE_CLEANER,
+    STRATEGY_REMOVE_SPIKE,
+)
+from custom_components.energy_dashboard_toolbox.core.backup import (
+    create_backup,
+    find_newer_overlapping_backups,
+    list_backups,
+    load_backup,
+    mark_backup_reverted,
+    prune_backups,
+)
+from custom_components.energy_dashboard_toolbox.core.models import (
+    BackupEntry,
+    DetectionConfig,
+    StatPoint,
+)
+from custom_components.energy_dashboard_toolbox.modules.base_fee.fee_calculator import (
+    FeePeriod,
+    hourly_fee_for,
+    hours_in_local_month,
+)
+from custom_components.energy_dashboard_toolbox.modules.cost_backfill.periods import PricePeriod
+from custom_components.energy_dashboard_toolbox.modules.spike_cleaner.detector import (
+    detect_anomalies,
+)
+from custom_components.energy_dashboard_toolbox.modules.spike_cleaner.planner import (
+    build_fix_plan,
+    simulate_sum_propagation,
+)
+
+
+def test_backup_lifecycle(tmp_path: Path) -> None:
+    entry = BackupEntry(
+        statistic_id="sensor.grid_energy",
+        table="statistics",
+        unit_of_measurement="kWh",
+        start_ts=1700000000.0,
+        old_state=100.0,
+        new_state=10.0,
+        old_sum=100.0,
+        applied_adjustment=-90.0,
+        state_updated=True,
+    )
+    t1 = datetime(2026, 12, 1, 10, 0, tzinfo=timezone.utc)
+    rec1 = create_backup(
+        tmp_path,
+        module=MODULE_SPIKE_CLEANER,
+        strategy=STRATEGY_REMOVE_SPIKE,
+        update_state=True,
+        entries=[entry],
+        now=t1,
+    )
+    assert load_backup(tmp_path, rec1.backup_id).module == MODULE_SPIKE_CLEANER
+
+    t2 = datetime(2026, 12, 2, 10, 0, tzinfo=timezone.utc)
+    rec2 = create_backup(
+        tmp_path,
+        module=MODULE_SPIKE_CLEANER,
+        strategy=STRATEGY_REMOVE_SPIKE,
+        update_state=False,
+        entries=[entry],
+        now=t2,
+    )
+    assert find_newer_overlapping_backups(tmp_path, rec1) == [rec2.backup_id]
+    mark_backup_reverted(tmp_path, rec2.backup_id, now=t2)
+    assert find_newer_overlapping_backups(tmp_path, rec1) == []
+    assert len(list_backups(tmp_path)) == 2
+    assert len(prune_backups(tmp_path, max_count=1, max_age_days=90, now=t2)) == 1
+
+
+def test_detect_and_plan_zero_drop_and_negative_jump() -> None:
+    base = 1700000000.0
+    points = [
+        StatPoint(base, 10.0, 10.0),
+        StatPoint(base + 3600, 0.0, 10.0),
+        StatPoint(base + 7200, 11.0, 11.0),
+        StatPoint(base + 10800, 2.0, 2.0),
+    ]
+    anomalies = detect_anomalies("sensor.plug", points, DetectionConfig(), unit_of_measurement="kWh")
+    types = [a.anomaly_type for a in anomalies]
+    assert ANOMALY_ZERO_DROP in types
+    assert ANOMALY_NEGATIVE_JUMP in types
+
+    plan = build_fix_plan(anomalies, {"sensor.plug": points}, strategy=STRATEGY_REMOVE_SPIKE)
+    sim = simulate_sum_propagation(points, plan)
+    assert sim[-1].sum >= sim[0].sum
+
+
+def test_fee_calculator_dst_pro_rata() -> None:
+    tz = ZoneInfo("Europe/Berlin")
+    period = FeePeriod(
+        start=date(2026, 3, 1),
+        end=date(2026, 3, 31),
+        monthly_fee=12.0,
+        billing_cycle=BILLING_CYCLE_MONTHLY,
+    )
+    hours_march = hours_in_local_month(2026, 3, str(tz), tz)
+    assert hours_march == 743  # DST spring-forward month in Europe/Berlin
+    fee = hourly_fee_for(
+        datetime(2026, 3, 15, 12, 0, tzinfo=timezone.utc),
+        [period],
+        tz,
+        BOOKING_MODE_PRO_RATA,
+    )
+    assert fee is not None
+    assert round(fee * hours_march, 6) == 12.0
+
+
+def test_price_period_off_peak_overnight() -> None:
+    p = PricePeriod(
+        start=date(2026, 1, 1),
+        end=None,
+        price=0.35,
+        off_peak_price=0.22,
+        off_peak_start="22:00",
+        off_peak_end="06:00",
+    )
+    assert p.price_for_hour(datetime(2026, 6, 1, 23, 0)) == (0.22, True)
+    assert p.price_for_hour(datetime(2026, 6, 1, 14, 0)) == (0.35, False)

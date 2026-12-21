@@ -1,0 +1,32 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Set up Energy Dashboard Toolbox",
+        "description": "Configure which modules are enabled by default. You can change everything later in the sidebar panel or Options.",
+        "data": {
+          "enabled_modules": "Enabled modules",
+          "lookback_days": "Default scan lookback (days)",
+          "default_strategy": "Default repair strategy"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "Energy Dashboard Toolbox is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Energy Dashboard Toolbox Settings",
+        "data": {
+          "enabled_modules": "Enabled modules",
+          "lookback_days": "Default scan lookback (days)",
+          "default_strategy": "Default repair strategy",
+          "backup_retention_count": "Max backups kept",
+          "backup_retention_days": "Backup retention (days)"
+        }
+      }
+    }
+  }
+}

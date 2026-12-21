@@ -1,0 +1,515 @@
+/* Energy Dashboard Toolbox - Sidebar Panel (v0.1.0-alpha.1) */
+
+const STRINGS = {
+  en: {
+    title: "Energy Dashboard Toolbox",
+    subtitle: "Unified toolkit for Home Assistant Energy Dashboard & Long-Term Statistics",
+    alphaBadge: "ALPHA",
+    tabs: {
+      overview: "Overview",
+      spike_cleaner: "Spike Cleaner",
+      cost_backfill: "Cost Backfill",
+      base_fee: "Base Fee",
+      backups: "Backups & Undo",
+      settings: "Settings",
+    },
+    kpiSources: "Energy Sources",
+    kpiModules: "Active Modules",
+    kpiBackups: "Atomic Backups",
+    kpiIssues: "Health Hints",
+    healthTitle: "Energy Dashboard Health Check",
+    colCategory: "Category",
+    colStatistic: "Statistic ID",
+    colUnit: "Unit",
+    colCost: "Cost Tracking",
+    colStatus: "Status",
+    yes: "Configured",
+    no: "Missing",
+    noIssues: "No health issues detected.",
+    scanBtn: "Scan Energy Dashboard",
+    scanning: "Scanning...",
+    strategyLabel: "Repair strategy",
+    applySelected: "Repair selected (with backup)",
+    updateStateLabel: "Also smooth state column",
+    noAnomalies: "Run a scan to detect spikes, zero drops, negative jumps, or outliers.",
+    foundAnomalies: "anomalies detected across",
+    statsUnit: "statistics",
+    backupsTitle: "Unified Backup & Undo History",
+    noBackups: "No backups created yet. Every write operation automatically stores an atomic snapshot.",
+    undoBtn: "Undo",
+    reverted: "Reverted",
+    active: "Active",
+    saveBtn: "Save settings",
+    saved: "Settings saved.",
+    enabledModules: "Enabled modules",
+    lookbackDays: "Default lookback (days)",
+    retentionCount: "Max backups kept",
+    retentionDays: "Backup retention (days)",
+    costRoadmapTitle: "Cost Backfill & Fix — Alpha Status",
+    costRoadmapBody: "The core price-period engine (incl. HT/NT off-peak windows) is already integrated in this toolbox. The full interactive period editor and monthly breakdown chart are planned for v0.2.0-alpha.2.",
+    feeRoadmapTitle: "Energy Base Fee — Alpha Status",
+    feeRoadmapBody: "The DST- and leap-year-aware base fee calculator (daily, monthly, yearly; pro-rata & lump sum) is already integrated in this toolbox. The full interactive fee-period manager is planned for v0.2.0-alpha.2.",
+    confirmFix: "Apply repair to {n} selected anomalies? An atomic backup will be created first.",
+    confirmUndo: "Revert backup {id}? This will adjust the affected Long-Term Statistics back.",
+  },
+  de: {
+    title: "Energy Dashboard Toolbox",
+    subtitle: "Zentraler Werkzeugkasten für das Home-Assistant-Energiedashboard & Langzeitstatistiken",
+    alphaBadge: "ALPHA",
+    tabs: {
+      overview: "Übersicht",
+      spike_cleaner: "Spike Cleaner",
+      cost_backfill: "Kosten-Backfill",
+      base_fee: "Grundgebühr",
+      backups: "Backups & Undo",
+      settings: "Einstellungen",
+    },
+    kpiSources: "Energiequellen",
+    kpiModules: "Aktive Module",
+    kpiBackups: "Atomare Backups",
+    kpiIssues: "Health-Hinweise",
+    healthTitle: "Energiedashboard Health-Check",
+    colCategory: "Kategorie",
+    colStatistic: "Statistik-ID",
+    colUnit: "Einheit",
+    colCost: "Kostenerfassung",
+    colStatus: "Status",
+    yes: "Konfiguriert",
+    no: "Fehlt",
+    noIssues: "Keine Auffälligkeiten gefunden.",
+    scanBtn: "Energiedashboard scannen",
+    scanning: "Scanne...",
+    strategyLabel: "Reparatur-Strategie",
+    applySelected: "Ausgewählte reparieren (mit Backup)",
+    updateStateLabel: "State-Spalte ebenfalls glätten",
+    noAnomalies: "Starte einen Scan, um Spikes, 0-Einbrüche, negative Sprünge oder Ausreißer zu finden.",
+    foundAnomalies: "Anomalien gefunden in",
+    statsUnit: "Statistiken",
+    backupsTitle: "Zentraler Backup- & Undo-Verlauf",
+    noBackups: "Noch keine Backups vorhanden. Jeder Schreibvorgang legt automatisch einen atomaren Snapshot an.",
+    undoBtn: "Rückgängig",
+    reverted: "Zurückgerollt",
+    active: "Aktiv",
+    saveBtn: "Einstellungen speichern",
+    saved: "Einstellungen gespeichert.",
+    enabledModules: "Aktivierte Module",
+    lookbackDays: "Standard-Rückblick (Tage)",
+    retentionCount: "Max. gespeicherte Backups",
+    retentionDays: "Aufbewahrung (Tage)",
+    costRoadmapTitle: "Kosten-Backfill & Fix — Alpha-Status",
+    costRoadmapBody: "Die Preisperioden-Logik (inkl. HT/NT-Zeitfenster) ist bereits in der Toolbox integriert. Der interaktive Perioden-Editor mit Monatsvorschau folgt in v0.2.0-alpha.2.",
+    feeRoadmapTitle: "Grundgebühr — Alpha-Status",
+    feeRoadmapBody: "Der DST- und schaltjahrsichere Grundgebühren-Rechner (täglich, monatlich, jährlich; anteilig & Stichtag) ist bereits integriert. Der interaktive Perioden-Manager folgt in v0.2.0-alpha.2.",
+    confirmFix: "Reparatur für {n} ausgewählte Anomalien anwenden? Vorher wird automatisch ein Backup erstellt.",
+    confirmUndo: "Backup {id} rückgängig machen? Die betroffenen Langzeitstatistiken werden zurückgestellt.",
+  },
+};
+
+class EnergyDashboardToolboxPanel extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._hass = null;
+    this._tab = "overview";
+    this._overview = null;
+    this._scanResult = null;
+    this._selected = new Set();
+    this._backups = [];
+    this._busy = false;
+    this._toast = null;
+    this._strategy = "remove_spike";
+    this._updateState = false;
+  }
+
+  set hass(hass) {
+    const first = !this._hass;
+    this._hass = hass;
+    if (first) {
+      this._loadOverview();
+    }
+  }
+
+  _t() {
+    const lang = (this._hass && this._hass.language) || "en";
+    return lang.toLowerCase().startsWith("de") ? STRINGS.de : STRINGS.en;
+  }
+
+  _esc(val) {
+    return String(val ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  _showToast(message, isError = false) {
+    this._toast = { message, isError };
+    this._render();
+    setTimeout(() => {
+      this._toast = null;
+      this._render();
+    }, 4500);
+  }
+
+  async _loadOverview() {
+    try {
+      this._overview = await this._hass.callWS({
+        type: "energy_dashboard_toolbox/overview",
+      });
+      this._strategy = this._overview.options?.default_strategy || "remove_spike";
+    } catch (err) {
+      this._showToast(err.message || String(err), true);
+    }
+    this._render();
+  }
+
+  async _loadBackups() {
+    try {
+      const res = await this._hass.callWS({
+        type: "energy_dashboard_toolbox/backups_list",
+      });
+      this._backups = res.backups || [];
+    } catch (err) {
+      this._showToast(err.message || String(err), true);
+    }
+    this._render();
+  }
+
+  async _runScan() {
+    this._busy = true;
+    this._render();
+    try {
+      this._scanResult = await this._hass.callWS({
+        type: "energy_dashboard_toolbox/spike_scan",
+        strategy: this._strategy,
+      });
+      this._selected = new Set(
+        (this._scanResult.plan || []).map((p) => `${p.statistic_id}|${p.start_ts}`)
+      );
+    } catch (err) {
+      this._showToast(err.message || String(err), true);
+    } finally {
+      this._busy = false;
+      this._render();
+    }
+  }
+
+  async _applyFix() {
+    const t = this._t();
+    if (!this._selected.size) return;
+    const msg = t.confirmFix.replace("{n}", String(this._selected.size));
+    if (!window.confirm(msg)) return;
+
+    const targets = Array.from(this._selected).map((key) => {
+      const [statistic_id, start_ts] = key.split("|");
+      return { statistic_id, start_ts: Number(start_ts) };
+    });
+
+    this._busy = true;
+    this._render();
+    try {
+      const res = await this._hass.callWS({
+        type: "energy_dashboard_toolbox/spike_fix",
+        targets,
+        strategy: this._strategy,
+        update_state: this._updateState,
+        dry_run: false,
+      });
+      this._showToast(`Applied ${res.applied} fix(es). Backup: ${res.backup_id}`);
+      await this._loadOverview();
+      await this._runScan();
+    } catch (err) {
+      this._showToast(err.message || String(err), true);
+    } finally {
+      this._busy = false;
+      this._render();
+    }
+  }
+
+  async _undoBackup(backupId) {
+    const t = this._t();
+    if (!window.confirm(t.confirmUndo.replace("{id}", backupId))) return;
+    this._busy = true;
+    this._render();
+    try {
+      const res = await this._hass.callWS({
+        type: "energy_dashboard_toolbox/backup_undo",
+        backup_id: backupId,
+        dry_run: false,
+      });
+      this._showToast(`Reverted ${res.reverted} entry(ies) from ${backupId}`);
+      await this._loadBackups();
+      await this._loadOverview();
+    } catch (err) {
+      this._showToast(err.message || String(err), true);
+    } finally {
+      this._busy = false;
+      this._render();
+    }
+  }
+
+  async _saveSettings(formEl) {
+    const t = this._t();
+    const enabled = Array.from(formEl.querySelectorAll("input[name=mod]:checked")).map(
+      (el) => el.value
+    );
+    const lookback_days = Number(formEl.querySelector("#opt-lookback").value);
+    const backup_retention_count = Number(formEl.querySelector("#opt-ret-count").value);
+    const backup_retention_days = Number(formEl.querySelector("#opt-ret-days").value);
+    try {
+      await this._hass.callWS({
+        type: "energy_dashboard_toolbox/settings_update",
+        enabled_modules: enabled,
+        lookback_days,
+        backup_retention_count,
+        backup_retention_days,
+      });
+      this._showToast(t.saved);
+      await this._loadOverview();
+    } catch (err) {
+      this._showToast(err.message || String(err), true);
+    }
+  }
+
+  _switchTab(tab) {
+    this._tab = tab;
+    if (tab === "backups") this._loadBackups();
+    if (tab === "overview") this._loadOverview();
+    this._render();
+  }
+
+  _renderOverview(t) {
+    const health = this._overview?.health || { sources: [], issues: [] };
+    const opts = this._overview?.options || { enabled_modules: [] };
+    const sources = health.sources || [];
+    const issues = health.issues || [];
+
+    return `
+      <div class="grid">
+        <div class="kpi"><div class="kpi-label">${t.kpiSources}</div><div class="kpi-val">${sources.length}</div></div>
+        <div class="kpi"><div class="kpi-label">${t.kpiModules}</div><div class="kpi-val">${(opts.enabled_modules || []).length}/3</div></div>
+        <div class="kpi"><div class="kpi-label">${t.kpiBackups}</div><div class="kpi-val">${this._overview?.backup_count ?? 0}</div></div>
+        <div class="kpi"><div class="kpi-label">${t.kpiIssues}</div><div class="kpi-val">${issues.length}</div></div>
+      </div>
+      <div class="card">
+        <h3>${t.healthTitle}</h3>
+        ${sources.length === 0 ? `<p class="muted">${t.noIssues}</p>` : `
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>${t.colCategory}</th>
+                  <th>${t.colStatistic}</th>
+                  <th>${t.colUnit}</th>
+                  <th>${t.colCost}</th>
+                  <th>${t.colStatus}</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${sources.map((s) => `
+                  <tr>
+                    <td>${this._esc(s.category)}</td>
+                    <td class="mono">${this._esc(s.statistic_id)}</td>
+                    <td>${this._esc(s.unit || "—")}</td>
+                    <td>${s.has_cost_tracking ? `<span class="badge ok">${t.yes}</span>` : `<span class="badge warn">${t.no}</span>`}</td>
+                    <td><span class="badge ${s.status === "ok" ? "ok" : "warn"}">${this._esc(s.status)}</span></td>
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+          </div>
+        `}
+      </div>
+    `;
+  }
+
+  _renderSpikeCleaner(t) {
+    const plan = this._scanResult?.plan || [];
+    return `
+      <div class="card">
+        <div class="toolbar">
+          <label>${t.strategyLabel}:
+            <select id="strategy-select">
+              <option value="remove_spike" ${this._strategy === "remove_spike" ? "selected" : ""}>remove_spike</option>
+              <option value="interpolate" ${this._strategy === "interpolate" ? "selected" : ""}>interpolate</option>
+              <option value="accept_reset" ${this._strategy === "accept_reset" ? "selected" : ""}>accept_reset</option>
+            </select>
+          </label>
+          <label class="chk"><input type="checkbox" id="chk-state" ${this._updateState ? "checked" : ""}/> ${t.updateStateLabel}</label>
+          <button class="btn primary" id="btn-scan" ${this._busy ? "disabled" : ""}>${this._busy ? t.scanning : t.scanBtn}</button>
+          ${plan.length ? `<button class="btn danger" id="btn-fix" ${this._busy || !this._selected.size ? "disabled" : ""}>${t.applySelected} (${this._selected.size})</button>` : ""}
+        </div>
+        ${!this._scanResult ? `<p class="muted">${t.noAnomalies}</p>` : `
+          <p class="muted">${this._scanResult.anomaly_count} ${t.foundAnomalies} ${this._scanResult.scanned_statistics} ${t.statsUnit}.</p>
+          ${plan.length ? `
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th></th><th>Time</th><th>Statistic</th><th>Type</th><th>Delta</th><th>Adjustment</th></tr>
+                </thead>
+                <tbody>
+                  ${plan.map((p) => {
+                    const key = `${p.statistic_id}|${p.start_ts}`;
+                    const checked = this._selected.has(key) ? "checked" : "";
+                    return `
+                      <tr>
+                        <td><input type="checkbox" class="row-chk" data-key="${this._esc(key)}" ${checked}/></td>
+                        <td class="mono">${this._esc(p.local_time || p.utc_time)}</td>
+                        <td class="mono">${this._esc(p.statistic_id)}</td>
+                        <td><span class="badge warn">${this._esc(p.anomaly_type)}</span></td>
+                        <td class="mono">${this._esc(p.delta_sum)} ${this._esc(p.unit_of_measurement || "")}</td>
+                        <td class="mono">${this._esc(p.adjustment)} ${this._esc(p.unit_of_measurement || "")}</td>
+                      </tr>`;
+                  }).join("")}
+                </tbody>
+              </table>
+            </div>
+          ` : `<p class="muted">${t.noIssues}</p>`}
+        `}
+      </div>
+    `;
+  }
+
+  _renderBackups(t) {
+    return `
+      <div class="card">
+        <h3>${t.backupsTitle}</h3>
+        ${this._backups.length === 0 ? `<p class="muted">${t.noBackups}</p>` : `
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>ID</th><th>Module</th><th>Strategy</th><th>Entries</th><th>Status</th><th></th></tr>
+              </thead>
+              <tbody>
+                ${this._backups.map((b) => `
+                  <tr>
+                    <td class="mono">${this._esc(b.backup_id)}</td>
+                    <td>${this._esc(b.module || "spike_cleaner")}</td>
+                    <td>${this._esc(b.strategy)}</td>
+                    <td>${b.entry_count}</td>
+                    <td><span class="badge ${b.reverted_at ? "muted-b" : "ok"}">${b.reverted_at ? t.reverted : t.active}</span></td>
+                    <td>${b.reverted_at ? "" : `<button class="btn" data-undo="${this._esc(b.backup_id)}" ${this._busy ? "disabled" : ""}>${t.undoBtn}</button>`}</td>
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+          </div>
+        `}
+      </div>
+    `;
+  }
+
+  _renderSettings(t) {
+    const opts = this._overview?.options || {
+      enabled_modules: ["spike_cleaner", "cost_backfill", "base_fee"],
+      lookback_days: 90,
+      backup_retention_count: 25,
+      backup_retention_days: 90,
+    };
+    const enabled = new Set(opts.enabled_modules || []);
+    return `
+      <div class="card">
+        <form id="settings-form">
+          <h4>${t.enabledModules}</h4>
+          <label class="chk block"><input type="checkbox" name="mod" value="spike_cleaner" ${enabled.has("spike_cleaner") ? "checked" : ""}/> Spike & Anomaly Cleaner</label>
+          <label class="chk block"><input type="checkbox" name="mod" value="cost_backfill" ${enabled.has("cost_backfill") ? "checked" : ""}/> Cost Backfill & Fix</label>
+          <label class="chk block"><input type="checkbox" name="mod" value="base_fee" ${enabled.has("base_fee") ? "checked" : ""}/> Energy Base Fee</label>
+          <div class="form-grid">
+            <label>${t.lookbackDays}<input id="opt-lookback" type="number" min="1" max="3650" value="${opts.lookback_days}"/></label>
+            <label>${t.retentionCount}<input id="opt-ret-count" type="number" min="1" max="200" value="${opts.backup_retention_count}"/></label>
+            <label>${t.retentionDays}<input id="opt-ret-days" type="number" min="1" max="3650" value="${opts.backup_retention_days}"/></label>
+          </div>
+          <button class="btn primary" type="submit">${t.saveBtn}</button>
+        </form>
+      </div>
+    `;
+  }
+
+  _render() {
+    if (!this._hass) return;
+    const t = this._t();
+    let body = "";
+    if (this._tab === "overview") body = this._renderOverview(t);
+    else if (this._tab === "spike_cleaner") body = this._renderSpikeCleaner(t);
+    else if (this._tab === "cost_backfill") body = `<div class="card"><h3>${t.costRoadmapTitle}</h3><p class="muted">${t.costRoadmapBody}</p></div>`;
+    else if (this._tab === "base_fee") body = `<div class="card"><h3>${t.feeRoadmapTitle}</h3><p class="muted">${t.feeRoadmapBody}</p></div>`;
+    else if (this._tab === "backups") body = this._renderBackups(t);
+    else if (this._tab === "settings") body = this._renderSettings(t);
+
+    this.shadowRoot.innerHTML = `
+      <style>
+        :host { display: block; padding: 20px; color: var(--primary-text-color); background: var(--primary-background-color); min-height: 100vh; box-sizing: border-box; font-family: var(--paper-font-body1_-_font-family, Roboto, sans-serif); }
+        header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; margin-bottom: 16px; }
+        h1 { margin: 0; font-size: 24px; font-weight: 500; }
+        .sub { color: var(--secondary-text-color); font-size: 14px; margin: 2px 0 16px; }
+        .alpha { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--primary-color); color: var(--text-primary-color, #fff); font-weight: 600; letter-spacing: 0.04em; }
+        .tabs { display: flex; flex-wrap: wrap; gap: 6px; border-bottom: 1px solid var(--divider-color); margin-bottom: 18px; }
+        .tab { background: none; border: none; color: var(--secondary-text-color); padding: 10px 14px; cursor: pointer; font-size: 14px; border-bottom: 2px solid transparent; }
+        .tab.active { color: var(--primary-color); border-bottom-color: var(--primary-color); font-weight: 500; }
+        .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 16px; }
+        .kpi, .card { background: var(--card-background-color); border: 1px solid var(--divider-color); border-radius: 12px; padding: 16px; }
+        .kpi-label { font-size: 12px; color: var(--secondary-text-color); text-transform: uppercase; letter-spacing: 0.04em; }
+        .kpi-val { font-size: 28px; font-weight: 500; margin-top: 6px; }
+        h3, h4 { margin: 0 0 12px; font-weight: 500; }
+        .muted { color: var(--secondary-text-color); font-size: 14px; }
+        .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 14px; }
+        .btn { padding: 8px 14px; border-radius: 8px; border: 1px solid var(--divider-color); background: var(--secondary-background-color); color: var(--primary-text-color); cursor: pointer; font-size: 13px; }
+        .btn.primary { background: var(--primary-color); color: var(--text-primary-color, #fff); border-color: transparent; }
+        .btn.danger { background: var(--error-color, #db4437); color: #fff; border-color: transparent; }
+        .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+        select, input[type=number] { padding: 6px 8px; border-radius: 6px; border: 1px solid var(--divider-color); background: var(--card-background-color); color: var(--primary-text-color); }
+        .table-wrap { overflow-x: auto; }
+        table { width: 100%; border-collapse: collapse; font-size: 13px; }
+        th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--divider-color); }
+        th { color: var(--secondary-text-color); font-weight: 500; }
+        .mono { font-family: monospace; font-size: 12px; }
+        .badge { padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+        .badge.ok { background: rgba(76,175,80,0.18); color: #4caf50; }
+        .badge.warn { background: rgba(255,152,0,0.18); color: #ff9800; }
+        .badge.muted-b { background: rgba(158,158,158,0.2); color: var(--secondary-text-color); }
+        .chk { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+        .chk.block { display: flex; margin-bottom: 8px; }
+        .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin: 14px 0; }
+        .form-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+        .toast { position: fixed; bottom: 20px; right: 20px; padding: 10px 16px; border-radius: 8px; background: var(--primary-color); color: #fff; font-size: 13px; box-shadow: 0 4px 12px rgba(0,0,0,0.25); }
+        .toast.err { background: var(--error-color, #db4437); }
+      </style>
+      <header>
+        <h1>${t.title}</h1>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.1.0-alpha.1")}</span>
+      </header>
+      <div class="sub">${t.subtitle}</div>
+      <div class="tabs">
+        ${Object.keys(t.tabs).map((k) => `<button class="tab ${this._tab === k ? "active" : ""}" data-tab="${k}">${t.tabs[k]}</button>`).join("")}
+      </div>
+      ${body}
+      ${this._toast ? `<div class="toast ${this._toast.isError ? "err" : ""}">${this._esc(this._toast.message)}</div>` : ""}
+    `;
+
+    this.shadowRoot.querySelectorAll("[data-tab]").forEach((btn) => {
+      btn.addEventListener("click", () => this._switchTab(btn.dataset.tab));
+    });
+    const scanBtn = this.shadowRoot.querySelector("#btn-scan");
+    if (scanBtn) scanBtn.addEventListener("click", () => this._runScan());
+    const fixBtn = this.shadowRoot.querySelector("#btn-fix");
+    if (fixBtn) fixBtn.addEventListener("click", () => this._applyFix());
+    const strat = this.shadowRoot.querySelector("#strategy-select");
+    if (strat) strat.addEventListener("change", (e) => { this._strategy = e.target.value; });
+    const chkState = this.shadowRoot.querySelector("#chk-state");
+    if (chkState) chkState.addEventListener("change", (e) => { this._updateState = e.target.checked; });
+    this.shadowRoot.querySelectorAll(".row-chk").forEach((chk) => {
+      chk.addEventListener("change", (e) => {
+        if (e.target.checked) this._selected.add(e.target.dataset.key);
+        else this._selected.delete(e.target.dataset.key);
+        this._render();
+      });
+    });
+    this.shadowRoot.querySelectorAll("[data-undo]").forEach((btn) => {
+      btn.addEventListener("click", () => this._undoBackup(btn.dataset.undo));
+    });
+    const form = this.shadowRoot.querySelector("#settings-form");
+    if (form) form.addEventListener("submit", (e) => { e.preventDefault(); this._saveSettings(form); });
+  }
+}
+
+customElements.define("energy-dashboard-toolbox-panel", EnergyDashboardToolboxPanel);

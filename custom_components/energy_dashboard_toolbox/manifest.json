@@ -1,0 +1,15 @@
+{
+  "domain": "energy_dashboard_toolbox",
+  "name": "Energy Dashboard Toolbox",
+  "after_dependencies": ["energy"],
+  "categories": ["energy"],
+  "codeowners": ["@KoLSMS"],
+  "config_flow": true,
+  "dependencies": ["frontend", "http", "recorder"],
+  "documentation": "https://github.com/KoLSMS/ha-energy-dashboard-toolbox",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/KoLSMS/ha-energy-dashboard-toolbox/issues",
+  "requirements": [],
+  "version": "0.1.0-alpha.1"
+}
