@@ -409,39 +409,6 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </div>
         `}
       </div>
-      <div class="card" style="margin-top:16px">
-        <div class="card-header">
-          <h3>${t.haBackupsTitle}</h3>
-          <span class="badge muted-b">${this._haBackups.length}</span>
-        </div>
-        ${this._haBackups.length === 0 ? `<p class="muted">${t.haBackupsEmpty}</p>` : `
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr><th>${t.colCreated}</th><th>${t.colName}</th><th>${t.colSource}</th><th>${t.colSize}</th></tr>
-              </thead>
-              <tbody>
-                ${this._haBackups.map((hb) => {
-                  const name = String(hb.name || hb.backup_id || "Backup");
-                  const isToolbox = /energy\s*(dashboard\s*)?toolbox/i.test(name);
-                  const rawSize = hb.size ?? hb.size_bytes ?? null;
-                  const sizeLabel = rawSize === null ? "—"
-                    : rawSize > 1073741824 ? `${(rawSize / 1073741824).toFixed(2)} GB`
-                    : rawSize > 1048576 ? `${(rawSize / 1048576).toFixed(1)} MB`
-                    : `${rawSize} MB`;
-                  return `
-                  <tr>
-                    <td>${this._esc(hb.date ? fmtDate(hb.date) : "—")}</td>
-                    <td>${this._esc(name)}</td>
-                    <td><span class="badge ${isToolbox ? "info" : "muted-b"}">${isToolbox ? t.srcToolbox : t.srcHa}</span></td>
-                    <td class="mono">${this._esc(sizeLabel)}</td>
-                  </tr>`;
-                }).join("")}
-              </tbody>
-            </table>
-          </div>
-        `}
-      </div>
     `;
   }
 
@@ -487,39 +454,6 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
               </table>
             </div>
           ` : `<p class="muted">${t.noIssues}</p>`}
-        `}
-      </div>
-      <div class="card" style="margin-top:16px">
-        <div class="card-header">
-          <h3>${t.haBackupsTitle}</h3>
-          <span class="badge muted-b">${this._haBackups.length}</span>
-        </div>
-        ${this._haBackups.length === 0 ? `<p class="muted">${t.haBackupsEmpty}</p>` : `
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr><th>${t.colCreated}</th><th>${t.colName}</th><th>${t.colSource}</th><th>${t.colSize}</th></tr>
-              </thead>
-              <tbody>
-                ${this._haBackups.map((hb) => {
-                  const name = String(hb.name || hb.backup_id || "Backup");
-                  const isToolbox = /energy\s*(dashboard\s*)?toolbox/i.test(name);
-                  const rawSize = hb.size ?? hb.size_bytes ?? null;
-                  const sizeLabel = rawSize === null ? "—"
-                    : rawSize > 1073741824 ? `${(rawSize / 1073741824).toFixed(2)} GB`
-                    : rawSize > 1048576 ? `${(rawSize / 1048576).toFixed(1)} MB`
-                    : `${rawSize} MB`;
-                  return `
-                  <tr>
-                    <td>${this._esc(hb.date ? fmtDate(hb.date) : "—")}</td>
-                    <td>${this._esc(name)}</td>
-                    <td><span class="badge ${isToolbox ? "info" : "muted-b"}">${isToolbox ? t.srcToolbox : t.srcHa}</span></td>
-                    <td class="mono">${this._esc(sizeLabel)}</td>
-                  </tr>`;
-                }).join("")}
-              </tbody>
-            </table>
-          </div>
         `}
       </div>
     `;
@@ -586,11 +520,17 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
                 ${this._haBackups.map((hb) => {
                   const name = String(hb.name || hb.backup_id || "Backup");
                   const isToolbox = /energy\s*(dashboard\s*)?toolbox/i.test(name);
-                  const rawSize = hb.size ?? hb.size_bytes ?? null;
+                  const agentSizes = hb.agents && typeof hb.agents === "object"
+                    ? Object.values(hb.agents).map((a) => a && a.size).filter((v) => typeof v === "number" && v > 0)
+                    : [];
+                  const rawSize = (typeof hb.size === "number" && hb.size > 0) ? hb.size
+                    : (typeof hb.size_bytes === "number" && hb.size_bytes > 0) ? hb.size_bytes
+                    : (agentSizes.length ? agentSizes[0] : null);
                   const sizeLabel = rawSize === null ? "—"
-                    : rawSize > 1073741824 ? `${(rawSize / 1073741824).toFixed(2)} GB`
-                    : rawSize > 1048576 ? `${(rawSize / 1048576).toFixed(1)} MB`
-                    : `${rawSize} MB`;
+                    : rawSize >= 1073741824 ? `${(rawSize / 1073741824).toFixed(2)} GB`
+                    : rawSize >= 1048576 ? `${(rawSize / 1048576).toFixed(1)} MB`
+                    : rawSize >= 1024 ? `${Math.round(rawSize / 1024)} KB`
+                    : `${rawSize} B`;
                   return `
                   <tr>
                     <td>${this._esc(hb.date ? fmtDate(hb.date) : "—")}</td>
@@ -689,7 +629,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.1.0-alpha.9")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.1.0-alpha.10")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       <div class="tabs">

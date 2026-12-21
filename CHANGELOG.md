@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.1.0-alpha.10 (2026-12-21)
+
+### Fixed
+- Read Home Assistant backup size from `agents[*].size` (HA 2025.1+ backup API schema) so the **Size / Größe** column displays exact `GB` / `MB` / `KB` values instead of `—`.
+
 ## v0.1.0-alpha.9 (2026-12-21)
 
 ### Added
