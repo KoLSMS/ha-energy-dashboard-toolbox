@@ -25,13 +25,32 @@ from .const import (
     CONF_BASE_FEES,
     CONF_DEFAULT_LOOKBACK_DAYS,
     CONF_DEFAULT_STRATEGY,
+    CONF_DETECT_NEGATIVE_JUMPS,
+    CONF_DETECT_ZERO_DROPS,
+    CONF_EXCLUDED_STATISTICS,
+    CONF_MOOD_RED_THRESHOLD,
+    CONF_OUTLIER_ENABLED,
+    CONF_OUTLIER_MIN_ABS_DELTA,
+    CONF_OVERTRACKING_MIN_KWH,
     CONF_PERIOD_CYCLE,
     CONF_PERIOD_END,
     CONF_PERIOD_FEE,
     CONF_PERIOD_START,
+    CONF_SHOW_SENSOR_IDS,
+    CONF_STALE_SCAN_DAYS,
+    CONF_STARTUP_REMINDER_ENABLED,
     DEFAULT_BACKUP_RETENTION_COUNT,
     DEFAULT_BACKUP_RETENTION_DAYS,
+    DEFAULT_DETECT_NEGATIVE_JUMPS,
+    DEFAULT_DETECT_ZERO_DROPS,
     DEFAULT_LOOKBACK_DAYS,
+    DEFAULT_MOOD_RED_THRESHOLD,
+    DEFAULT_OUTLIER_ENABLED,
+    DEFAULT_OUTLIER_MIN_ABS_DELTA,
+    DEFAULT_OVERTRACKING_MIN_KWH,
+    DEFAULT_SHOW_SENSOR_IDS,
+    DEFAULT_STALE_SCAN_DAYS,
+    DEFAULT_STARTUP_REMINDER_ENABLED,
     DEFAULT_STRATEGY,
     DOMAIN,
     ENERGY_TYPES,
@@ -154,6 +173,8 @@ def _get_entry(hass: HomeAssistant) -> ConfigEntry | None:
 def _current_options(hass: HomeAssistant) -> dict[str, Any]:
     entry = _get_entry(hass)
     opts = dict(entry.options) if entry else {}
+    raw_excluded = opts.get(CONF_EXCLUDED_STATISTICS) or []
+    excluded = [str(s) for s in raw_excluded if s] if isinstance(raw_excluded, list) else []
     return {
         CONF_DEFAULT_LOOKBACK_DAYS: int(
             opts.get(CONF_DEFAULT_LOOKBACK_DAYS, DEFAULT_LOOKBACK_DAYS)
@@ -165,7 +186,47 @@ def _current_options(hass: HomeAssistant) -> dict[str, Any]:
         CONF_BACKUP_RETENTION_DAYS: int(
             opts.get(CONF_BACKUP_RETENTION_DAYS, DEFAULT_BACKUP_RETENTION_DAYS)
         ),
+        CONF_STALE_SCAN_DAYS: int(opts.get(CONF_STALE_SCAN_DAYS, DEFAULT_STALE_SCAN_DAYS)),
+        CONF_DETECT_NEGATIVE_JUMPS: bool(
+            opts.get(CONF_DETECT_NEGATIVE_JUMPS, DEFAULT_DETECT_NEGATIVE_JUMPS)
+        ),
+        CONF_DETECT_ZERO_DROPS: bool(
+            opts.get(CONF_DETECT_ZERO_DROPS, DEFAULT_DETECT_ZERO_DROPS)
+        ),
+        CONF_OUTLIER_ENABLED: bool(
+            opts.get(CONF_OUTLIER_ENABLED, DEFAULT_OUTLIER_ENABLED)
+        ),
+        CONF_OUTLIER_MIN_ABS_DELTA: float(
+            opts.get(CONF_OUTLIER_MIN_ABS_DELTA, DEFAULT_OUTLIER_MIN_ABS_DELTA)
+        ),
+        CONF_EXCLUDED_STATISTICS: excluded,
+        CONF_OVERTRACKING_MIN_KWH: float(
+            opts.get(CONF_OVERTRACKING_MIN_KWH, DEFAULT_OVERTRACKING_MIN_KWH)
+        ),
+        CONF_STARTUP_REMINDER_ENABLED: bool(
+            opts.get(CONF_STARTUP_REMINDER_ENABLED, DEFAULT_STARTUP_REMINDER_ENABLED)
+        ),
+        CONF_MOOD_RED_THRESHOLD: int(
+            opts.get(CONF_MOOD_RED_THRESHOLD, DEFAULT_MOOD_RED_THRESHOLD)
+        ),
+        CONF_SHOW_SENSOR_IDS: bool(
+            opts.get(CONF_SHOW_SENSOR_IDS, DEFAULT_SHOW_SENSOR_IDS)
+        ),
     }
+
+
+def _backup_storage_bytes(backup_dir: Path) -> int:
+    if not backup_dir.is_dir():
+        return 0
+    total = 0
+    for path in backup_dir.glob("*.json"):
+        if path.name.startswith(".tmp_"):
+            continue
+        try:
+            total += path.stat().st_size
+        except OSError:
+            continue
+    return total
 
 
 def _format_local_time(ts: float) -> str:
@@ -212,7 +273,9 @@ async def ws_overview(
 ) -> None:
     """Return toolbox overview, health check, module settings, and backup summary."""
     health = await async_run_health_check(hass)
-    backups = await hass.async_add_executor_job(list_backups, _backup_dir(hass))
+    b_dir = _backup_dir(hass)
+    backups = await hass.async_add_executor_job(list_backups, b_dir)
+    backup_bytes = await hass.async_add_executor_job(_backup_storage_bytes, b_dir)
     last_scan = await hass.async_add_executor_job(_load_last_scan, _last_scan_path(hass))
     by_stat: dict[str, int] = {}
     anomaly_count = 0
@@ -255,6 +318,7 @@ async def ws_overview(
             "options": options,
             "health": health,
             "backup_count": len(backups),
+            "backup_storage_bytes": backup_bytes,
             "latest_backup": backups[0].to_summary_dict() if backups else None,
             "last_scan_summary": {
                 "scanned_at": scanned_at,
@@ -287,7 +351,9 @@ async def ws_spike_scan(
 ) -> None:
     """Scan Energy Dashboard or explicit statistics for anomalies (read-only)."""
     opts = _current_options(hass)
-    stat_ids = msg.get("statistic_ids") or await async_get_energy_dashboard_statistic_ids(hass)
+    excluded_set = set(opts[CONF_EXCLUDED_STATISTICS])
+    raw_ids = msg.get("statistic_ids") or await async_get_energy_dashboard_statistic_ids(hass)
+    stat_ids = [sid for sid in raw_ids if sid not in excluded_set]
     lookback = int(msg.get("lookback_days", opts[CONF_DEFAULT_LOOKBACK_DAYS]))
     strategy = str(msg.get("strategy", opts[CONF_DEFAULT_STRATEGY]))
     start_time = (
@@ -299,7 +365,12 @@ async def ws_spike_scan(
     series_map = await async_load_statistics_series(
         hass, stat_ids, start_time=start_time, table=TABLE_STATISTICS
     )
-    cfg = DetectionConfig()
+    cfg = DetectionConfig(
+        detect_negative_jumps=opts[CONF_DETECT_NEGATIVE_JUMPS],
+        detect_zero_drops=opts[CONF_DETECT_ZERO_DROPS],
+        outlier_enabled=opts[CONF_OUTLIER_ENABLED],
+        outlier_min_abs_delta=opts[CONF_OUTLIER_MIN_ABS_DELTA],
+    )
     all_anomalies = []
     points_by_id = {}
     for stat_id, series in series_map.items():
@@ -522,7 +593,12 @@ async def ws_spike_fix(
     series_map = await async_load_statistics_series(
         hass, target_ids, start_time=start_time, table=TABLE_STATISTICS
     )
-    cfg = DetectionConfig()
+    cfg = DetectionConfig(
+        detect_negative_jumps=opts[CONF_DETECT_NEGATIVE_JUMPS],
+        detect_zero_drops=opts[CONF_DETECT_ZERO_DROPS],
+        outlier_enabled=opts[CONF_OUTLIER_ENABLED],
+        outlier_min_abs_delta=opts[CONF_OUTLIER_MIN_ABS_DELTA],
+    )
     all_anomalies = []
     points_by_id = {}
     for stat_id, series in series_map.items():
@@ -855,6 +931,16 @@ async def ws_backup_undo(
         vol.Optional(CONF_DEFAULT_STRATEGY): vol.In(REPAIR_STRATEGIES),
         vol.Optional(CONF_BACKUP_RETENTION_COUNT): vol.All(int, vol.Range(min=0, max=200)),
         vol.Optional(CONF_BACKUP_RETENTION_DAYS): vol.All(int, vol.Range(min=0, max=3650)),
+        vol.Optional(CONF_STALE_SCAN_DAYS): vol.All(int, vol.Range(min=0, max=365)),
+        vol.Optional(CONF_DETECT_NEGATIVE_JUMPS): bool,
+        vol.Optional(CONF_DETECT_ZERO_DROPS): bool,
+        vol.Optional(CONF_OUTLIER_ENABLED): bool,
+        vol.Optional(CONF_OUTLIER_MIN_ABS_DELTA): vol.All(vol.Coerce(float), vol.Range(min=0.0, max=10000.0)),
+        vol.Optional(CONF_EXCLUDED_STATISTICS): [str],
+        vol.Optional(CONF_OVERTRACKING_MIN_KWH): vol.All(vol.Coerce(float), vol.Range(min=0.0, max=100.0)),
+        vol.Optional(CONF_STARTUP_REMINDER_ENABLED): bool,
+        vol.Optional(CONF_MOOD_RED_THRESHOLD): vol.All(int, vol.Range(min=1, max=1000)),
+        vol.Optional(CONF_SHOW_SENSOR_IDS): bool,
     }
 )
 @websocket_api.async_response
@@ -875,6 +961,16 @@ async def ws_settings_update(
         CONF_DEFAULT_STRATEGY,
         CONF_BACKUP_RETENTION_COUNT,
         CONF_BACKUP_RETENTION_DAYS,
+        CONF_STALE_SCAN_DAYS,
+        CONF_DETECT_NEGATIVE_JUMPS,
+        CONF_DETECT_ZERO_DROPS,
+        CONF_OUTLIER_ENABLED,
+        CONF_OUTLIER_MIN_ABS_DELTA,
+        CONF_EXCLUDED_STATISTICS,
+        CONF_OVERTRACKING_MIN_KWH,
+        CONF_STARTUP_REMINDER_ENABLED,
+        CONF_MOOD_RED_THRESHOLD,
+        CONF_SHOW_SENSOR_IDS,
     ):
         if key in msg:
             new_opts[key] = msg[key]
@@ -1239,6 +1335,7 @@ async def ws_overtracking_scan(
         device_deltas_by_id=dev_deltas,
         device_units_by_id=dev_units,
         primary_grid_id=grid_ids[0],
+        threshold_kwh=float(opts[CONF_OVERTRACKING_MIN_KWH]),
     )
     items = [item.to_dict() for item in found]
     payload = {

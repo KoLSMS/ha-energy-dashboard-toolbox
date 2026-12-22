@@ -6,7 +6,7 @@ from typing import Final
 
 DOMAIN: Final = "energy_dashboard_toolbox"
 NAME: Final = "Energy Dashboard Toolbox"
-VERSION: Final = "0.3.0-alpha.2"
+VERSION: Final = "0.3.0-alpha.3"
 
 PANEL_URL_PATH: Final = "energy-toolbox"
 PANEL_TITLE: Final = "Energy Toolbox"
@@ -39,12 +39,31 @@ CONF_BACKUP_RETENTION_DAYS: Final = "backup_retention_days"
 CONF_DEFAULT_LOOKBACK_DAYS: Final = "lookback_days"
 CONF_DEFAULT_STRATEGY: Final = "default_strategy"
 CONF_UPDATE_STATE: Final = "update_state"
+CONF_STALE_SCAN_DAYS: Final = "stale_scan_days"
+CONF_DETECT_NEGATIVE_JUMPS: Final = "detect_negative_jumps"
+CONF_DETECT_ZERO_DROPS: Final = "detect_zero_drops"
+CONF_OUTLIER_ENABLED: Final = "outlier_enabled"
+CONF_OUTLIER_MIN_ABS_DELTA: Final = "outlier_min_abs_delta"
+CONF_EXCLUDED_STATISTICS: Final = "excluded_statistics"
+CONF_OVERTRACKING_MIN_KWH: Final = "overtracking_min_kwh"
+CONF_STARTUP_REMINDER_ENABLED: Final = "startup_reminder_enabled"
+CONF_MOOD_RED_THRESHOLD: Final = "mood_red_threshold"
+CONF_SHOW_SENSOR_IDS: Final = "show_sensor_ids"
 
 # Defaults
 DEFAULT_BACKUP_RETENTION_COUNT: Final = 25
 DEFAULT_BACKUP_RETENTION_DAYS: Final = 90
 DEFAULT_LOOKBACK_DAYS: Final = 0  # 0 = scan entire available history
 DEFAULT_UPDATE_STATE: Final = False
+DEFAULT_STALE_SCAN_DAYS: Final = 7
+DEFAULT_DETECT_NEGATIVE_JUMPS: Final = True
+DEFAULT_DETECT_ZERO_DROPS: Final = True
+DEFAULT_OUTLIER_ENABLED: Final = True
+DEFAULT_OUTLIER_MIN_ABS_DELTA: Final = 1.0
+DEFAULT_OVERTRACKING_MIN_KWH: Final = 0.005
+DEFAULT_STARTUP_REMINDER_ENABLED: Final = True
+DEFAULT_MOOD_RED_THRESHOLD: Final = 11
+DEFAULT_SHOW_SENSOR_IDS: Final = False
 
 # Spike cleaner constants
 ANOMALY_NEGATIVE_JUMP: Final = "negative_jump"

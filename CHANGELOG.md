@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.3.0-alpha.3 (2026-12-22)
+
+### Added
+- **Expanded Settings tab** grouped into 5 clear cards — all wired live to backend & UI:
+  - **Statistics Cleanup:** check range, stale scan warning days (`0 = off`), minimum threshold for unusually high values, toggles for backwards drops / zero drops / unusually high values, and collapsible excluded-sensors list with friendly names.
+  - **Fix Over-tracking:** configurable minimum kWh threshold (default `0.005 kWh`).
+  - **Hints & Notifications:** toggle startup reminder for unlinked base fees and customize red mood-icon threshold.
+  - **Statistics Backups:** retention count/days (`0 = unlimited`) plus live storage usage (`B` / `KB` / `MB`).
+  - **Display & Reset:** optional toggle to show technical sensor IDs underneath friendly names, plus **Restore defaults** button.
+
 ## v0.3.0-alpha.2 (2026-12-22)
 
 ### Added

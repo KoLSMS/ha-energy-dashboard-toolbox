@@ -147,6 +147,25 @@ const STRINGS = {
     lookbackDays: "Check range (days, 0 = all history)",
     retentionCount: "Max statistics backups (0 = unlimited)",
     retentionDays: "Keep statistics backups (days, 0 = forever)",
+    setSecCleanup: "Statistics Cleanup",
+    setSecOvertracking: "Fix Over-tracking",
+    setSecHints: "Hints & Notifications",
+    setSecBackups: "Statistics Backups",
+    setSecDisplay: "Display",
+    setStaleDays: "Warn when last check is older than (days, 0 = off)",
+    setOutlierMin: "Minimum jump for unusual high values (native unit/h)",
+    setDetectNeg: "Check for backwards drops",
+    setDetectZero: "Check for brief drops to 0",
+    setDetectOutlier: "Check for unusually high values",
+    setExcluded: "Excluded sensors (always skipped during check)",
+    setOtMin: "Report over-tracking from (kWh)",
+    setStartupRem: "Show restart reminder when a base fee is not linked yet",
+    setMoodRed: "Red mood icon starting at (hints)",
+    setShowIds: "Show technical sensor IDs below friendly names",
+    setStorageInfo: "Current backup storage used: {size}",
+    setResetBtn: "Restore defaults",
+    setResetConfirm: "Reset all settings to their default values?",
+    setResetDone: "Default settings restored.",
     costRoadmapTitle: "Historic Costs — Coming Soon",
     costRoadmapBody: "The calculation logic for past electricity, gas, and water prices (including day/night tariffs) is already built in. The editor and monthly preview chart will follow in the next update.",
     feeTitle: "Base Fees",
@@ -344,6 +363,25 @@ const STRINGS = {
     lookbackDays: "Prüfzeitraum (Tage, 0 = alles)",
     retentionCount: "Max. Statistik-Backups (0 = unbegrenzt)",
     retentionDays: "Statistik-Backups aufheben (Tage, 0 = dauerhaft)",
+    setSecCleanup: "Statistik-Prüfung",
+    setSecOvertracking: "Übererfassung beheben",
+    setSecHints: "Hinweise & Benachrichtigungen",
+    setSecBackups: "Statistik-Backups",
+    setSecDisplay: "Darstellung",
+    setStaleDays: "Hinweis bei altem Scan ab (Tage, 0 = aus)",
+    setOutlierMin: "Mindestwert für „Ungewöhnlich hohe Werte“ (Einheit/Std.)",
+    setDetectNeg: "Auf Rückwärtssprünge prüfen",
+    setDetectZero: "Auf kurzes Zurückfallen auf 0 prüfen",
+    setDetectOutlier: "Auf ungewöhnlich hohe Werte prüfen",
+    setExcluded: "Ausgeschlossene Sensoren (bei jeder Prüfung überspringen)",
+    setOtMin: "Mindestabweichung melden ab (kWh)",
+    setStartupRem: "Beim Neustart erinnern, falls eine Grundgebühr nicht verknüpft ist",
+    setMoodRed: "Rotes Smiley ab (Hinweise)",
+    setShowIds: "Technische Sensor-IDs klein unter dem Klarnamen anzeigen",
+    setStorageInfo: "Aktuell belegter Speicherplatz der Statistik-Backups: {size}",
+    setResetBtn: "Standardwerte wiederherstellen",
+    setResetConfirm: "Alle Einstellungen auf die Standardwerte zurücksetzen?",
+    setResetDone: "Standardwerte wiederhergestellt.",
     costRoadmapTitle: "Historische Kosten – Demnächst",
     costRoadmapBody: "Die Berechnung für vergangene Strom-, Gas- und Wasserpreise (inkl. Tag-/Nachttarif) ist im Hintergrund bereits fertig. Der Editor und die Monatsvorschau folgen im nächsten Update.",
     feeTitle: "Grundgebühren",
@@ -473,6 +511,10 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
   _sensorCell(statId) {
     const name = this._sensorName(statId);
     const idStr = String(statId || "");
+    const showIds = Boolean(this._overview?.options?.show_sensor_ids);
+    if (showIds && name !== idStr) {
+      return `<div title="${this._esc(idStr)}"><div>${this._esc(name)}</div><div class="muted mono" style="font-size:11px">${this._esc(idStr)}</div></div>`;
+    }
     return `<span title="${this._esc(idStr)}">${this._esc(name)}</span>`;
   }
 
@@ -615,8 +657,9 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
   async _applyFix() {
     const t = this._t();
     if (!this._selected.size) return;
+    const staleDays = Number(this._overview?.options?.stale_scan_days ?? 7);
     const scannedAtMs = this._scanResult?.scanned_at ? new Date(this._scanResult.scanned_at).getTime() : null;
-    const isStale = scannedAtMs !== null && !Number.isNaN(scannedAtMs) && (Date.now() - scannedAtMs) > 7 * 86400000;
+    const isStale = staleDays > 0 && scannedAtMs !== null && !Number.isNaN(scannedAtMs) && (Date.now() - scannedAtMs) > staleDays * 86400000;
     const msg = isStale
       ? t.confirmFixStale
           .replace("{date}", new Date(scannedAtMs).toLocaleDateString(this._hass?.language || "en"))
@@ -739,17 +782,55 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
 
   async _saveSettings(formEl) {
     const t = this._t();
-    const lookback_days = Number(formEl.querySelector("#opt-lookback").value);
-    const backup_retention_count = Number(formEl.querySelector("#opt-ret-count").value);
-    const backup_retention_days = Number(formEl.querySelector("#opt-ret-days").value);
+    const excluded_statistics = Array.from(
+      formEl.querySelectorAll("input[name=excl_stat]:checked")
+    ).map((el) => el.value);
+    const payload = {
+      type: "energy_dashboard_toolbox/settings_update",
+      lookback_days: Number(formEl.querySelector("#opt-lookback").value),
+      stale_scan_days: Number(formEl.querySelector("#opt-stale").value),
+      detect_negative_jumps: Boolean(formEl.querySelector("#opt-det-neg").checked),
+      detect_zero_drops: Boolean(formEl.querySelector("#opt-det-zero").checked),
+      outlier_enabled: Boolean(formEl.querySelector("#opt-det-out").checked),
+      outlier_min_abs_delta: Number(String(formEl.querySelector("#opt-out-min").value).replace(",", ".")),
+      excluded_statistics,
+      overtracking_min_kwh: Number(String(formEl.querySelector("#opt-ot-min").value).replace(",", ".")),
+      startup_reminder_enabled: Boolean(formEl.querySelector("#opt-rem").checked),
+      mood_red_threshold: Number(formEl.querySelector("#opt-mood-red").value),
+      backup_retention_count: Number(formEl.querySelector("#opt-ret-count").value),
+      backup_retention_days: Number(formEl.querySelector("#opt-ret-days").value),
+      show_sensor_ids: Boolean(formEl.querySelector("#opt-show-ids").checked),
+    };
+    try {
+      await this._hass.callWS(payload);
+      this._showToast(t.saved);
+      await this._loadOverview();
+    } catch (err) {
+      this._showToast(err.message || String(err), true);
+    }
+  }
+
+  async _resetSettings() {
+    const t = this._t();
+    if (!window.confirm(t.setResetConfirm)) return;
     try {
       await this._hass.callWS({
         type: "energy_dashboard_toolbox/settings_update",
-        lookback_days,
-        backup_retention_count,
-        backup_retention_days,
+        lookback_days: 0,
+        stale_scan_days: 7,
+        detect_negative_jumps: true,
+        detect_zero_drops: true,
+        outlier_enabled: true,
+        outlier_min_abs_delta: 1.0,
+        excluded_statistics: [],
+        overtracking_min_kwh: 0.005,
+        startup_reminder_enabled: true,
+        mood_red_threshold: 11,
+        backup_retention_count: 25,
+        backup_retention_days: 90,
+        show_sensor_ids: false,
       });
-      this._showToast(t.saved);
+      this._showToast(t.setResetDone);
       await this._loadOverview();
     } catch (err) {
       this._showToast(err.message || String(err), true);
@@ -1219,10 +1300,11 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       : [];
     const overCount = Number(this._overview?.overtracking_summary?.count || 0);
     const totalHints = issues.length + anomalyCount + unlinkedFees.length + overCount;
-    const moodColor = totalHints === 0 ? "#4caf50" : totalHints <= 10 ? "#ff9800" : "#db4437";
+    const redThreshold = Math.max(1, Number(this._overview?.options?.mood_red_threshold ?? 11));
+    const moodColor = totalHints === 0 ? "#4caf50" : totalHints < redThreshold ? "#ff9800" : "#db4437";
     const moodMouth = totalHints === 0
       ? `<path d="M8 14s1.5 2 4 2 4-2 4-2" />`
-      : totalHints <= 10
+      : totalHints < redThreshold
         ? `<line x1="8" y1="15" x2="16" y2="15" />`
         : `<path d="M8 16s1.5-2 4-2 4 2 4 2" />`;
     const moodSvg = `<svg class="mood-icon" viewBox="0 0 24 24" fill="none" stroke="${moodColor}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /><circle cx="9" cy="9.5" r="0.8" fill="${moodColor}" stroke="none" /><circle cx="15" cy="9.5" r="0.8" fill="${moodColor}" stroke="none" />${moodMouth}</svg>`;
@@ -1436,10 +1518,11 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       `;
     }
     const plan = this._scanResult.plan || [];
+    const staleDays = Number(this._overview?.options?.stale_scan_days ?? 7);
     const scannedAtMs = this._scanResult.scanned_at
       ? new Date(this._scanResult.scanned_at).getTime()
       : null;
-    const isScanStale = scannedAtMs !== null && !Number.isNaN(scannedAtMs) && (Date.now() - scannedAtMs) > 7 * 86400000;
+    const isScanStale = staleDays > 0 && scannedAtMs !== null && !Number.isNaN(scannedAtMs) && (Date.now() - scannedAtMs) > staleDays * 86400000;
     const scannedAt = scannedAtMs !== null && !Number.isNaN(scannedAtMs)
       ? new Date(scannedAtMs).toLocaleString(this._hass?.language || "en")
       : null;
@@ -1663,20 +1746,88 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
   _renderSettings(t) {
     const opts = this._overview?.options || {
       lookback_days: 0,
+      stale_scan_days: 7,
+      detect_negative_jumps: true,
+      detect_zero_drops: true,
+      outlier_enabled: true,
+      outlier_min_abs_delta: 1.0,
+      excluded_statistics: [],
+      overtracking_min_kwh: 0.005,
+      startup_reminder_enabled: true,
+      mood_red_threshold: 11,
       backup_retention_count: 25,
       backup_retention_days: 90,
+      show_sensor_ids: false,
     };
+    const excluded = new Set(opts.excluded_statistics || []);
+    const allSources = (this._overview?.health?.sources || [])
+      .slice()
+      .sort((a, b) => this._sensorName(a.statistic_id).localeCompare(this._sensorName(b.statistic_id)));
+    const bBytes = Number(this._overview?.backup_storage_bytes || 0);
+    const bSizeLabel = bBytes >= 1048576
+      ? `${(bBytes / 1048576).toFixed(2)} MB`
+      : bBytes >= 1024
+        ? `${(bBytes / 1024).toFixed(1)} KB`
+        : `${bBytes} B`;
+
     return `
-      <div class="card">
-        <form id="settings-form">
-          <div class="form-grid" style="margin-top:0">
+      <form id="settings-form">
+        <div class="card" style="margin-bottom:16px">
+          <h3>${t.setSecCleanup}</h3>
+          <div class="form-grid">
             <label>${t.lookbackDays}<input id="opt-lookback" type="number" min="0" max="3650" value="${opts.lookback_days}"/></label>
+            <label>${t.setStaleDays}<input id="opt-stale" type="number" min="0" max="365" value="${opts.stale_scan_days}"/></label>
+            <label>${t.setOutlierMin}<input id="opt-out-min" type="number" step="0.1" min="0" max="10000" value="${opts.outlier_min_abs_delta}"/></label>
+          </div>
+          <label class="chk block"><input id="opt-det-neg" type="checkbox" ${opts.detect_negative_jumps ? "checked" : ""}/> ${t.setDetectNeg}</label>
+          <label class="chk block"><input id="opt-det-zero" type="checkbox" ${opts.detect_zero_drops ? "checked" : ""}/> ${t.setDetectZero}</label>
+          <label class="chk block"><input id="opt-det-out" type="checkbox" ${opts.outlier_enabled ? "checked" : ""}/> ${t.setDetectOutlier}</label>
+          ${allSources.length ? `
+            <details style="margin-top:10px">
+              <summary class="muted" style="cursor:pointer;font-size:13px">${t.setExcluded} (${excluded.size})</summary>
+              <div class="details-box overview-details" style="margin:8px 0 0;max-height:240px">
+                ${allSources.map((s) => `
+                  <label class="chk block"><input type="checkbox" name="excl_stat" value="${this._esc(s.statistic_id)}" ${excluded.has(s.statistic_id) ? "checked" : ""}/> ${this._esc(this._sensorName(s.statistic_id))}</label>
+                `).join("")}
+              </div>
+            </details>
+          ` : ""}
+        </div>
+
+        <div class="card" style="margin-bottom:16px">
+          <h3>${t.setSecOvertracking}</h3>
+          <div class="form-grid" style="margin-bottom:0">
+            <label>${t.setOtMin}<input id="opt-ot-min" type="number" step="0.001" min="0" max="100" value="${opts.overtracking_min_kwh}"/></label>
+          </div>
+        </div>
+
+        <div class="card" style="margin-bottom:16px">
+          <h3>${t.setSecHints}</h3>
+          <label class="chk block"><input id="opt-rem" type="checkbox" ${opts.startup_reminder_enabled ? "checked" : ""}/> ${t.setStartupRem}</label>
+          <div class="form-grid" style="margin-bottom:0">
+            <label>${t.setMoodRed}<input id="opt-mood-red" type="number" min="1" max="1000" value="${opts.mood_red_threshold}"/></label>
+          </div>
+        </div>
+
+        <div class="card" style="margin-bottom:16px">
+          <h3>${t.setSecBackups}</h3>
+          <div class="form-grid">
             <label>${t.retentionCount}<input id="opt-ret-count" type="number" min="0" max="200" value="${opts.backup_retention_count}"/></label>
             <label>${t.retentionDays}<input id="opt-ret-days" type="number" min="0" max="3650" value="${opts.backup_retention_days}"/></label>
           </div>
+          <div class="muted" style="font-size:12px">${this._esc(t.setStorageInfo.replace("{size}", bSizeLabel))}</div>
+        </div>
+
+        <div class="card" style="margin-bottom:16px">
+          <h3>${t.setSecDisplay}</h3>
+          <label class="chk block"><input id="opt-show-ids" type="checkbox" ${opts.show_sensor_ids ? "checked" : ""}/> ${t.setShowIds}</label>
+        </div>
+
+        <div class="toolbar">
           <button class="btn primary" type="submit">${t.saveBtn}</button>
-        </form>
-      </div>
+          <button class="btn" type="button" id="btn-reset-settings">${t.setResetBtn}</button>
+        </div>
+      </form>
     `;
   }
 
@@ -1773,7 +1924,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.3.0-alpha.2")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.3.0-alpha.3")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       <div class="tabs">
@@ -1915,6 +2066,8 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     });
     const form = this.shadowRoot.querySelector("#settings-form");
     if (form) form.addEventListener("submit", (e) => { e.preventDefault(); this._saveSettings(form); });
+    const resetBtn = this.shadowRoot.querySelector("#btn-reset-settings");
+    if (resetBtn) resetBtn.addEventListener("click", () => this._resetSettings());
     const newFeeBtn = this.shadowRoot.querySelector("#btn-new-fee");
     if (newFeeBtn) newFeeBtn.addEventListener("click", () => this._openFeeForm());
     const cancelFeeBtn = this.shadowRoot.querySelector("#btn-cancel-fee");

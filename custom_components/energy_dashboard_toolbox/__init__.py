@@ -16,6 +16,8 @@ from homeassistant.core import Event, HomeAssistant
 
 from .const import (
     CONF_BASE_FEES,
+    CONF_STARTUP_REMINDER_ENABLED,
+    DEFAULT_STARTUP_REMINDER_ENABLED,
     DOMAIN,
     PANEL_ICON,
     PANEL_TITLE,
@@ -36,6 +38,8 @@ REMINDER_NOTIFICATION_ID = f"{DOMAIN}_base_fee_unlinked"
 
 async def _async_notify_unlinked_base_fees(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Create a persistent notification on startup if any base fee is not linked yet."""
+    if not bool(entry.options.get(CONF_STARTUP_REMINDER_ENABLED, DEFAULT_STARTUP_REMINDER_ENABLED)):
+        return
     raw_list = [
         item for item in (entry.options.get(CONF_BASE_FEES) or []) if isinstance(item, dict)
     ]
