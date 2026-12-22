@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.2.0-alpha.18 (2026-12-22)
+
+### Fixed
+- **Auto-refresh Base Fee preview on save:** After editing and saving a base fee, any visible preview box automatically recalculates (dry-run) with the updated values.
+
+### Changed
+- Renamed **Aktuellen Stand merken** → **Aktuellen Stand sichern** (and *Stand gemerkt* → *Stand gesichert*) in **Backups & Undo**.
+
 ## v0.2.0-alpha.17 (2026-12-22)
 
 ### Changed

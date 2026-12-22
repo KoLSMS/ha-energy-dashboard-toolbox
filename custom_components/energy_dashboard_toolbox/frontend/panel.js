@@ -218,7 +218,7 @@ const STRINGS = {
       base_fee: "Grundgebühren",
     },
     actions: {
-      manual_snapshot: "Stand gemerkt",
+      manual_snapshot: "Stand gesichert",
       remove_spike: "Fehlmessung entfernt",
       interpolate: "Aus Nachbarstunden ersetzt",
       accept_reset: "Reset akzeptiert",
@@ -245,10 +245,10 @@ const STRINGS = {
     backupsTitle: "Statistik-Sicherungen & Undo",
     backupsNote: "Jede Änderung an deinen Energiedaten wird hier festgehalten, damit du sie jederzeit rückgängig machen kannst. Dies ersetzt kein vollständiges Home-Assistant-Backup.",
     openHaBackupsBtn: "Home-Assistant-Backup öffnen",
-    createBackupBtn: "Aktuellen Stand merken",
+    createBackupBtn: "Aktuellen Stand sichern",
     creatingBackup: "Wird gespeichert...",
-    backupCreated: "Stand gemerkt: {id} ({n} Sensoren)",
-    noBackups: "Noch keine Einträge vorhanden. Vor jeder Änderung wird hier automatisch eine Sicherung abgelegt – oder merke dir den aktuellen Stand über den Button rechts.",
+    backupCreated: "Stand gesichert: {id} ({n} Sensoren)",
+    noBackups: "Noch keine Einträge vorhanden. Vor jeder Änderung wird hier automatisch eine Sicherung abgelegt – oder sichere den aktuellen Stand über den Button rechts.",
     haBackupsTitle: "Vorhandene Home-Assistant-Backups",
     haBackupsEmpty: "Keine Home-Assistant-Backups gefunden (oder Backup-API nicht verfügbar).",
     colName: "Name",
@@ -681,11 +681,20 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         })),
       };
       if (f.id) payload.fee_id = f.id;
+      const savedId = f.id;
       await this._hass.callWS(payload);
       this._feeForm = null;
       this._showToast(t.feeSaved);
       await this._loadBaseFees();
       await this._loadOverview();
+      if (savedId && this._feePreviews[savedId]) {
+        const res = await this._hass.callWS({
+          type: "energy_dashboard_toolbox/base_fee_backfill",
+          fee_id: savedId,
+          dry_run: true,
+        });
+        this._feePreviews[savedId] = res;
+      }
     } catch (err) {
       this._showToast(err.message || String(err), true);
     } finally {
@@ -1316,7 +1325,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.2.0-alpha.17")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.2.0-alpha.18")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       <div class="tabs">
