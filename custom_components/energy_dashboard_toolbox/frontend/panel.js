@@ -74,7 +74,7 @@ const STRINGS = {
     otScanBtn: "Check over-tracking",
     otFound: "over-tracked hour(s) found across",
     otAllClean: "No over-tracked hours found — everything matches cleanly.",
-    otApplyBtn: "Balance selected (with undo backup)",
+    otApplyBtn: "Balance selected (with backup)",
     otConfirm: "Balance {n} selected hour(s) by shifting the difference cleanly to the next hour? An undo backup will be saved first.",
     otApplied: "Balanced {n} hour(s). Backup: {id}",
     otColGrid: "Grid meter",
@@ -98,7 +98,7 @@ const STRINGS = {
     rescanBtn: "Check again",
     scanning: "Checking...",
     strategyLabel: "How to fix",
-    applySelected: "Fix selected (with undo backup)",
+    applySelected: "Fix selected (with backup)",
     ignoreSelected: "Ignore selected",
     ignoredTitle: "Ignored items",
     unignoreSelected: "Show selected again",
@@ -106,8 +106,9 @@ const STRINGS = {
     unignoredToast: "Restored {n} item(s) — list updated.",
     updateStateLabel: "Also fix the wrong meter reading",
     foundAnomalies: "issues found in",
+    selectAllTitle: "Select all / none",
     lastScanned: "Last checked",
-    scanStaleHint: "(older than 7 days — consider checking again)",
+    scanStaleHint: "(older than {days} days — consider checking again)",
     confirmFixStale: "The last check is from {date}. Only values that are still affected right now will be changed (with an undo backup created first).\n\nContinue fixing {n} selected items?",
     statsUnit: "sensors",
     allClean: "No problems found — all checked sensors look good.",
@@ -159,14 +160,14 @@ const STRINGS = {
     setSecBackups: "Statistics Backups",
     setSecDisplay: "Display",
     setStaleDays: "Warn when last check is older than (days, 0 = off)",
-    setOutlierMin: "Minimum jump for unusual high values (native unit/h)",
+    setOutlierMin: "Minimum jump for unusually high values (sensor unit/h)",
     setDetectNeg: "Check for backwards drops",
     setDetectZero: "Check for brief drops to 0",
     setDetectOutlier: "Check for unusually high values",
     setExcluded: "Excluded sensors (always skipped during check)",
     setOtMin: "Report over-tracking from (kWh)",
     setStartupRem: "Show restart reminder when a base fee is not linked yet",
-    setMoodRed: "Red mood icon starting at (hints)",
+    setMoodRed: "Turn hint icon red at (hints)",
     setShowIds: "Show technical sensor IDs below friendly names",
     setStorageInfo: "Current backup storage used: {size}",
     setResetBtn: "Restore defaults",
@@ -180,6 +181,7 @@ const STRINGS = {
     feeAddBtn: "Add base fee",
     feeEmpty: "No base fees configured yet. Click 'Add base fee' to track fixed daily, monthly, or yearly charges for electricity, gas, or water.",
     feeName: "Name",
+    feeNamePlaceholder: "e.g. Electricity base fee",
     feeType: "Energy type",
     feeBookingMode: "How to book",
     feeEnergyTypes: { electricity: "Electricity (kWh)", gas: "Gas (m³)", water: "Water (m³)" },
@@ -238,7 +240,7 @@ const STRINGS = {
       settings: "Einstellungen",
     },
     kpiSources: "Überwachte Sensoren",
-    kpiBackups: "Statistik-Sicherungen",
+    kpiBackups: "Statistik-Backups",
     kpiIssues: "Hinweise",
     kpiFixLink: "Prüfen & beheben →",
     issuesCountOne: "1 Auffälligkeit",
@@ -329,8 +331,9 @@ const STRINGS = {
     unignoredToast: "{n} Eintrag/Einträge wieder freigegeben – Liste wurde aktualisiert.",
     updateStateLabel: "Falschen Zählerstand ebenfalls korrigieren",
     foundAnomalies: "Auffälligkeiten gefunden in",
+    selectAllTitle: "Alle auswählen / abwählen",
     lastScanned: "Zuletzt geprüft",
-    scanStaleHint: "(älter als 7 Tage – am besten kurz erneut prüfen)",
+    scanStaleHint: "(älter als {days} Tage – am besten kurz erneut prüfen)",
     confirmFixStale: "Die letzte Prüfung stammt vom {date}. Es werden nur Werte korrigiert, die aktuell tatsächlich noch fehlerhaft sind (vorher wird eine Sicherung abgelegt).\n\nTrotzdem {n} ausgewählte Einträge korrigieren?",
     statsUnit: "Sensoren",
     allClean: "Keine Probleme gefunden – alle geprüften Sensoren sehen gut aus.",
@@ -340,7 +343,7 @@ const STRINGS = {
       threshold_exceeded: "Zu hoher Stundenwert",
       outlier: "Ungewöhnlich hoher Wert",
     },
-    backupsTitle: "Statistik-Sicherungen & Undo",
+    backupsTitle: "Statistik-Backups & Undo",
     backupsNote: "Jede Änderung an deinen Energiedaten wird hier festgehalten, damit du sie jederzeit rückgängig machen kannst. Dies ersetzt kein vollständiges Home-Assistant-Backup.",
     openHaBackupsBtn: "Home-Assistant-Backup öffnen",
     createBackupBtn: "Aktuellen Stand sichern",
@@ -376,12 +379,12 @@ const STRINGS = {
     lookbackDays: "Prüfzeitraum (Tage, 0 = alles)",
     retentionCount: "Max. Statistik-Backups (0 = unbegrenzt)",
     retentionDays: "Statistik-Backups aufheben (Tage, 0 = dauerhaft)",
-    setSecCleanup: "Statistik-Prüfung",
+    setSecCleanup: "Statistik-Bereinigung",
     setSecOvertracking: "Übererfassung beheben",
     setSecHints: "Hinweise & Benachrichtigungen",
     setSecBackups: "Statistik-Backups",
     setSecDisplay: "Darstellung",
-    setStaleDays: "Hinweis bei altem Scan ab (Tage, 0 = aus)",
+    setStaleDays: "Hinweis bei alter Prüfung ab (Tage, 0 = aus)",
     setOutlierMin: "Mindestwert für „Ungewöhnlich hohe Werte“ (Einheit/Std.)",
     setDetectNeg: "Auf Rückwärtssprünge prüfen",
     setDetectZero: "Auf kurzes Zurückfallen auf 0 prüfen",
@@ -389,7 +392,7 @@ const STRINGS = {
     setExcluded: "Ausgeschlossene Sensoren (bei jeder Prüfung überspringen)",
     setOtMin: "Mindestabweichung melden ab (kWh)",
     setStartupRem: "Beim Neustart erinnern, falls eine Grundgebühr nicht verknüpft ist",
-    setMoodRed: "Rotes Smiley ab (Hinweise)",
+    setMoodRed: "Rotes Symbol ab (Hinweise)",
     setShowIds: "Technische Sensor-IDs klein unter dem Klarnamen anzeigen",
     setStorageInfo: "Aktuell belegter Speicherplatz der Statistik-Backups: {size}",
     setResetBtn: "Standardwerte wiederherstellen",
@@ -403,6 +406,7 @@ const STRINGS = {
     feeAddBtn: "Grundgebühr anlegen",
     feeEmpty: "Noch keine Grundgebühren eingerichtet. Klicke auf „Grundgebühr anlegen“, um feste Tages-, Monats- oder Jahresgebühren für Strom, Gas oder Wasser zu erfassen.",
     feeName: "Name",
+    feeNamePlaceholder: "z. B. Strom Grundgebühr",
     feeType: "Energieart",
     feeBookingMode: "Verteilung",
     feeEnergyTypes: { electricity: "Strom (kWh)", gas: "Gas (m³)", water: "Wasser (m³)" },
@@ -960,7 +964,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
             <table>
               <thead>
                 <tr>
-                  <th><input type="checkbox" id="chk-all-ot" ${items.length > 0 && this._otSelected.size === items.length ? "checked" : ""} title="Select all / none"/></th>
+                  <th><input type="checkbox" id="chk-all-ot" ${items.length > 0 && this._otSelected.size === items.length ? "checked" : ""} title="${t.selectAllTitle}"/></th>
                   <th>${t.colTime}</th>
                   <th>${t.otColGrid}</th>
                   <th>${t.otColDevices}</th>
@@ -1178,7 +1182,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     const formHtml = this._feeForm ? `
       <div class="card" style="margin-bottom:16px">
         <div class="form-grid" style="margin-top:0">
-          <label>${t.feeName}<input id="fee-name" type="text" value="${this._esc(this._feeForm.name)}" placeholder="z. B. Strom Grundgebühr"/></label>
+          <label>${t.feeName}<input id="fee-name" type="text" value="${this._esc(this._feeForm.name)}" placeholder="${this._esc(t.feeNamePlaceholder)}"/></label>
           <label>${t.feeType}
             <select id="fee-type">
               <option value="electricity" ${this._feeForm.energy_type === "electricity" ? "selected" : ""}>${t.feeEnergyTypes.electricity}</option>
@@ -1572,7 +1576,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         <p class="muted" style="margin:0 0 4px;font-size:13px">${this._esc(t.scanSubtitle)}</p>
         <p class="muted" style="margin:0 0 4px;font-size:13px">${this._esc(scopeLine)}</p>
         <p class="muted" style="margin:0 0 14px">
-          ${scannedAt ? `${t.lastScanned}: <strong>${this._esc(scannedAt)}</strong>${isScanStale ? ` <span style="color:#ff9800">${this._esc(t.scanStaleHint)}</span>` : ""} · ` : ""}${this._scanResult.anomaly_count} ${t.foundAnomalies} ${this._scanResult.scanned_statistics} ${t.statsUnit}.
+          ${scannedAt ? `${t.lastScanned}: <strong>${this._esc(scannedAt)}</strong>${isScanStale ? ` <span style="color:#ff9800">${this._esc(t.scanStaleHint.replace("{days}", String(staleDays)))}</span>` : ""} · ` : ""}${this._scanResult.anomaly_count} ${t.foundAnomalies} ${this._scanResult.scanned_statistics} ${t.statsUnit}.
         </p>
         ${plan.length === 0 ? `
           <div class="preview-box" style="margin-bottom:12px">${this._esc(t.allClean)}</div>
@@ -1595,7 +1599,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
             <table>
               <thead>
                 <tr>
-                  <th><input type="checkbox" id="chk-all" ${plan.length > 0 && this._selected.size === plan.length ? "checked" : ""} title="Select all / none"/></th>
+                  <th><input type="checkbox" id="chk-all" ${plan.length > 0 && this._selected.size === plan.length ? "checked" : ""} title="${t.selectAllTitle}"/></th>
                   <th>${t.colTime}</th><th>${t.colStatistic}</th><th>${t.colModule}</th><th>${t.colDelta}</th><th>${t.colAdjustment}</th>
                 </tr>
               </thead>
@@ -1633,7 +1637,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
               <table class="details-table">
                 <thead>
                   <tr>
-                    <th style="width:32px"><input type="checkbox" id="chk-all-ignored" ${this._ignored.length > 0 && this._selectedIgnored.size === this._ignored.length ? "checked" : ""} title="Select all / none"/></th>
+                    <th style="width:32px"><input type="checkbox" id="chk-all-ignored" ${this._ignored.length > 0 && this._selectedIgnored.size === this._ignored.length ? "checked" : ""} title="${t.selectAllTitle}"/></th>
                     <th>${t.colTime}</th><th>${t.colStatistic}</th><th>${t.colModule}</th><th>${t.colDelta}</th>
                   </tr>
                 </thead>
@@ -1966,7 +1970,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.3.0-alpha.7")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.3.0-alpha.8")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       <div class="tabs">

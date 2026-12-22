@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.3.0-alpha.8 (2026-12-22)
+
+### Changed
+- **Language & plain-wording polish (EN & DE):**
+  - Localized remaining hardcoded strings (base fee name placeholder and select-all checkbox tooltips).
+  - Simplified English phrasing (`unusually high values (sensor unit/h)`, `(with backup)`, `Turn hint icon red at (hints)`).
+  - Dynamic stale-check hint now displays your configured `{days}` value instead of a hardcoded `7`.
+  - Unified German wording (`Statistik-Backups`, `Statistik-Bereinigung`, `Prüfung` instead of `Scan`, `Rotes Symbol ab`).
+
 ## v0.3.0-alpha.7 (2026-12-22)
 
 ### Added
