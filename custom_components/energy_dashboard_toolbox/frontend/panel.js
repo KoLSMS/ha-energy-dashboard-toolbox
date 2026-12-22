@@ -356,6 +356,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this._hass = null;
     this._tab = "overview";
     this._overview = null;
+    this._sensorNames = {};
     this._scanResult = null;
     this._scanLoaded = false;
     this._ignored = [];
@@ -406,11 +407,50 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     }, 4500);
   }
 
+  _sensorName(statId) {
+    if (!statId) return "—";
+    if (this._sensorNames && this._sensorNames[statId]) {
+      return this._sensorNames[statId];
+    }
+    const friendly = this._hass?.states?.[statId]?.attributes?.friendly_name;
+    if (friendly) return String(friendly);
+    return String(statId);
+  }
+
+  _sensorCell(statId) {
+    const name = this._sensorName(statId);
+    const idStr = String(statId || "");
+    return `<span title="${this._esc(idStr)}">${this._esc(name)}</span>`;
+  }
+
+  _fmtTs(startTs, fallback = "") {
+    if (startTs !== null && startTs !== undefined && !Number.isNaN(Number(startTs))) {
+      try {
+        return new Date(Number(startTs) * 1000).toLocaleString(this._hass?.language || "en", {
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+          hour: "2-digit",
+          minute: "2-digit",
+        });
+      } catch {
+        return fallback;
+      }
+    }
+    return fallback;
+  }
+
   async _loadOverview() {
     try {
       this._overview = await this._hass.callWS({
         type: "energy_dashboard_toolbox/overview",
       });
+      this._sensorNames = {};
+      for (const s of (this._overview?.health?.sources || [])) {
+        if (s.statistic_id && s.name) {
+          this._sensorNames[s.statistic_id] = String(s.name);
+        }
+      }
       this._strategy = this._overview.options?.default_strategy || "remove_spike";
     } catch (err) {
       this._showToast(err.message || String(err), true);
@@ -1098,7 +1138,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
                               : t.statusInfo;
                             return `
                             <tr>
-                              <td class="mono">${this._esc(s.statistic_id)}${s.name ? ` <span class="muted">(${this._esc(s.name)})</span>` : ""}</td>
+                              <td>${this._sensorCell(s.statistic_id)}</td>
                               <td class="unit-col">${this._esc(s.unit || "—")}</td>
                               ${showCost ? `<td class="cost-col">${s.supports_cost === false ? `<span class="muted">—</span>` : s.has_cost_tracking ? `<span class="badge ok">${t.yes}</span>` : `<span class="badge warn">${t.no}</span>`}</td>` : ""}
                               <td class="status-col">${sCount > 0
@@ -1171,8 +1211,8 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
                   return `
                     <tr>
                       <td><input type="checkbox" class="row-chk" data-key="${this._esc(key)}" ${checked}/></td>
-                      <td class="mono">${this._esc(p.local_time || p.utc_time)}</td>
-                      <td class="mono">${this._esc(p.statistic_id)}</td>
+                      <td class="mono">${this._esc(this._fmtTs(p.start_ts, p.local_time || p.utc_time))}</td>
+                      <td>${this._sensorCell(p.statistic_id)}</td>
                       <td><span class="badge warn">${this._esc(t.anomalyTypes[p.anomaly_type] || p.anomaly_type)}</span></td>
                       <td class="mono">${this._esc(p.delta_sum)} ${this._esc(p.unit_of_measurement || "")}</td>
                       <td class="mono">${this._esc(p.adjustment)} ${this._esc(p.unit_of_measurement || "")}</td>
@@ -1199,8 +1239,8 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
                 <tbody>
                   ${this._ignored.map((ig) => `
                     <tr>
-                      <td class="mono">${this._esc(ig.local_time || "")}</td>
-                      <td class="mono">${this._esc(ig.statistic_id)}</td>
+                      <td class="mono">${this._esc(this._fmtTs(ig.start_ts, ig.local_time || ""))}</td>
+                      <td>${this._sensorCell(ig.statistic_id)}</td>
                       <td><span class="badge muted-b">${this._esc(t.anomalyTypes[ig.anomaly_type] || ig.anomaly_type || "—")}</span></td>
                       <td class="mono">${ig.delta_sum !== null && ig.delta_sum !== undefined ? `${this._esc(ig.delta_sum)} ${this._esc(ig.unit_of_measurement || "")}` : "—"}</td>
                       <td class="actions-cell"><button class="btn" data-unignore-sid="${this._esc(ig.statistic_id)}" data-unignore-ts="${this._esc(ig.start_ts)}" ${this._busy ? "disabled" : ""}>${t.unignoreBtn}</button></td>
@@ -1281,8 +1321,8 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
                                     : (d.local_time || "");
                                   return `
                                   <tr>
-                                    <td class="mono">${this._esc(d.statistic_id)}</td>
-                                    <td class="mono">${this._esc(timeStr)}</td>
+                                    <td>${this._sensorCell(d.statistic_id)}</td>
+                                    <td class="mono">${this._esc(this._fmtTs(d.start_ts, d.local_time || ""))}</td>
                                     <td class="mono">${this._esc(stateStr)}</td>
                                     <td class="mono">${this._esc(fmtNum(d.old_sum, d.unit_of_measurement))}</td>
                                     ${isManual ? "" : `<td class="mono">${this._esc(fmtNum(d.applied_adjustment, d.unit_of_measurement))}</td>`}
@@ -1453,7 +1493,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.2.0-alpha.21")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.2.0-alpha.22")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       <div class="tabs">

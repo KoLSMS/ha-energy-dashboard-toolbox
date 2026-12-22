@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.0-alpha.22 (2026-12-22)
+
+### Changed
+- **Friendly names everywhere:** Added reusable `_sensorName` / `_sensorCell` helpers in `panel.js` that show your **Energy Dashboard name** (falling back to Home Assistant's `friendly_name`, then the raw ID) across **Overview**, **Statistics Cleanup** (including **Ignored items**), and **Backups & Undo**. The technical `statistic_id` remains available on hover as a tooltip.
+- Unified localized timestamp formatting (`_fmtTs`) across **Statistics Cleanup** and **Ignored items**.
+
 ## v0.2.0-alpha.21 (2026-12-22)
 
 ### Added
