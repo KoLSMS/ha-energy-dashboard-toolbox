@@ -26,12 +26,13 @@
 
 ## Built-in Tools
 
-- **Overview & Health Check** — live KPI summary, configured Energy Dashboard sources, cost-tracking status, and unit checks (`Wh` / `L`).
-- **Statistics Cleanup** — detect, select, preview, and safely repair spikes, zero-drops, negative jumps, and outliers in Long-Term Statistics (with optional `state` smoothing).
-- **Historic Costs** — foundation for recalculating and backfilling historic energy costs, including date-range tariff history and HT/NT off-peak windows.
-- **Base Fees** — DST- and leap-year-aware engine for fixed daily, monthly, or yearly base fees (pro-rata or lump sum) across electricity, gas, and water.
-- **Backups & Undo** — unified atomic JSON backup history across all write operations with 1-click Undo.
-- **Settings** — enable or disable individual tools and configure backup retention directly from the panel.
+- **Overview** — live KPI cards (monitored sensors, statistics backups, unified **Hints** card with mood icon and direct links), plus collapsible categories for every Energy Dashboard source and individual device using your friendly names.
+- **Statistics Cleanup** — clean 2-step read-only scan across your full history, persistent last scan with 7-day stale hint, multi-select checkboxes (incl. select-all), persistent **Ignore / Show again** workflow, and safe fixes with undo backups.
+- **Fix Over-tracking** — detects hours where total individual device consumption exceeds your main grid meter (grey negative bar in the Energy Dashboard), identifies timing offsets vs. possible duplicate plugs, and balances the difference cleanly with the next hour so **no kWh is lost**.
+- **Historic Costs** — foundation for recalculating and backfilling historic energy costs, including date-range tariff history and day/night (HT/NT) tariffs.
+- **Base Fees** — full in-panel manager for fixed daily, monthly, or yearly base fees (electricity, gas, water), hourly even distribution or recurring cycle-start booking, dynamic virtual sensors, smart dry-run preview, auto-refresh on save, and linkage reminders.
+- **Backups & Undo** — unified statistics backup history with expandable details, manual state snapshots, 1-click Undo, and a live list of existing Home Assistant backups (with exact sizes).
+- **Settings** — global check range and statistics backup retention (`0 = unlimited` across all fields).
 
 ## Interface
 
@@ -42,7 +43,6 @@
 ## Planned Additions
 
 - Interactive **Historic Costs** period editor and monthly breakdown chart directly in the panel.
-- Interactive **Base Fees** manager with live Energy Dashboard linkage checks.
 - Additional Energy Dashboard utilities such as meter replacement assistance, CSV import, bill reconciliation, and tariff simulation.
 
 ## Installation (HACS / Marketplace Custom Repository)
