@@ -69,6 +69,7 @@ const STRINGS = {
       shift_next_hour: "Shifted to balance hour",
     },
     otTitle: "Fix Over-tracking",
+    otScope: "Compares your main grid meter with the sum of all individual devices for every hour (differences from {min} kWh).",
     otIntro: "Finds hours where your individual devices together report more energy than your main grid meter (grey negative bar in the Energy Dashboard). Fixing shifts the difference cleanly into the next hour so no kWh is lost and daily/monthly totals stay 100% exact.",
     otScanBtn: "Check over-tracking",
     otFound: "over-tracked hour(s) found across",
@@ -290,6 +291,7 @@ const STRINGS = {
       shift_next_hour: "Mit Folgestunde ausgeglichen",
     },
     otTitle: "Übererfassung beheben",
+    otScope: "Vergleicht jede Stunde deinen Hauptzähler (Strombezug) mit der Summe aller Einzelgeräte (Abweichungen ab {min} kWh).",
     otIntro: "Findet Stunden, in denen deine Einzelgeräte zusammen mehr Strom melden als dein Hauptzähler (der graue Balken nach unten im Energiedashboard). Beim Beheben wird die Differenz sauber zwischen der Stunde und der Folgestunde ausgeglichen – es geht keine einzige kWh verloren.",
     otScanBtn: "Übererfassung prüfen",
     otFound: "Stunde(n) mit Übererfassung gefunden in",
@@ -917,11 +919,17 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
   }
 
   _renderOvertracking(t) {
+    const otMin = Number(this._overview?.options?.overtracking_min_kwh ?? 0.005).toLocaleString(
+      this._hass?.language || "en",
+      { minimumFractionDigits: 3, maximumFractionDigits: 3 }
+    );
+    const otScopeLine = t.otScope.replace("{min}", otMin);
     if (!this._otScan) {
       return `
         <div class="card">
           <h3>${t.otTitle}</h3>
-          <p class="muted" style="margin-top:0;max-width:700px">${this._esc(t.otIntro)}</p>
+          <p class="muted" style="margin:0 0 6px;font-size:13px;max-width:720px">${this._esc(otScopeLine)}</p>
+          <p class="muted" style="margin:0 0 14px;max-width:700px">${this._esc(t.otIntro)}</p>
           <button class="btn primary" id="btn-ot-scan" ${this._busy ? "disabled" : ""}>${this._busy ? t.scanning : t.otScanBtn}</button>
         </div>
       `;
@@ -934,6 +942,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     return `
       <div class="card">
         <h3 style="margin-bottom:4px">${t.otTitle}</h3>
+        <p class="muted" style="margin:0 0 4px;font-size:13px">${this._esc(otScopeLine)}</p>
         <p class="muted" style="margin:0 0 14px">
           ${scannedAt ? `${t.lastScanned}: <strong>${this._esc(scannedAt)}</strong> · ` : ""}${items.length} ${t.otFound} ${this._otScan.device_count || 0} ${t.statsUnit}.
         </p>
@@ -1952,7 +1961,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.3.0-alpha.5")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.3.0-alpha.6")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       <div class="tabs">

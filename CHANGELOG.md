@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.3.0-alpha.6 (2026-12-22)
+
+### Added
+- **Live check-scope line in Fix Over-tracking:** Both before and after checking, shows clearly that each hour compares your main grid meter against the sum of all individual devices, including your configured minimum kWh threshold from Settings.
+
 ## v0.3.0-alpha.5 (2026-12-22)
 
 ### Added
