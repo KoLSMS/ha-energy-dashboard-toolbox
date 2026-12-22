@@ -79,6 +79,8 @@ const STRINGS = {
     updateStateLabel: "Also fix the wrong meter reading",
     foundAnomalies: "issues found in",
     lastScanned: "Last checked",
+    scanStaleHint: "(older than 7 days — consider checking again)",
+    confirmFixStale: "The last check is from {date}. Only values that are still affected right now will be changed (with an undo backup created first).\n\nContinue fixing {n} selected items?",
     statsUnit: "sensors",
     allClean: "No problems found — all checked sensors look good.",
     anomalyTypes: {
@@ -252,6 +254,8 @@ const STRINGS = {
     updateStateLabel: "Falschen Zählerstand ebenfalls korrigieren",
     foundAnomalies: "Auffälligkeiten gefunden in",
     lastScanned: "Zuletzt geprüft",
+    scanStaleHint: "(älter als 7 Tage – am besten kurz erneut prüfen)",
+    confirmFixStale: "Die letzte Prüfung stammt vom {date}. Es werden nur Werte korrigiert, die aktuell tatsächlich noch fehlerhaft sind (vorher wird eine Sicherung abgelegt).\n\nTrotzdem {n} ausgewählte Einträge korrigieren?",
     statsUnit: "Sensoren",
     allClean: "Keine Probleme gefunden – alle geprüften Sensoren sehen gut aus.",
     anomalyTypes: {
@@ -563,7 +567,13 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
   async _applyFix() {
     const t = this._t();
     if (!this._selected.size) return;
-    const msg = t.confirmFix.replace("{n}", String(this._selected.size));
+    const scannedAtMs = this._scanResult?.scanned_at ? new Date(this._scanResult.scanned_at).getTime() : null;
+    const isStale = scannedAtMs !== null && !Number.isNaN(scannedAtMs) && (Date.now() - scannedAtMs) > 7 * 86400000;
+    const msg = isStale
+      ? t.confirmFixStale
+          .replace("{date}", new Date(scannedAtMs).toLocaleDateString(this._hass?.language || "en"))
+          .replace("{n}", String(this._selected.size))
+      : t.confirmFix.replace("{n}", String(this._selected.size));
     if (!window.confirm(msg)) return;
 
     const targets = Array.from(this._selected).map((key) => {
@@ -1185,14 +1195,18 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       `;
     }
     const plan = this._scanResult.plan || [];
-    const scannedAt = this._scanResult.scanned_at
-      ? new Date(this._scanResult.scanned_at).toLocaleString(this._hass?.language || "en")
+    const scannedAtMs = this._scanResult.scanned_at
+      ? new Date(this._scanResult.scanned_at).getTime()
+      : null;
+    const isScanStale = scannedAtMs !== null && !Number.isNaN(scannedAtMs) && (Date.now() - scannedAtMs) > 7 * 86400000;
+    const scannedAt = scannedAtMs !== null && !Number.isNaN(scannedAtMs)
+      ? new Date(scannedAtMs).toLocaleString(this._hass?.language || "en")
       : null;
     return `
       <div class="card">
         <h3 style="margin-bottom:4px">${t.scanTitle}</h3>
         <p class="muted" style="margin:0 0 14px">
-          ${scannedAt ? `${t.lastScanned}: <strong>${this._esc(scannedAt)}</strong> · ` : ""}${this._scanResult.anomaly_count} ${t.foundAnomalies} ${this._scanResult.scanned_statistics} ${t.statsUnit}.
+          ${scannedAt ? `${t.lastScanned}: <strong>${this._esc(scannedAt)}</strong>${isScanStale ? ` <span style="color:#ff9800">${this._esc(t.scanStaleHint)}</span>` : ""} · ` : ""}${this._scanResult.anomaly_count} ${t.foundAnomalies} ${this._scanResult.scanned_statistics} ${t.statsUnit}.
         </p>
         ${plan.length === 0 ? `
           <div class="preview-box" style="margin-bottom:12px">${this._esc(t.allClean)}</div>
@@ -1517,7 +1531,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.2.0-alpha.24")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.2.0-alpha.25")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       <div class="tabs">

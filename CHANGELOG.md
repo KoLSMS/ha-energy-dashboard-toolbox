@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.0-alpha.25 (2026-12-22)
+
+### Added
+- **7-day stale scan hint:** If the last **Statistics Cleanup** scan is older than 7 days, an amber note appears beside **Last checked / Zuletzt geprüft**, and the fix confirmation dialog reassures the user that only entries still affected right now will be changed.
+
 ## v0.2.0-alpha.24 (2026-12-22)
 
 ### Fixed
