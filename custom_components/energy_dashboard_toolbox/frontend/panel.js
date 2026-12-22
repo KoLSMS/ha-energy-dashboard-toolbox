@@ -123,8 +123,8 @@ const STRINGS = {
     saveBtn: "Save settings",
     saved: "Settings saved.",
     lookbackDays: "Check range (days, 0 = all history)",
-    retentionCount: "Max saved entries",
-    retentionDays: "Keep backups for (days)",
+    retentionCount: "Max statistics backups (0 = unlimited)",
+    retentionDays: "Keep statistics backups (days, 0 = forever)",
     costRoadmapTitle: "Historic Costs — Coming Soon",
     costRoadmapBody: "The calculation logic for past electricity, gas, and water prices (including day/night tariffs) is already built in. The editor and monthly preview chart will follow in the next update.",
     feeTitle: "Base Fees",
@@ -298,8 +298,8 @@ const STRINGS = {
     saveBtn: "Einstellungen speichern",
     saved: "Einstellungen gespeichert.",
     lookbackDays: "Prüfzeitraum (Tage, 0 = alles)",
-    retentionCount: "Max. gespeicherte Einträge",
-    retentionDays: "Sicherungen aufheben (Tage)",
+    retentionCount: "Max. Statistik-Backups (0 = unbegrenzt)",
+    retentionDays: "Statistik-Backups aufheben (Tage, 0 = dauerhaft)",
     costRoadmapTitle: "Historische Kosten – Demnächst",
     costRoadmapBody: "Die Berechnung für vergangene Strom-, Gas- und Wasserpreise (inkl. Tag-/Nachttarif) ist im Hintergrund bereits fertig. Der Editor und die Monatsvorschau folgen im nächsten Update.",
     feeTitle: "Grundgebühren",
@@ -1430,8 +1430,8 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         <form id="settings-form">
           <div class="form-grid" style="margin-top:0">
             <label>${t.lookbackDays}<input id="opt-lookback" type="number" min="0" max="3650" value="${opts.lookback_days}"/></label>
-            <label>${t.retentionCount}<input id="opt-ret-count" type="number" min="1" max="200" value="${opts.backup_retention_count}"/></label>
-            <label>${t.retentionDays}<input id="opt-ret-days" type="number" min="1" max="3650" value="${opts.backup_retention_days}"/></label>
+            <label>${t.retentionCount}<input id="opt-ret-count" type="number" min="0" max="200" value="${opts.backup_retention_count}"/></label>
+            <label>${t.retentionDays}<input id="opt-ret-days" type="number" min="0" max="3650" value="${opts.backup_retention_days}"/></label>
           </div>
           <button class="btn primary" type="submit">${t.saveBtn}</button>
         </form>
@@ -1531,7 +1531,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.2.0-alpha.25")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.2.0-alpha.26")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       <div class="tabs">

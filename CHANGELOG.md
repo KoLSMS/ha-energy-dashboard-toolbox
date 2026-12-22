@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.0-alpha.26 (2026-12-22)
+
+### Changed
+- **Consistent `0 = unlimited` across all Settings fields:** Allowed `0` for **Max statistics backups** (`0 = unlimited`) and **Keep statistics backups (days)** (`0 = forever`) in both UI and backend (`prune_backups` already supported `0`).
+- Unified Settings terminology to **Statistik-Backups** / **statistics backups** matching the **Backups & Undo** tab.
+
 ## v0.2.0-alpha.25 (2026-12-22)
 
 ### Added

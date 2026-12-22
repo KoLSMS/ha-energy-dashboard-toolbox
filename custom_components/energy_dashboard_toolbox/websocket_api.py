@@ -824,8 +824,8 @@ async def ws_backup_undo(
         vol.Required("type"): f"{DOMAIN}/settings_update",
         vol.Optional(CONF_DEFAULT_LOOKBACK_DAYS): vol.All(int, vol.Range(min=0, max=3650)),
         vol.Optional(CONF_DEFAULT_STRATEGY): vol.In(REPAIR_STRATEGIES),
-        vol.Optional(CONF_BACKUP_RETENTION_COUNT): vol.All(int, vol.Range(min=1, max=200)),
-        vol.Optional(CONF_BACKUP_RETENTION_DAYS): vol.All(int, vol.Range(min=1, max=3650)),
+        vol.Optional(CONF_BACKUP_RETENTION_COUNT): vol.All(int, vol.Range(min=0, max=200)),
+        vol.Optional(CONF_BACKUP_RETENTION_DAYS): vol.All(int, vol.Range(min=0, max=3650)),
     }
 )
 @websocket_api.async_response
