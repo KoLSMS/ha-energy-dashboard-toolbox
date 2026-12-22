@@ -1,0 +1,40 @@
+name: Bug report
+description: Report a problem or unexpected behavior in Energy Dashboard Toolbox
+labels: ["bug"]
+assignees: ["KoLSMS"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Briefly describe the bug and what you expected to happen.
+    validations:
+      required: true
+  - type: input
+    id: integration_version
+    attributes:
+      label: Integration version (optional)
+      placeholder: e.g. 0.2.0-alpha.25
+  - type: input
+    id: ha_version
+    attributes:
+      label: Home Assistant version (optional)
+      placeholder: e.g. 2026.12.0
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected tab / area (optional)
+      options:
+        - Overview
+        - Statistics Cleanup
+        - Historic Costs
+        - Base Fees
+        - Backups & Undo
+        - Settings
+        - Setup / Sidebar panel
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots (optional)
+      description: Relevant Home Assistant log entries, browser console errors, or screenshots, if available.
+      render: text
