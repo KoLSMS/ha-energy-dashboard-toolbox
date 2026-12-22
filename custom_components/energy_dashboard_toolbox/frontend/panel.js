@@ -88,6 +88,10 @@ const STRINGS = {
     noIssues: "No issues detected.",
     scanTitle: "Statistics Cleanup",
     scanSubtitle: "Checks all sensors configured in your Energy Dashboard (grid, solar, battery, gas, water & individual devices).",
+    scanScopeLabel: "Checks",
+    scanScopeFrom: "from",
+    scanScopeExcluded: "{n} excluded",
+    scanScopeNone: "All checks are currently disabled in Settings.",
     scanIntro: "Scans for unusual values such as sudden jumps, brief drops to 0, or backwards drops across your full history. Checking does not change any data.",
     scanBtn: "Check my statistics",
     rescanBtn: "Check again",
@@ -305,6 +309,10 @@ const STRINGS = {
     noIssues: "Keine Auffälligkeiten gefunden.",
     scanTitle: "Statistik-Bereinigung",
     scanSubtitle: "Geprüft werden alle Sensoren aus deinem Energiedashboard (Strombezug, Einspeisung, Solar, Batterie, Gas, Wasser & Einzelgeräte).",
+    scanScopeLabel: "Geprüft wird auf",
+    scanScopeFrom: "ab",
+    scanScopeExcluded: "{n} ausgeschlossen",
+    scanScopeNone: "Alle Prüfungen sind in den Einstellungen deaktiviert.",
     scanIntro: "Sucht in deiner gesamten Vergangenheit nach ungewöhnlichen Werten wie plötzlichen Sprüngen, kurzem Zurückfallen auf 0 oder Rückwärtssprüngen. Beim Prüfen wird noch nichts verändert.",
     scanBtn: "Daten prüfen",
     rescanBtn: "Erneut prüfen",
@@ -1510,11 +1518,26 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
   }
 
   _renderSpikeCleaner(t) {
+    const opts = this._overview?.options || {};
+    const activeChecks = [];
+    if (opts.detect_negative_jumps !== false) activeChecks.push(t.anomalyTypes.negative_jump);
+    if (opts.detect_zero_drops !== false) activeChecks.push(t.anomalyTypes.zero_drop);
+    if (opts.outlier_enabled !== false) {
+      const minDelta = opts.outlier_min_abs_delta ?? 1.0;
+      const minStr = Number(minDelta).toLocaleString(this._hass?.language || "en");
+      activeChecks.push(`${t.anomalyTypes.outlier} (${t.scanScopeFrom} ${minStr}/h)`);
+    }
+    const exclCount = Array.isArray(opts.excluded_statistics) ? opts.excluded_statistics.length : 0;
+    const scopeLine = activeChecks.length
+      ? `${t.scanScopeLabel}: ${activeChecks.join(" · ")}${exclCount > 0 ? ` · ${t.scanScopeExcluded.replace("{n}", String(exclCount))}` : ""}`
+      : t.scanScopeNone;
+
     if (!this._scanResult) {
       return `
         <div class="card">
           <h3>${t.scanTitle}</h3>
           <p class="muted" style="margin:0 0 6px;max-width:720px">${this._esc(t.scanSubtitle)}</p>
+          <p class="muted" style="margin:0 0 6px;font-size:13px;max-width:720px">${this._esc(scopeLine)}</p>
           <p class="muted" style="margin:0 0 14px;max-width:720px">${this._esc(t.scanIntro)}</p>
           <button class="btn primary" id="btn-scan" ${this._busy ? "disabled" : ""}>${this._busy ? t.scanning : t.scanBtn}</button>
         </div>
@@ -1533,6 +1556,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       <div class="card">
         <h3 style="margin-bottom:4px">${t.scanTitle}</h3>
         <p class="muted" style="margin:0 0 4px;font-size:13px">${this._esc(t.scanSubtitle)}</p>
+        <p class="muted" style="margin:0 0 4px;font-size:13px">${this._esc(scopeLine)}</p>
         <p class="muted" style="margin:0 0 14px">
           ${scannedAt ? `${t.lastScanned}: <strong>${this._esc(scannedAt)}</strong>${isScanStale ? ` <span style="color:#ff9800">${this._esc(t.scanStaleHint)}</span>` : ""} · ` : ""}${this._scanResult.anomaly_count} ${t.foundAnomalies} ${this._scanResult.scanned_statistics} ${t.statsUnit}.
         </p>
@@ -1928,7 +1952,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.3.0-alpha.4")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.3.0-alpha.5")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       <div class="tabs">

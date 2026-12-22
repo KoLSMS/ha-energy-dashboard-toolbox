@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.3.0-alpha.5 (2026-12-22)
+
+### Added
+- **Live check-scope line in Statistics Cleanup:** Both before and after scanning, shows exactly what is being checked according to your active Settings (*Dropped backwards · Brief drop to 0 · Unusually high value (from 1/h)*, plus count of excluded sensors if any).
+
 ## v0.3.0-alpha.4 (2026-12-22)
 
 ### Changed
