@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.3.0-alpha.7 (2026-12-22)
+
+### Added
+- **Subtitle in Base Fees:** Added a concise one-line description under the **Base Fees / Grundgebühren** heading for a consistent layout across all tool tabs.
+
 ## v0.3.0-alpha.6 (2026-12-22)
 
 ### Added

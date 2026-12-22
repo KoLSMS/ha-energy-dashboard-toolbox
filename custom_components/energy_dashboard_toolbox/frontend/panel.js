@@ -175,6 +175,7 @@ const STRINGS = {
     costRoadmapTitle: "Historic Costs — Coming Soon",
     costRoadmapBody: "The calculation logic for past electricity, gas, and water prices (including day/night tariffs) is already built in. The editor and monthly preview chart will follow in the next update.",
     feeTitle: "Base Fees",
+    feeSubtitle: "Creates sensors for fixed base fees so they can be included in your Energy Dashboard.",
     feeNativeNote: "Note: Home Assistant is introducing built-in fixed costs (once per period from setup onwards) in January. Use this tool if you want fees spread evenly across every hour (no spike on the 1st), to add past months/years, or to keep a date-range tariff history.",
     feeAddBtn: "Add base fee",
     feeEmpty: "No base fees configured yet. Click 'Add base fee' to track fixed daily, monthly, or yearly charges for electricity, gas, or water.",
@@ -397,6 +398,7 @@ const STRINGS = {
     costRoadmapTitle: "Historische Kosten – Demnächst",
     costRoadmapBody: "Die Berechnung für vergangene Strom-, Gas- und Wasserpreise (inkl. Tag-/Nachttarif) ist im Hintergrund bereits fertig. Der Editor und die Monatsvorschau folgen im nächsten Update.",
     feeTitle: "Grundgebühren",
+    feeSubtitle: "Legt Sensoren für feste Grundgebühren an, damit sie im Energiedashboard mitgerechnet werden können.",
     feeNativeNote: "Hinweis: Home Assistant bringt ab Januar eigene Fixkosten (Einmalbetrag ab Einrichtung) mit. Nutze dieses Werkzeug, wenn du Gebühren gleichmäßig auf jede Stunde verteilen möchtest (keine Spitze am 1. des Monats), vergangene Monate/Jahre nachtragen oder mehrere Tarifzeiträume pflegen willst.",
     feeAddBtn: "Grundgebühr anlegen",
     feeEmpty: "Noch keine Grundgebühren eingerichtet. Klicke auf „Grundgebühr anlegen“, um feste Tages-, Monats- oder Jahresgebühren für Strom, Gas oder Wasser zu erfassen.",
@@ -1226,7 +1228,10 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       <div class="note-box">${this._esc(t.feeNativeNote)}</div>
       <div class="card" style="margin-bottom:16px">
         <div class="card-header">
-          <h3>${t.feeTitle}</h3>
+          <div>
+            <h3>${t.feeTitle}</h3>
+            <p class="muted" style="margin:4px 0 0;font-size:13px">${this._esc(t.feeSubtitle)}</p>
+          </div>
           ${this._feeForm ? "" : `<button class="btn primary" id="btn-new-fee">${t.feeAddBtn}</button>`}
         </div>
         ${this._baseFees.length === 0 ? `<p class="muted">${t.feeEmpty}</p>` : this._baseFees.map((f) => {
@@ -1961,7 +1966,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.3.0-alpha.6")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.3.0-alpha.7")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       <div class="tabs">
