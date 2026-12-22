@@ -757,7 +757,7 @@ async def ws_base_fee_list(
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/base_fee_save",
-        vol.Optional("id"): str,
+        vol.Optional("fee_id"): str,
         vol.Required("name"): str,
         vol.Required("energy_type"): vol.In(ENERGY_TYPES),
         vol.Required("booking_mode"): vol.In(BOOKING_MODES),
@@ -801,7 +801,7 @@ async def ws_base_fee_save(
         connection.send_error(msg["id"], "invalid_input", err_msg)
         return
 
-    fee_id = str(msg.get("id") or "").strip() or uuid.uuid4().hex[:8]
+    fee_id = str(msg.get("fee_id") or "").strip() or uuid.uuid4().hex[:8]
     normalized_periods = [
         {
             CONF_PERIOD_START: p.start.isoformat(),
@@ -835,7 +835,7 @@ async def ws_base_fee_save(
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/base_fee_delete",
-        vol.Required("id"): str,
+        vol.Required("fee_id"): str,
     }
 )
 @websocket_api.async_response
@@ -850,7 +850,7 @@ async def ws_base_fee_delete(
         connection.send_error(msg["id"], "not_found", "Config entry not found")
         return
 
-    fee_id = str(msg["id"])
+    fee_id = str(msg["fee_id"])
     current_list = [
         item for item in (entry.options.get(CONF_BASE_FEES) or []) if isinstance(item, dict)
     ]
@@ -878,7 +878,7 @@ async def ws_base_fee_delete(
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/base_fee_backfill",
-        vol.Required("id"): str,
+        vol.Required("fee_id"): str,
         vol.Optional("dry_run", default=True): bool,
     }
 )
@@ -894,7 +894,7 @@ async def ws_base_fee_backfill(
         connection.send_error(msg["id"], "not_found", "Config entry not found")
         return
 
-    fee_id = str(msg["id"])
+    fee_id = str(msg["fee_id"])
     dry_run = bool(msg["dry_run"])
     cfg = next(
         (

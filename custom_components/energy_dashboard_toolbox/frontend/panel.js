@@ -648,11 +648,11 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         periods: f.periods.map((p) => ({
           start: p.start,
           end: p.end ? p.end : null,
-          fee: Number(p.fee),
+          fee: Number(String(p.fee).replace(",", ".")),
           billing_cycle: p.billing_cycle,
         })),
       };
-      if (f.id) payload.id = f.id;
+      if (f.id) payload.fee_id = f.id;
       await this._hass.callWS(payload);
       this._feeForm = null;
       this._showToast(t.feeSaved);
@@ -671,7 +671,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this._busy = true;
     this._render();
     try {
-      await this._hass.callWS({ type: "energy_dashboard_toolbox/base_fee_delete", id });
+      await this._hass.callWS({ type: "energy_dashboard_toolbox/base_fee_delete", fee_id: id });
       delete this._feePreviews[id];
       await this._loadBaseFees();
     } catch (err) {
@@ -699,7 +699,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     try {
       const res = await this._hass.callWS({
         type: "energy_dashboard_toolbox/base_fee_backfill",
-        id,
+        fee_id: id,
         dry_run: dryRun,
       });
       if (dryRun) {
@@ -1236,7 +1236,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.2.0-alpha.12")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.2.0-alpha.13")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       <div class="tabs">

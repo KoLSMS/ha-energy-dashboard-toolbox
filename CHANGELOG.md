@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.0-alpha.13 (2026-12-22)
+
+### Fixed
+- **Critical Base Fees fix:** Renamed the WebSocket field `"id"` to `"fee_id"` in `base_fee_save`, `base_fee_delete`, and `base_fee_backfill` so it no longer collides with Home Assistant's reserved WebSocket message sequence `"id"` (`expected str at 'id'. Got 215`).
+
 ## v0.2.0-alpha.12 (2026-12-21)
 
 ### Fixed
