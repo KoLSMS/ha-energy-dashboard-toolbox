@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.0-alpha.17 (2026-12-22)
+
+### Changed
+- Clarified recurring Base Fee booking mode label (*Am Anfang jedes Zyklus buchen (z. B. jeden 1. des Monats)* / *Book at the start of each cycle (e.g. every 1st of the month)*) and tip text.
+
 ## v0.2.0-alpha.16 (2026-12-22)
 
 ### Changed

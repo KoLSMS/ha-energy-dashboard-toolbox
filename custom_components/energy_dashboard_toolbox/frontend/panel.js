@@ -124,8 +124,8 @@ const STRINGS = {
     feeType: "Energy type",
     feeBookingMode: "How to book",
     feeEnergyTypes: { electricity: "Electricity (kWh)", gas: "Gas (m³)", water: "Water (m³)" },
-    feeBookingModes: { pro_rata: "Spread evenly over every hour", lump_sum: "All at once at the start (e.g. 1st of month)" },
-    feeBookingHint: "Tip: Spreading evenly avoids a big cost jump on the 1st of the month.",
+    feeBookingModes: { pro_rata: "Spread evenly over every hour", lump_sum: "Book at the start of each cycle (e.g. every 1st of the month)" },
+    feeBookingHint: "Tip: Spreading evenly avoids a cost spike on the 1st of every month.",
     feeCycles: { daily: "Daily", monthly: "Monthly", yearly: "Yearly" },
     feePeriods: "Fee periods",
     feeAddPeriod: "Add period",
@@ -288,8 +288,8 @@ const STRINGS = {
     feeType: "Energieart",
     feeBookingMode: "Verteilung",
     feeEnergyTypes: { electricity: "Strom (kWh)", gas: "Gas (m³)", water: "Wasser (m³)" },
-    feeBookingModes: { pro_rata: "Gleichmäßig auf jede Stunde verteilen", lump_sum: "Auf einmal am Anfang buchen (z. B. 1. des Monats)" },
-    feeBookingHint: "Tipp: Gleichmäßiges Verteilen verhindert eine hohe Kostenspitze am 1. des Monats.",
+    feeBookingModes: { pro_rata: "Gleichmäßig auf jede Stunde verteilen", lump_sum: "Am Anfang jedes Zyklus buchen (z. B. jeden 1. des Monats)" },
+    feeBookingHint: "Tipp: Gleichmäßiges Verteilen verhindert eine Kostenspitze an jedem 1. des Monats.",
     feeCycles: { daily: "Täglich", monthly: "Monatlich", yearly: "Jährlich" },
     feePeriods: "Gebührenzeiträume",
     feeAddPeriod: "Zeitraum hinzufügen",
@@ -1316,7 +1316,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.2.0-alpha.16")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.2.0-alpha.17")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       <div class="tabs">
