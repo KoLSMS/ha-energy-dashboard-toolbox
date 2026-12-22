@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.3.0-alpha.4 (2026-12-22)
+
+### Changed
+- Added a clear plain-language subtitle in **Statistics Cleanup** explaining exactly which sensors are checked (*grid, solar, battery, gas, water & individual devices* from your Energy Dashboard).
+- Unified German button wording to **`(mit Backup)`** matching the **Backups & Undo** tab.
+
 ## v0.3.0-alpha.3 (2026-12-22)
 
 ### Added

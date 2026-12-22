@@ -87,7 +87,8 @@ const STRINGS = {
     otNotScanned: "Not checked yet",
     noIssues: "No issues detected.",
     scanTitle: "Statistics Cleanup",
-    scanIntro: "Checks all sensors in your Energy Dashboard (entire history) for unusual values such as sudden jumps, brief drops to 0, or backwards drops. Scanning does not change any data.",
+    scanSubtitle: "Checks all sensors configured in your Energy Dashboard (grid, solar, battery, gas, water & individual devices).",
+    scanIntro: "Scans for unusual values such as sudden jumps, brief drops to 0, or backwards drops across your full history. Checking does not change any data.",
     scanBtn: "Check my statistics",
     rescanBtn: "Check again",
     scanning: "Checking...",
@@ -289,7 +290,7 @@ const STRINGS = {
     otScanBtn: "Übererfassung prüfen",
     otFound: "Stunde(n) mit Übererfassung gefunden in",
     otAllClean: "Keine Übererfassung gefunden – alle Stunden passen sauber zusammen.",
-    otApplyBtn: "Ausgewählte ausgleichen (mit Sicherung)",
+    otApplyBtn: "Ausgewählte ausgleichen (mit Backup)",
     otConfirm: "{n} ausgewählte Stunde(n) sauber mit der Folgestunde ausgleichen? Vorher wird automatisch eine Sicherung abgelegt.",
     otApplied: "{n} Stunde(n) ausgeglichen. Sicherung: {id}",
     otColGrid: "Hauptzähler",
@@ -303,12 +304,13 @@ const STRINGS = {
     otNotScanned: "Noch nicht geprüft",
     noIssues: "Keine Auffälligkeiten gefunden.",
     scanTitle: "Statistik-Bereinigung",
-    scanIntro: "Prüft alle Sensoren deines Energiedashboards (gesamte Vergangenheit) auf ungewöhnliche Werte wie plötzliche Sprünge, kurzes Zurückfallen auf 0 oder Rückwärtssprünge. Beim Prüfen wird noch nichts verändert.",
+    scanSubtitle: "Geprüft werden alle Sensoren aus deinem Energiedashboard (Strombezug, Einspeisung, Solar, Batterie, Gas, Wasser & Einzelgeräte).",
+    scanIntro: "Sucht in deiner gesamten Vergangenheit nach ungewöhnlichen Werten wie plötzlichen Sprüngen, kurzem Zurückfallen auf 0 oder Rückwärtssprüngen. Beim Prüfen wird noch nichts verändert.",
     scanBtn: "Daten prüfen",
     rescanBtn: "Erneut prüfen",
     scanning: "Wird geprüft...",
     strategyLabel: "Korrektur",
-    applySelected: "Ausgewählte korrigieren (mit Sicherung)",
+    applySelected: "Ausgewählte korrigieren (mit Backup)",
     ignoreSelected: "Ausgewählte ignorieren",
     ignoredTitle: "Ignorierte Einträge",
     unignoreSelected: "Ausgewählte wieder anzeigen",
@@ -1512,7 +1514,8 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       return `
         <div class="card">
           <h3>${t.scanTitle}</h3>
-          <p class="muted" style="margin-top:0;max-width:680px">${this._esc(t.scanIntro)}</p>
+          <p class="muted" style="margin:0 0 6px;max-width:720px">${this._esc(t.scanSubtitle)}</p>
+          <p class="muted" style="margin:0 0 14px;max-width:720px">${this._esc(t.scanIntro)}</p>
           <button class="btn primary" id="btn-scan" ${this._busy ? "disabled" : ""}>${this._busy ? t.scanning : t.scanBtn}</button>
         </div>
       `;
@@ -1529,6 +1532,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     return `
       <div class="card">
         <h3 style="margin-bottom:4px">${t.scanTitle}</h3>
+        <p class="muted" style="margin:0 0 4px;font-size:13px">${this._esc(t.scanSubtitle)}</p>
         <p class="muted" style="margin:0 0 14px">
           ${scannedAt ? `${t.lastScanned}: <strong>${this._esc(scannedAt)}</strong>${isScanStale ? ` <span style="color:#ff9800">${this._esc(t.scanStaleHint)}</span>` : ""} · ` : ""}${this._scanResult.anomaly_count} ${t.foundAnomalies} ${this._scanResult.scanned_statistics} ${t.statsUnit}.
         </p>
@@ -1924,7 +1928,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.3.0-alpha.3")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.3.0-alpha.4")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       <div class="tabs">
