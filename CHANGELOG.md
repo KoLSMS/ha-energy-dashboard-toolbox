@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.0-alpha.19 (2026-12-22)
+
+### Changed
+- **Unified expandable box styling:** **Backups & Undo** details now use the same rounded, inset, bordered box style as **Overview**, with fixed aligned columns and localized timestamps (`22.12.2026, 08:00`).
+- **Minimalist line-art mood icon on Hints KPI card:** Green smile (`0`), orange straight mouth (`1–10`), red frown (`11+`).
+
 ## v0.2.0-alpha.18 (2026-12-22)
 
 ### Fixed

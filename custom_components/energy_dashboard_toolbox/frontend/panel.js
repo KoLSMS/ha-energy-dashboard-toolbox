@@ -904,6 +904,13 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     const anomalyCount = Number(scanSummary.anomaly_count || 0);
     const byStat = scanSummary.by_statistic || {};
     const totalHints = issues.length + anomalyCount;
+    const moodColor = totalHints === 0 ? "#4caf50" : totalHints <= 10 ? "#ff9800" : "#db4437";
+    const moodMouth = totalHints === 0
+      ? `<path d="M8 14s1.5 2 4 2 4-2 4-2" />`
+      : totalHints <= 10
+        ? `<line x1="8" y1="15" x2="16" y2="15" />`
+        : `<path d="M8 16s1.5-2 4-2 4 2 4 2" />`;
+    const moodSvg = `<svg class="mood-icon" viewBox="0 0 24 24" fill="none" stroke="${moodColor}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /><circle cx="9" cy="9.5" r="0.8" fill="${moodColor}" stroke="none" /><circle cx="15" cy="9.5" r="0.8" fill="${moodColor}" stroke="none" />${moodMouth}</svg>`;
     const unlinkedFees = Array.isArray(this._overview?.unlinked_base_fees)
       ? this._overview.unlinked_base_fees
       : [];
@@ -942,7 +949,10 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         <div class="kpi"><div class="kpi-label">${t.kpiBackups}</div><div class="kpi-val">${this._overview?.backup_count ?? 0}</div></div>
         <div class="kpi ${anomalyCount > 0 ? "kpi-clickable" : ""}" ${anomalyCount > 0 ? `id="kpi-hints"` : ""}>
           <div class="kpi-label">${t.kpiIssues}</div>
-          <div class="kpi-val ${totalHints > 0 ? "kpi-warn" : ""}">${totalHints}</div>
+          <div class="kpi-val-row">
+            <span class="kpi-val" style="color:${moodColor}">${totalHints}</span>
+            ${moodSvg}
+          </div>
           ${anomalyCount > 0 ? `<div class="kpi-link">${this._esc(t.kpiFixLink)}</div>` : ""}
         </div>
       </div>
@@ -1145,22 +1155,25 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
                   ${isExpanded ? `
                   <tr class="details-row">
                     <td colspan="8">
-                      ${details === undefined ? `<div class="details-box muted">${t.loadingDetails}</div>`
-                        : details.length === 0 ? `<div class="details-box muted">${t.noDetails}</div>`
-                        : `<div class="details-box">
-                            <table class="details-table">
+                      ${details === undefined ? `<div class="details-box overview-details muted">${t.loadingDetails}</div>`
+                        : details.length === 0 ? `<div class="details-box overview-details muted">${t.noDetails}</div>`
+                        : `<div class="details-box overview-details">
+                            <table class="details-table overview-subtable">
                               <thead>
-                                <tr><th>${t.colStatistic}</th><th>${t.colTime}</th><th>${t.colState}</th><th>${t.colSum}</th>${isManual ? "" : `<th>${t.colAdjustment}</th>`}</tr>
+                                <tr><th>${t.colStatistic}</th><th style="width:180px">${t.colTime}</th><th style="width:150px">${t.colState}</th><th style="width:150px">${t.colSum}</th>${isManual ? "" : `<th style="width:140px">${t.colAdjustment}</th>`}</tr>
                               </thead>
                               <tbody>
                                 ${details.map((d) => {
                                   const stateStr = (!isManual && d.new_state !== null && d.new_state !== d.old_state)
                                     ? `${fmtNum(d.old_state, d.unit_of_measurement)} → ${fmtNum(d.new_state, d.unit_of_measurement)}`
                                     : fmtNum(d.old_state, d.unit_of_measurement);
+                                  const timeStr = d.start_ts
+                                    ? new Date(Number(d.start_ts) * 1000).toLocaleString(this._hass?.language || "en", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })
+                                    : (d.local_time || "");
                                   return `
                                   <tr>
                                     <td class="mono">${this._esc(d.statistic_id)}</td>
-                                    <td class="mono">${this._esc(d.local_time || "")}</td>
+                                    <td class="mono">${this._esc(timeStr)}</td>
                                     <td class="mono">${this._esc(stateStr)}</td>
                                     <td class="mono">${this._esc(fmtNum(d.old_sum, d.unit_of_measurement))}</td>
                                     ${isManual ? "" : `<td class="mono">${this._esc(fmtNum(d.applied_adjustment, d.unit_of_measurement))}</td>`}
@@ -1264,6 +1277,9 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         .kpi, .card { background: var(--card-background-color); border: 1px solid var(--divider-color); border-radius: 12px; padding: 16px; }
         .kpi-label { font-size: 12px; color: var(--secondary-text-color); text-transform: uppercase; letter-spacing: 0.04em; }
         .kpi-val { font-size: 28px; font-weight: 500; margin-top: 6px; }
+        .kpi-val-row { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+        .kpi-val-row .kpi-val { margin-top: 0; }
+        .mood-icon { width: 28px; height: 28px; flex-shrink: 0; }
         .kpi-val.kpi-warn { color: #ff9800; }
         .kpi-clickable { cursor: pointer; transition: border-color 0.15s ease; }
         .kpi-clickable:hover { border-color: #ff9800; }
@@ -1325,7 +1341,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.2.0-alpha.18")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.2.0-alpha.19")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       <div class="tabs">
