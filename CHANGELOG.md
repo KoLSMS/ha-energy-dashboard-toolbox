@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.0-alpha.16 (2026-12-22)
+
+### Changed
+- **Smart Base Fee preview formatting:** Shows the date range plus the unit matching your selected mode (**months / days / years** for lump-sum bookings, **hours** for hourly pro-rata bookings), uses localized money formatting (`214,80 EUR`), and only displays the difference if previous values existed.
+- Fixed hint copy (*above* / *oben* instead of *below* / *unten* when pointing to the sensor IDs).
+
 ## v0.2.0-alpha.15 (2026-12-22)
 
 ### Changed

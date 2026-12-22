@@ -144,12 +144,20 @@ const STRINGS = {
     goToBaseFeesBtn: "Go to Base Fees",
     feeUnlinkedBannerOne: "1 base fee is not yet linked in your Energy Dashboard: {names}.",
     feeUnlinkedBannerMany: "{n} base fees are not yet linked in your Energy Dashboard: {names}.",
-    feeLinkInstruction: "Add both sensors below as a separate consumption entry with 'Use an entity tracking the total costs' in your Energy Dashboard.",
+    feeLinkInstruction: "Add both sensors above as a separate consumption entry with 'Use an entity tracking the total costs' in your Energy Dashboard.",
     feePreviewBtn: "Calculate preview",
     feeWriteBtn: "Add past costs",
     feeConfirmWrite: "Save {hours} hourly base fee entries ({cost})? An undo backup will be saved first.",
     feeConfirmDelete: "Delete base fee '{name}' and remove its two sensors?",
-    feePreviewSummary: "Preview: {hours} h, total {cost}, change {adj}",
+    feePreviewRange: "Preview: {range} ({duration}) · total {cost}",
+    feePreviewChange: " · difference to previous: {adj}",
+    feeDurHours: "{n} h",
+    feeDurDays: "{n} days",
+    feeDurDayOne: "1 day",
+    feeDurMonths: "{n} months",
+    feeDurMonthOne: "1 month",
+    feeDurYears: "{n} years",
+    feeDurYearOne: "1 year",
     feeMissingHours: "Warning: {n} hours have no fee period configured — saving is blocked.",
     feeWritten: "Saved {hours} hours ({cost}). Backup: {id}",
     feeActiveNow: "Active",
@@ -300,12 +308,20 @@ const STRINGS = {
     goToBaseFeesBtn: "Zu Grundgebühren",
     feeUnlinkedBannerOne: "1 Grundgebühr ist noch nicht im Energiedashboard verknüpft: {names}.",
     feeUnlinkedBannerMany: "{n} Grundgebühren sind noch nicht im Energiedashboard verknüpft: {names}.",
-    feeLinkInstruction: "Füge beide Sensoren unten im Energiedashboard als eigenen Eintrag mit der Option für Gesamtkosten hinzu.",
+    feeLinkInstruction: "Füge beide Sensoren oben im Energiedashboard als eigenen Eintrag mit der Option für Gesamtkosten hinzu.",
     feePreviewBtn: "Vorschau berechnen",
     feeWriteBtn: "Kosten nachtragen",
     feeConfirmWrite: "{hours} stündliche Grundgebühren-Einträge ({cost}) speichern? Vorher wird eine Sicherung abgelegt.",
     feeConfirmDelete: "Grundgebühr „{name}“ inkl. der beiden Sensoren löschen?",
-    feePreviewSummary: "Vorschau: {hours} Std., gesamt {cost}, Anpassung {adj}",
+    feePreviewRange: "Vorschau: {range} ({duration}) · gesamt {cost}",
+    feePreviewChange: " · Unterschied zu bisher: {adj}",
+    feeDurHours: "{n} Std.",
+    feeDurDays: "{n} Tage",
+    feeDurDayOne: "1 Tag",
+    feeDurMonths: "{n} Monate",
+    feeDurMonthOne: "1 Monat",
+    feeDurYears: "{n} Jahre",
+    feeDurYearOne: "1 Jahr",
     feeMissingHours: "Warnung: {n} Stunden sind durch keinen Zeitraum abgedeckt – Speichern ist gesperrt.",
     feeWritten: "{hours} Stunden gespeichert ({cost}). Sicherung: {id}",
     feeActiveNow: "Aktiv",
@@ -796,9 +812,38 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         ${this._baseFees.length === 0 ? `<p class="muted">${t.feeEmpty}</p>` : this._baseFees.map((f) => {
           const prev = this._feePreviews[f.id];
           const cur = f.currency || this._baseFeeCurrency;
+          const lang = this._hass?.language || "en";
+          const fmtMoney = (val) => `${Number(val).toLocaleString(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${prev?.unit || cur}`;
           const activeLabel = f.active_fee !== null && f.active_fee !== undefined
-            ? `${Number(f.active_fee).toFixed(2)} ${cur} / ${t.feeCycles[f.active_cycle] || f.active_cycle}`
+            ? `${Number(f.active_fee).toLocaleString(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${cur} / ${t.feeCycles[f.active_cycle] || f.active_cycle}`
             : "—";
+          let previewText = "";
+          if (prev) {
+            const startD = new Date(prev.start);
+            const endD = new Date(prev.cutoff);
+            const rangeStr = `${startD.toLocaleDateString(lang)} – ${endD.toLocaleDateString(lang)}`;
+            let durStr = t.feeDurHours.replace("{n}", Number(prev.hours).toLocaleString(lang));
+            if (f.booking_mode === "lump_sum") {
+              const cycle = f.active_cycle || (f.periods && f.periods[0] && f.periods[0].billing_cycle) || "monthly";
+              if (cycle === "daily") {
+                const days = Math.max(1, Math.round(prev.hours / 24));
+                durStr = days === 1 ? t.feeDurDayOne : t.feeDurDays.replace("{n}", String(days));
+              } else if (cycle === "yearly") {
+                const years = Math.max(1, endD.getFullYear() - startD.getFullYear() + 1);
+                durStr = years === 1 ? t.feeDurYearOne : t.feeDurYears.replace("{n}", String(years));
+              } else {
+                const months = Math.max(1, (endD.getFullYear() - startD.getFullYear()) * 12 + (endD.getMonth() - startD.getMonth()) + 1);
+                durStr = months === 1 ? t.feeDurMonthOne : t.feeDurMonths.replace("{n}", String(months));
+              }
+            }
+            previewText = t.feePreviewRange
+              .replace("{range}", rangeStr)
+              .replace("{duration}", durStr)
+              .replace("{cost}", fmtMoney(prev.cost));
+            if (prev.previous_sum_before_cutoff > 0 && Math.abs(prev.adjustment) > 0.005) {
+              previewText += t.feePreviewChange.replace("{adj}", fmtMoney(prev.adjustment));
+            }
+          }
           return `
             <div class="fee-item">
               <div class="card-header">
@@ -830,10 +875,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
               ` : ""}
               ${prev ? `
                 <div class="preview-box ${prev.hours_without_fee > 0 ? "warn" : ""}">
-                  ${this._esc(t.feePreviewSummary
-                    .replace("{hours}", String(prev.hours))
-                    .replace("{cost}", `${Number(prev.cost).toFixed(2)} ${prev.unit || cur}`)
-                    .replace("{adj}", `${Number(prev.adjustment).toFixed(2)} ${prev.unit || cur}`))}
+                  ${this._esc(previewText)}
                   ${prev.hours_without_fee > 0 ? `<div style="margin-top:4px"><strong>${this._esc(t.feeMissingHours.replace("{n}", String(prev.hours_without_fee)))}</strong></div>` : ""}
                 </div>
               ` : ""}
@@ -1274,7 +1316,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.2.0-alpha.15")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.2.0-alpha.16")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       <div class="tabs">
