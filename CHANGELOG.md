@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.0-alpha.23 (2026-12-22)
+
+### Changed
+- **Ignored items multi-select:** Replaced per-row *Show again* buttons with checkboxes, a select-all header checkbox (with indeterminate state), and a single **Show selected again (X)** / **Ausgewählte wieder anzeigen (X)** button positioned above and outside the scroll box — matching the main **Statistics Cleanup** table.
+- Extended `energy_dashboard_toolbox/spike_unignore` to accept a batch `targets` list.
+
 ## v0.2.0-alpha.22 (2026-12-22)
 
 ### Changed

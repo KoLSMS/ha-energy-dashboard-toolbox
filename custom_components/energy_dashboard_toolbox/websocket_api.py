@@ -403,6 +403,14 @@ async def ws_spike_ignore(
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/spike_unignore",
+        vol.Optional("targets"): [
+            vol.Schema(
+                {
+                    vol.Required("statistic_id"): str,
+                    vol.Required("start_ts"): vol.Coerce(float),
+                }
+            )
+        ],
         vol.Optional("statistic_id"): str,
         vol.Optional("start_ts"): vol.Coerce(float),
         vol.Optional("all", default=False): bool,
@@ -414,12 +422,23 @@ async def ws_spike_unignore(
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    """Restore one or all previously ignored anomalies."""
+    """Restore one, multiple, or all previously ignored anomalies."""
     ign_path = _ignored_path(hass)
     ignored = await hass.async_add_executor_job(_load_ignored, ign_path)
 
     if msg.get("all"):
         updated: list[dict[str, Any]] = []
+    elif msg.get("targets"):
+        target_keys = {
+            (str(t["statistic_id"]), round(float(t["start_ts"]), 3))
+            for t in msg["targets"]
+        }
+        updated = [
+            row
+            for row in ignored
+            if (str(row.get("statistic_id") or ""), round(float(row.get("start_ts", 0)), 3))
+            not in target_keys
+        ]
     else:
         target_key = (str(msg.get("statistic_id") or ""), round(float(msg.get("start_ts", 0)), 3))
         updated = [
