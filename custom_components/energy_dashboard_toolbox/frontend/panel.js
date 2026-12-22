@@ -139,6 +139,11 @@ const STRINGS = {
     feeEditBtn: "Edit",
     feeLinked: "Linked in Energy Dashboard",
     feeNotLinked: "Not yet linked",
+    openEnergySettingsBtn: "Open Energy Dashboard settings",
+    goToBaseFeesBtn: "Go to Base Fees",
+    feeUnlinkedBannerOne: "1 base fee is not yet linked in your Energy Dashboard: {names}.",
+    feeUnlinkedBannerMany: "{n} base fees are not yet linked in your Energy Dashboard: {names}.",
+    feeLinkInstruction: "Add both sensors below as a separate consumption entry with 'Use an entity tracking the total costs' in your Energy Dashboard.",
     feePreviewBtn: "Calculate preview",
     feeWriteBtn: "Add past costs",
     feeConfirmWrite: "Save {hours} hourly base fee entries ({cost})? An undo backup will be saved first.",
@@ -289,6 +294,11 @@ const STRINGS = {
     feeEditBtn: "Bearbeiten",
     feeLinked: "Im Energiedashboard verknüpft",
     feeNotLinked: "Noch nicht verknüpft",
+    openEnergySettingsBtn: "Energiedashboard-Einstellungen öffnen",
+    goToBaseFeesBtn: "Zu Grundgebühren",
+    feeUnlinkedBannerOne: "1 Grundgebühr ist noch nicht im Energiedashboard verknüpft: {names}.",
+    feeUnlinkedBannerMany: "{n} Grundgebühren sind noch nicht im Energiedashboard verknüpft: {names}.",
+    feeLinkInstruction: "Füge beide Sensoren unten im Energiedashboard als eigenen Eintrag mit der Option für Gesamtkosten hinzu.",
     feePreviewBtn: "Vorschau berechnen",
     feeWriteBtn: "Kosten nachtragen",
     feeConfirmWrite: "{hours} stündliche Grundgebühren-Einträge ({cost}) speichern? Vorher wird eine Sicherung abgelegt.",
@@ -657,6 +667,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       this._feeForm = null;
       this._showToast(t.feeSaved);
       await this._loadBaseFees();
+      await this._loadOverview();
     } catch (err) {
       this._showToast(err.message || String(err), true);
     } finally {
@@ -674,6 +685,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       await this._hass.callWS({ type: "energy_dashboard_toolbox/base_fee_delete", fee_id: id });
       delete this._feePreviews[id];
       await this._loadBaseFees();
+      await this._loadOverview();
     } catch (err) {
       this._showToast(err.message || String(err), true);
     } finally {
@@ -805,6 +817,14 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
                 ${t.feePeriods}: <strong>${(f.periods || []).length}</strong>
               </div>
               ${f.energy_entity_id || f.cost_entity_id ? `<div class="muted mono" style="font-size:12px;margin-top:4px">${t.feeSensorsLabel}: ${this._esc(f.energy_entity_id || "—")} · ${this._esc(f.cost_entity_id || "—")}</div>` : ""}
+              ${!f.linked ? `
+                <div class="preview-box warn" style="margin-top:10px">
+                  <div>${this._esc(t.feeLinkInstruction)}</div>
+                  <div class="header-actions" style="margin-top:8px">
+                    <button class="btn" data-open-energy="1">${this._esc(t.openEnergySettingsBtn)}</button>
+                  </div>
+                </div>
+              ` : ""}
               ${prev ? `
                 <div class="preview-box ${prev.hours_without_fee > 0 ? "warn" : ""}">
                   ${this._esc(t.feePreviewSummary
@@ -830,6 +850,12 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     const anomalyCount = Number(scanSummary.anomaly_count || 0);
     const byStat = scanSummary.by_statistic || {};
     const totalHints = issues.length + anomalyCount;
+    const unlinkedFees = Array.isArray(this._overview?.unlinked_base_fees)
+      ? this._overview.unlinked_base_fees
+      : [];
+    const unlinkedBannerText = unlinkedFees.length === 1
+      ? t.feeUnlinkedBannerOne.replace("{names}", unlinkedFees.join(", "))
+      : t.feeUnlinkedBannerMany.replace("{n}", String(unlinkedFees.length)).replace("{names}", unlinkedFees.join(", "));
     const categoryOrder = [
       "grid_from",
       "grid_to",
@@ -848,6 +874,15 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     }
 
     return `
+      ${unlinkedFees.length > 0 ? `
+        <div class="preview-box warn" style="margin-top:0;margin-bottom:16px">
+          <div><strong>${this._esc(unlinkedBannerText)}</strong></div>
+          <div class="header-actions" style="margin-top:8px">
+            <button class="btn" data-goto-fees="1">${this._esc(t.goToBaseFeesBtn)}</button>
+            <button class="btn primary" data-open-energy="1">${this._esc(t.openEnergySettingsBtn)}</button>
+          </div>
+        </div>
+      ` : ""}
       <div class="grid">
         <div class="kpi"><div class="kpi-label">${t.kpiSources}</div><div class="kpi-val">${sources.length}</div></div>
         <div class="kpi"><div class="kpi-label">${t.kpiBackups}</div><div class="kpi-val">${this._overview?.backup_count ?? 0}</div></div>
@@ -1236,7 +1271,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.2.0-alpha.13")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.2.0-alpha.14")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       <div class="tabs">
@@ -1288,6 +1323,15 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     if (kpiHints) kpiHints.addEventListener("click", () => this._switchTab("spike_cleaner"));
     this.shadowRoot.querySelectorAll("[data-goto-cleanup]").forEach((btn) => {
       btn.addEventListener("click", () => this._switchTab("spike_cleaner"));
+    });
+    this.shadowRoot.querySelectorAll("[data-goto-fees]").forEach((btn) => {
+      btn.addEventListener("click", () => this._switchTab("base_fee"));
+    });
+    this.shadowRoot.querySelectorAll("[data-open-energy]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        window.history.pushState(null, "", "/config/energy");
+        window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+      });
     });
     this.shadowRoot.querySelectorAll("[data-toggle-cat]").forEach((btn) => {
       btn.addEventListener("click", () => {

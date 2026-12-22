@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.2.0-alpha.14 (2026-12-22)
+
+### Added
+- **In-panel Base Fee linkage guidance:** Unlinked base fees now show a clear hint box inside **Base Fees** (with both sensor names, short instructions, and a direct **Open Energy Dashboard settings** button to `/config/energy`) — without spamming notifications while saving.
+- **Overview start-page banner:** Shows unlinked base fees right at the top of **Overview** with quick buttons to **Go to Base Fees** and **Open Energy Dashboard settings**.
+- **Startup reminder notification:** Checks all configured base fees once after Home Assistant starts and shows a persistent notification (EN/DE) only if any base fee is still not linked in the Energy Dashboard.
+
 ## v0.2.0-alpha.13 (2026-12-22)
 
 ### Fixed

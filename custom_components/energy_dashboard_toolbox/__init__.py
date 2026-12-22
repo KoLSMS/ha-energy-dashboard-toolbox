@@ -11,10 +11,11 @@ from homeassistant.components.frontend import (
 )
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant
+from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, Platform
+from homeassistant.core import Event, HomeAssistant
 
 from .const import (
+    CONF_BASE_FEES,
     DOMAIN,
     PANEL_ICON,
     PANEL_TITLE,
@@ -22,14 +23,89 @@ from .const import (
     STATIC_URL_PATH,
     VERSION,
 )
+from .core.energy_sources import async_get_energy_dashboard_data, extract_source_entries
 from .websocket_api import async_register_websocket_commands
 
 _LOGGER = logging.getLogger(__name__)
 
 PLATFORMS: tuple[Platform, ...] = (Platform.SENSOR,)
-
 DATA_STATIC_REGISTERED = f"{DOMAIN}_static_registered"
 DATA_WS_REGISTERED = f"{DOMAIN}_ws_registered"
+REMINDER_NOTIFICATION_ID = f"{DOMAIN}_base_fee_unlinked"
+
+
+async def _async_notify_unlinked_base_fees(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Create a persistent notification on startup if any base fee is not linked yet."""
+    raw_list = [
+        item for item in (entry.options.get(CONF_BASE_FEES) or []) if isinstance(item, dict)
+    ]
+    if not raw_list:
+        return
+
+    entity_map = hass.data.get(DOMAIN, {}).get("base_fee_entity_map", {})
+    ed_data = await async_get_energy_dashboard_data(hass)
+    ed_sources = extract_source_entries(ed_data)
+    ed_stat_ids = {s["statistic_id"] for s in ed_sources}
+    ed_cost_ids = {s.get("cost_statistic_id") for s in ed_sources if s.get("cost_statistic_id")}
+
+    missing: list[tuple[str, str | None, str | None]] = []
+    for cfg in raw_list:
+        fee_id = str(cfg.get("id") or "")
+        e_map = entity_map.get(fee_id, {})
+        energy_eid = e_map.get("energy_entity_id")
+        cost_eid = e_map.get("cost_entity_id")
+        linked = bool(
+            energy_eid
+            and cost_eid
+            and energy_eid in ed_stat_ids
+            and cost_eid in ed_cost_ids
+        )
+        if not linked:
+            missing.append((str(cfg.get("name") or fee_id), energy_eid, cost_eid))
+
+    if not missing:
+        return
+
+    is_de = str(hass.config.language or "en").lower().startswith("de")
+    if is_de:
+        title = "Energy Dashboard Toolbox: Grundgebühr noch nicht verknüpft"
+        lines = [
+            "Folgende Grundgebühren sind noch nicht im Energiedashboard verknüpft:",
+            "",
+        ]
+        for name, e_id, c_id in missing:
+            lines.append(f"- **{name}**: `{e_id or '—'}` + `{c_id or '—'}`")
+        lines.extend(
+            [
+                "",
+                "Öffne [Einstellungen → Dashboards → Energie](/config/energy) und füge die beiden Sensoren als separate Kostenquelle hinzu.",
+            ]
+        )
+    else:
+        title = "Energy Dashboard Toolbox: Base fee not linked yet"
+        lines = [
+            "The following base fees are not yet linked in your Energy Dashboard:",
+            "",
+        ]
+        for name, e_id, c_id in missing:
+            lines.append(f"- **{name}**: `{e_id or '—'}` + `{c_id or '—'}`")
+        lines.extend(
+            [
+                "",
+                "Open [Settings → Dashboards → Energy](/config/energy) and add both sensors as a separate cost source.",
+            ]
+        )
+
+    await hass.services.async_call(
+        "persistent_notification",
+        "create",
+        {
+            "notification_id": REMINDER_NOTIFICATION_ID,
+            "title": title,
+            "message": "\n".join(lines),
+        },
+        blocking=False,
+    )
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -75,6 +151,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+
+    async def _on_started(_event: Event) -> None:
+        await _async_notify_unlinked_base_fees(hass, entry)
+
+    if hass.is_running:
+        hass.async_create_task(_async_notify_unlinked_base_fees(hass, entry))
+    else:
+        entry.async_on_unload(
+            hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, _on_started)
+        )
+
     return True
 
 

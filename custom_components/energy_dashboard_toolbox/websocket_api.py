@@ -175,6 +175,25 @@ async def ws_overview(
             if sid:
                 by_stat[sid] = by_stat.get(sid, 0) + 1
 
+    entry = _get_entry(hass)
+    raw_fees = [
+        item for item in (entry.options.get(CONF_BASE_FEES) or []) if isinstance(item, dict)
+    ] if entry else []
+    entity_map = hass.data.get(DOMAIN, {}).get("base_fee_entity_map", {})
+    unlinked_fees: list[str] = []
+    if raw_fees:
+        ed_data = await async_get_energy_dashboard_data(hass)
+        ed_sources = extract_source_entries(ed_data)
+        ed_stat_ids = {s["statistic_id"] for s in ed_sources}
+        ed_cost_ids = {s.get("cost_statistic_id") for s in ed_sources if s.get("cost_statistic_id")}
+        for cfg in raw_fees:
+            fid = str(cfg.get("id") or "")
+            e_map = entity_map.get(fid, {})
+            e_id = e_map.get("energy_entity_id")
+            c_id = e_map.get("cost_entity_id")
+            if not (e_id and c_id and e_id in ed_stat_ids and c_id in ed_cost_ids):
+                unlinked_fees.append(str(cfg.get("name") or fid))
+
     options = _current_options(hass)
     connection.send_result(
         msg["id"],
@@ -189,6 +208,7 @@ async def ws_overview(
                 "anomaly_count": anomaly_count,
                 "by_statistic": by_stat,
             },
+            "unlinked_base_fees": unlinked_fees,
         },
     )
 
