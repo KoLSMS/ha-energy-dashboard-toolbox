@@ -83,6 +83,8 @@ const STRINGS = {
     otColHint: "Note",
     otShiftLikely: "Likely timing offset",
     otCheckDouble: "Check duplicate plug",
+    otOverviewRow: "Over-tracking (balance)",
+    otNotScanned: "Not checked yet",
     noIssues: "No issues detected.",
     scanTitle: "Statistics Cleanup",
     scanIntro: "Checks all sensors in your Energy Dashboard (entire history) for unusual values such as sudden jumps, brief drops to 0, or backwards drops. Scanning does not change any data.",
@@ -278,6 +280,8 @@ const STRINGS = {
     otColHint: "Einschätzung",
     otShiftLikely: "Wahrscheinlich Zeitversatz",
     otCheckDouble: "Steckdose prüfen",
+    otOverviewRow: "Übererfassung (Abgleich)",
+    otNotScanned: "Noch nicht geprüft",
     noIssues: "Keine Auffälligkeiten gefunden.",
     scanTitle: "Statistik-Bereinigung",
     scanIntro: "Prüft alle Sensoren deines Energiedashboards (gesamte Vergangenheit) auf ungewöhnliche Werte wie plötzliche Sprünge, kurzes Zurückfallen auf 0 oder Rückwärtssprünge. Beim Prüfen wird noch nichts verändert.",
@@ -409,6 +413,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this._selected = new Set();
     this._otScan = null;
     this._otLoaded = false;
+    this._otExpandedInOverview = false;
     this._otSelected = new Set();
     this._backups = [];
     this._expandedBackups = new Set();
@@ -1356,6 +1361,63 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
                   </td>
                 </tr>` : ""}`;
               }).join("")}
+              ${(() => {
+                const otSummary = this._overview?.overtracking_summary || { scanned_at: null, count: 0 };
+                const otCount = Number(otSummary.count || 0);
+                const otScanned = Boolean(otSummary.scanned_at);
+                const otExpanded = otCount > 0 && this._otExpandedInOverview;
+                const otItems = (this._otScan && Array.isArray(this._otScan.items)) ? this._otScan.items : null;
+                const otBadgeClass = !otScanned ? "muted-b" : otCount > 0 ? "warn" : "ok";
+                const otBadgeText = !otScanned ? t.otNotScanned
+                  : otCount === 1 ? t.issuesCountOne
+                  : otCount > 1 ? t.issuesCountMany.replace("{n}", String(otCount))
+                  : t.statusOk;
+                const fmtKwh = (v) => `${Number(v).toLocaleString(this._hass?.language || "en", { minimumFractionDigits: 3, maximumFractionDigits: 3 })} kWh`;
+                return `
+                <tr class="${!otScanned ? "row-empty" : ""}">
+                  <td class="expand-col">
+                    ${otCount > 0 ? `<button class="expand-btn" id="btn-toggle-ot-overview" aria-expanded="${otExpanded}" title="Details">${otExpanded ? "▾" : "▸"}</button>` : ""}
+                  </td>
+                  <td>${this._esc(t.otOverviewRow)}</td>
+                  <td class="mono num-col">—</td>
+                  <td class="status-col">${otCount > 0
+                    ? `<button class="badge-btn warn" data-goto-ot="1">${this._esc(otBadgeText)}</button>`
+                    : `<span class="badge ${otBadgeClass}">${this._esc(otBadgeText)}</span>`}</td>
+                </tr>
+                ${otExpanded ? `
+                <tr class="details-row">
+                  <td colspan="4">
+                    <div class="details-box overview-details">
+                      ${otItems === null ? `<div class="muted">${t.loadingDetails}</div>` : `
+                        <table class="details-table">
+                          <thead>
+                            <tr>
+                              <th>${t.colTime}</th>
+                              <th>${t.otColGrid}</th>
+                              <th>${t.otColDevices}</th>
+                              <th>${t.otColOver}</th>
+                              <th>${t.otColTopDev}</th>
+                              <th>${t.otColHint}</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            ${otItems.map((it) => `
+                              <tr>
+                                <td class="mono">${this._esc(this._fmtTs(it.start_ts))}</td>
+                                <td class="mono">${this._esc(fmtKwh(it.grid_kwh))}</td>
+                                <td class="mono">${this._esc(fmtKwh(it.devices_kwh))}</td>
+                                <td class="mono" style="color:#db4437">-${this._esc(fmtKwh(it.over_kwh))}</td>
+                                <td>${it.top_device_id ? `${this._sensorCell(it.top_device_id)} <span class="muted">(${this._esc(fmtKwh(it.top_device_kwh))})</span>` : "—"}</td>
+                                <td><span class="badge ${it.likely_timing_shift ? "info" : "warn"}">${this._esc(it.likely_timing_shift ? t.otShiftLikely : t.otCheckDouble)}</span></td>
+                              </tr>
+                            `).join("")}
+                          </tbody>
+                        </table>
+                      `}
+                    </div>
+                  </td>
+                </tr>` : ""}`;
+              })()}
             </tbody>
           </table>
         </div>
@@ -1711,7 +1773,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.3.0-alpha.1")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.3.0-alpha.2")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       <div class="tabs">
@@ -1797,6 +1859,15 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     });
     this.shadowRoot.querySelectorAll("[data-goto-ot]").forEach((btn) => {
       btn.addEventListener("click", () => this._switchTab("overtracking"));
+    });
+    const toggleOtOv = this.shadowRoot.querySelector("#btn-toggle-ot-overview");
+    if (toggleOtOv) toggleOtOv.addEventListener("click", async () => {
+      this._otExpandedInOverview = !this._otExpandedInOverview;
+      if (this._otExpandedInOverview && !this._otLoaded) {
+        await this._loadLastOvertracking();
+      } else {
+        this._render();
+      }
     });
     const otScanBtn = this.shadowRoot.querySelector("#btn-ot-scan");
     if (otScanBtn) otScanBtn.addEventListener("click", () => this._runOvertrackingScan());

@@ -1,6 +1,6 @@
 [project]
 name = "ha-energy-dashboard-toolbox"
-version = "0.3.0a1"
+version = "0.3.0a2"
 description = "All-in-one modular Home Assistant toolbox for the Energy Dashboard with a built-in sidebar panel."
 requires-python = ">=3.12"
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.3.0-alpha.2 (2026-12-22)
+
+### Added
+- **Expandable Over-tracking row in Overview:** Added **Over-tracking (balance) / Übererfassung (Abgleich)** to the bottom of the **Overview** table with a `▸` / `▾` disclosure triangle, clickable badge jumping to **Fix Over-tracking**, and full inline detail table — so the category counts add up visually 1:1 with the **Hints** KPI card (`20 + 10 + 11 = 41`).
+
 ## v0.3.0-alpha.1 (2026-12-22)
 
 ### Added
