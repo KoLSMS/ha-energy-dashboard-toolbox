@@ -6,7 +6,7 @@ from typing import Final
 
 DOMAIN: Final = "energy_dashboard_toolbox"
 NAME: Final = "Energy Dashboard Toolbox"
-VERSION: Final = "0.2.0-alpha.26"
+VERSION: Final = "0.3.0-alpha.1"
 
 PANEL_URL_PATH: Final = "energy-toolbox"
 PANEL_TITLE: Final = "Energy Toolbox"
@@ -24,11 +24,13 @@ TABLE_SHORT_TERM: Final = "statistics_short_term"
 MODULE_SPIKE_CLEANER: Final = "spike_cleaner"
 MODULE_COST_BACKFILL: Final = "cost_backfill"
 MODULE_BASE_FEE: Final = "base_fee"
+MODULE_OVERTRACKING: Final = "overtracking"
 
 ALL_MODULES: Final[tuple[str, ...]] = (
     MODULE_SPIKE_CLEANER,
     MODULE_COST_BACKFILL,
     MODULE_BASE_FEE,
+    MODULE_OVERTRACKING,
 )
 
 # Config / options keys

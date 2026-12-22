@@ -33,6 +33,9 @@ from custom_components.energy_dashboard_toolbox.modules.base_fee.fee_calculator 
     hours_in_local_month,
 )
 from custom_components.energy_dashboard_toolbox.modules.cost_backfill.periods import PricePeriod
+from custom_components.energy_dashboard_toolbox.modules.overtracking.analyzer import (
+    find_overtracking_hours,
+)
 from custom_components.energy_dashboard_toolbox.modules.spike_cleaner.detector import (
     detect_anomalies,
 )
@@ -130,3 +133,22 @@ def test_price_period_off_peak_overnight() -> None:
     )
     assert p.price_for_hour(datetime(2026, 6, 1, 23, 0)) == (0.22, True)
     assert p.price_for_hour(datetime(2026, 6, 1, 14, 0)) == (0.35, False)
+
+
+def test_find_overtracking_hours_timing_shift() -> None:
+    t0 = 1700000000.0
+    t1 = t0 + 3600.0
+    items = find_overtracking_hours(
+        grid_deltas_by_id={"sensor.grid": {t0: 0.600, t1: 0.500}},
+        grid_units_by_id={"sensor.grid": "kWh"},
+        device_deltas_by_id={
+            "sensor.dishwasher": {t0: 490.0, t1: 100.0},
+            "sensor.fridge": {t0: 136.0, t1: 100.0},
+        },
+        device_units_by_id={"sensor.dishwasher": "Wh", "sensor.fridge": "Wh"},
+        primary_grid_id="sensor.grid",
+    )
+    assert len(items) == 1
+    assert round(items[0].over_kwh, 3) == 0.026
+    assert items[0].likely_timing_shift is True
+    assert items[0].top_device_id == "sensor.dishwasher"

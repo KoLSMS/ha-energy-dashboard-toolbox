@@ -36,6 +36,7 @@ from .const import (
     DOMAIN,
     ENERGY_TYPES,
     MODULE_BASE_FEE,
+    MODULE_OVERTRACKING,
     MODULE_SPIKE_CLEANER,
     REPAIR_STRATEGIES,
     STORAGE_SUBDIR,
@@ -72,6 +73,7 @@ from .modules.base_fee.fee_calculator import (
     period_for_day,
     validate_periods,
 )
+from .modules.overtracking.analyzer import find_overtracking_hours, kwh_to_unit
 from .modules.spike_cleaner.detector import detect_anomalies
 from .modules.spike_cleaner.planner import build_fix_plan
 
@@ -82,6 +84,23 @@ def _backup_dir(hass: HomeAssistant) -> Path:
 
 def _last_scan_path(hass: HomeAssistant) -> Path:
     return Path(hass.config.path(".storage", DOMAIN, "last_scan.json"))
+
+
+def _overtracking_path(hass: HomeAssistant) -> Path:
+    return Path(hass.config.path(".storage", DOMAIN, "overtracking_scan.json"))
+
+
+def _series_to_deltas(points) -> dict[float, float]:
+    """Convert ordered StatPoint series into {start_ts: positive_or_zero_delta} map."""
+    deltas: dict[float, float] = {}
+    ordered = sorted(points, key=lambda p: p.start_ts)
+    for idx in range(1, len(ordered)):
+        prev_s = ordered[idx - 1].sum
+        curr_s = ordered[idx].sum
+        if prev_s is None or curr_s is None:
+            continue
+        deltas[ordered[idx].start_ts] = curr_s - prev_s
+    return deltas
 
 
 def _ignored_path(hass: HomeAssistant) -> Path:
@@ -174,6 +193,9 @@ def async_register_websocket_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_base_fee_save)
     websocket_api.async_register_command(hass, ws_base_fee_delete)
     websocket_api.async_register_command(hass, ws_base_fee_backfill)
+    websocket_api.async_register_command(hass, ws_overtracking_scan)
+    websocket_api.async_register_command(hass, ws_overtracking_last_scan)
+    websocket_api.async_register_command(hass, ws_overtracking_fix)
 
 
 @websocket_api.require_admin
@@ -222,6 +244,9 @@ async def ws_overview(
             if not (e_id and c_id and e_id in ed_stat_ids and c_id in ed_cost_ids):
                 unlinked_fees.append(str(cfg.get("name") or fid))
 
+    over_scan = await hass.async_add_executor_job(_load_last_scan, _overtracking_path(hass))
+    over_count = len(over_scan.get("items") or []) if over_scan else 0
+
     options = _current_options(hass)
     connection.send_result(
         msg["id"],
@@ -235,6 +260,10 @@ async def ws_overview(
                 "scanned_at": scanned_at,
                 "anomaly_count": anomaly_count,
                 "by_statistic": by_stat,
+            },
+            "overtracking_summary": {
+                "scanned_at": over_scan.get("scanned_at") if over_scan else None,
+                "count": over_count,
             },
             "unlinked_base_fees": unlinked_fees,
         },
@@ -1152,3 +1181,204 @@ async def ws_base_fee_backfill(
     payload = result.as_dict()
     payload["backup_id"] = backup_id
     connection.send_result(msg["id"], payload)
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/overtracking_scan",
+    }
+)
+@websocket_api.async_response
+async def ws_overtracking_scan(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Scan hourly statistics to find hours where sum(devices) exceeds grid consumption."""
+    opts = _current_options(hass)
+    lookback = int(opts[CONF_DEFAULT_LOOKBACK_DAYS])
+    start_time = (
+        datetime.now(timezone.utc) - timedelta(days=lookback)
+        if lookback > 0
+        else None
+    )
+
+    ed_data = await async_get_energy_dashboard_data(hass)
+    entries = extract_source_entries(ed_data)
+    grid_ids = sorted({e["statistic_id"] for e in entries if e["category"] == "grid_from"})
+    device_ids = sorted(
+        {e["statistic_id"] for e in entries if e["category"] == "device_consumption"}
+    )
+
+    if not grid_ids or not device_ids:
+        payload = {
+            "scanned_at": datetime.now(timezone.utc).isoformat(),
+            "grid_count": len(grid_ids),
+            "device_count": len(device_ids),
+            "item_count": 0,
+            "items": [],
+        }
+        await hass.async_add_executor_job(_save_last_scan, _overtracking_path(hass), payload)
+        connection.send_result(msg["id"], payload)
+        return
+
+    all_ids = sorted(set(grid_ids) | set(device_ids))
+    series_map = await async_load_statistics_series(
+        hass, all_ids, start_time=start_time, table=TABLE_STATISTICS
+    )
+
+    grid_deltas = {sid: _series_to_deltas(series_map[sid].points) for sid in grid_ids if sid in series_map}
+    grid_units = {sid: series_map[sid].unit_of_measurement for sid in grid_ids if sid in series_map}
+    dev_deltas = {sid: _series_to_deltas(series_map[sid].points) for sid in device_ids if sid in series_map}
+    dev_units = {sid: series_map[sid].unit_of_measurement for sid in device_ids if sid in series_map}
+
+    found = find_overtracking_hours(
+        grid_deltas_by_id=grid_deltas,
+        grid_units_by_id=grid_units,
+        device_deltas_by_id=dev_deltas,
+        device_units_by_id=dev_units,
+        primary_grid_id=grid_ids[0],
+    )
+    items = [item.to_dict() for item in found]
+    payload = {
+        "scanned_at": datetime.now(timezone.utc).isoformat(),
+        "grid_count": len(grid_ids),
+        "device_count": len(device_ids),
+        "item_count": len(items),
+        "items": items,
+    }
+    await hass.async_add_executor_job(_save_last_scan, _overtracking_path(hass), payload)
+    connection.send_result(msg["id"], payload)
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/overtracking_last_scan",
+    }
+)
+@websocket_api.async_response
+async def ws_overtracking_last_scan(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Return the persisted result of the last over-tracking scan."""
+    data = await hass.async_add_executor_job(_load_last_scan, _overtracking_path(hass))
+    connection.send_result(msg["id"], {"scan": data})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/overtracking_fix",
+        vol.Required("start_timestamps"): [vol.Coerce(float)],
+    }
+)
+@websocket_api.async_response
+async def ws_overtracking_fix(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Shift over-tracked kWh between hour t and hour t+1 on the primary grid sensor."""
+    ot_path = _overtracking_path(hass)
+    scan = await hass.async_add_executor_job(_load_last_scan, ot_path)
+    if not scan or not isinstance(scan.get("items"), list):
+        connection.send_error(msg["id"], "not_found", "No over-tracking scan found. Run a check first.")
+        return
+
+    target_set = {round(float(ts), 3) for ts in msg["start_timestamps"]}
+    to_fix = [
+        item
+        for item in scan["items"]
+        if round(float(item.get("start_ts", 0)), 3) in target_set
+    ]
+    if not to_fix:
+        connection.send_result(msg["id"], {"applied": 0, "backup_id": None, "scan": scan})
+        return
+
+    backup_entries: list[BackupEntry] = []
+    for item in to_fix:
+        sid = str(item["grid_statistic_id"])
+        unit = item.get("grid_unit")
+        start_ts = float(item["start_ts"])
+        next_ts = float(item.get("next_ts", start_ts + 3600.0))
+        adj = round(kwh_to_unit(float(item["over_kwh"]), unit), 6)
+        if abs(adj) <= 0:
+            continue
+        # Shift +adj into hour t and -adj out of hour t+1 so cumulative total stays exact
+        backup_entries.append(
+            BackupEntry(
+                statistic_id=sid,
+                table=TABLE_STATISTICS,
+                unit_of_measurement=unit,
+                start_ts=start_ts,
+                old_state=None,
+                new_state=None,
+                old_sum=None,
+                applied_adjustment=adj,
+                state_updated=False,
+            )
+        )
+        backup_entries.append(
+            BackupEntry(
+                statistic_id=sid,
+                table=TABLE_STATISTICS,
+                unit_of_measurement=unit,
+                start_ts=next_ts,
+                old_state=None,
+                new_state=None,
+                old_sum=None,
+                applied_adjustment=-adj,
+                state_updated=False,
+            )
+        )
+
+    opts = _current_options(hass)
+    backup_dir = _backup_dir(hass)
+    record = await hass.async_add_executor_job(
+        lambda: create_backup(
+            backup_dir,
+            module=MODULE_OVERTRACKING,
+            strategy="shift_next_hour",
+            update_state=False,
+            entries=backup_entries,
+        )
+    )
+
+    for entry in backup_entries:
+        apply_sum_adjustment(
+            hass,
+            statistic_id=entry.statistic_id,
+            start_ts=entry.start_ts,
+            adjustment=entry.applied_adjustment,
+            unit_of_measurement=entry.unit_of_measurement,
+        )
+
+    await hass.async_add_executor_job(
+        lambda: prune_backups(
+            backup_dir,
+            max_count=opts[CONF_BACKUP_RETENTION_COUNT],
+            max_age_days=opts[CONF_BACKUP_RETENTION_DAYS],
+        )
+    )
+
+    remaining = [
+        item
+        for item in scan["items"]
+        if round(float(item.get("start_ts", 0)), 3) not in target_set
+    ]
+    scan["items"] = remaining
+    scan["item_count"] = len(remaining)
+    await hass.async_add_executor_job(_save_last_scan, ot_path, scan)
+
+    connection.send_result(
+        msg["id"],
+        {
+            "applied": len(to_fix),
+            "backup_id": record.backup_id,
+            "scan": scan,
+        },
+    )

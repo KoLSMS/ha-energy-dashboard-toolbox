@@ -8,6 +8,7 @@ const STRINGS = {
     tabs: {
       overview: "Overview",
       spike_cleaner: "Statistics Cleanup",
+      overtracking: "Fix Over-tracking",
       cost_backfill: "Historic Costs",
       base_fee: "Base Fees",
       backups: "Backups & Undo",
@@ -23,6 +24,8 @@ const STRINGS = {
     hintAnomaliesMany: "{n} issues in statistics →",
     hintFeesOne: "1 base fee not linked →",
     hintFeesMany: "{n} base fees not linked →",
+    hintOverOne: "1 over-tracked hour →",
+    hintOverMany: "{n} over-tracked hours →",
     healthTitle: "Energy Dashboard Overview",
     colCategory: "Category",
     colCount: "Sensors",
@@ -54,6 +57,7 @@ const STRINGS = {
     modules: {
       manual: "Manual",
       spike_cleaner: "Statistics Cleanup",
+      overtracking: "Fix Over-tracking",
       cost_backfill: "Historic Costs",
       base_fee: "Base Fees",
     },
@@ -62,7 +66,23 @@ const STRINGS = {
       remove_spike: "Bad reading removed",
       interpolate: "Filled from neighbors",
       accept_reset: "Reset accepted",
+      shift_next_hour: "Shifted to balance hour",
     },
+    otTitle: "Fix Over-tracking",
+    otIntro: "Finds hours where your individual devices together report more energy than your main grid meter (grey negative bar in the Energy Dashboard). Fixing shifts the difference cleanly into the next hour so no kWh is lost and daily/monthly totals stay 100% exact.",
+    otScanBtn: "Check over-tracking",
+    otFound: "over-tracked hour(s) found across",
+    otAllClean: "No over-tracked hours found — everything matches cleanly.",
+    otApplyBtn: "Balance selected (with undo backup)",
+    otConfirm: "Balance {n} selected hour(s) by shifting the difference cleanly to the next hour? An undo backup will be saved first.",
+    otApplied: "Balanced {n} hour(s). Backup: {id}",
+    otColGrid: "Grid meter",
+    otColDevices: "Devices sum",
+    otColOver: "Over-tracked",
+    otColTopDev: "Largest device",
+    otColHint: "Note",
+    otShiftLikely: "Likely timing offset",
+    otCheckDouble: "Check duplicate plug",
     noIssues: "No issues detected.",
     scanTitle: "Statistics Cleanup",
     scanIntro: "Checks all sensors in your Energy Dashboard (entire history) for unusual values such as sudden jumps, brief drops to 0, or backwards drops. Scanning does not change any data.",
@@ -183,6 +203,7 @@ const STRINGS = {
     tabs: {
       overview: "Übersicht",
       spike_cleaner: "Statistik-Bereinigung",
+      overtracking: "Übererfassung beheben",
       cost_backfill: "Historische Kosten",
       base_fee: "Grundgebühren",
       backups: "Backups & Undo",
@@ -198,6 +219,8 @@ const STRINGS = {
     hintAnomaliesMany: "{n} Auffälligkeiten in Statistiken →",
     hintFeesOne: "1 Grundgebühr nicht verknüpft →",
     hintFeesMany: "{n} Grundgebühren nicht verknüpft →",
+    hintOverOne: "1 Stunde mit Übererfassung →",
+    hintOverMany: "{n} Stunden mit Übererfassung →",
     healthTitle: "Energiedashboard-Übersicht",
     colCategory: "Kategorie",
     colCount: "Sensoren",
@@ -229,6 +252,7 @@ const STRINGS = {
     modules: {
       manual: "Manuell",
       spike_cleaner: "Statistik-Bereinigung",
+      overtracking: "Übererfassung beheben",
       cost_backfill: "Historische Kosten",
       base_fee: "Grundgebühren",
     },
@@ -237,7 +261,23 @@ const STRINGS = {
       remove_spike: "Fehlmessung entfernt",
       interpolate: "Aus Nachbarstunden ersetzt",
       accept_reset: "Reset akzeptiert",
+      shift_next_hour: "Mit Folgestunde ausgeglichen",
     },
+    otTitle: "Übererfassung beheben",
+    otIntro: "Findet Stunden, in denen deine Einzelgeräte zusammen mehr Strom melden als dein Hauptzähler (der graue Balken nach unten im Energiedashboard). Beim Beheben wird die Differenz sauber zwischen der Stunde und der Folgestunde ausgeglichen – es geht keine einzige kWh verloren.",
+    otScanBtn: "Übererfassung prüfen",
+    otFound: "Stunde(n) mit Übererfassung gefunden in",
+    otAllClean: "Keine Übererfassung gefunden – alle Stunden passen sauber zusammen.",
+    otApplyBtn: "Ausgewählte ausgleichen (mit Sicherung)",
+    otConfirm: "{n} ausgewählte Stunde(n) sauber mit der Folgestunde ausgleichen? Vorher wird automatisch eine Sicherung abgelegt.",
+    otApplied: "{n} Stunde(n) ausgeglichen. Sicherung: {id}",
+    otColGrid: "Hauptzähler",
+    otColDevices: "Geräte gesamt",
+    otColOver: "Übererfassung",
+    otColTopDev: "Größter Verbraucher",
+    otColHint: "Einschätzung",
+    otShiftLikely: "Wahrscheinlich Zeitversatz",
+    otCheckDouble: "Steckdose prüfen",
     noIssues: "Keine Auffälligkeiten gefunden.",
     scanTitle: "Statistik-Bereinigung",
     scanIntro: "Prüft alle Sensoren deines Energiedashboards (gesamte Vergangenheit) auf ungewöhnliche Werte wie plötzliche Sprünge, kurzes Zurückfallen auf 0 oder Rückwärtssprünge. Beim Prüfen wird noch nichts verändert.",
@@ -367,6 +407,9 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this._selectedIgnored = new Set();
     this._showIgnored = false;
     this._selected = new Set();
+    this._otScan = null;
+    this._otLoaded = false;
+    this._otSelected = new Set();
     this._backups = [];
     this._expandedBackups = new Set();
     this._expandedCategories = new Set();
@@ -714,7 +757,133 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     if (tab === "overview") this._loadOverview();
     if (tab === "base_fee") this._loadBaseFees();
     if (tab === "spike_cleaner" && !this._scanLoaded) this._loadLastScan();
+    if (tab === "overtracking" && !this._otLoaded) this._loadLastOvertracking();
     this._render();
+  }
+
+  async _loadLastOvertracking() {
+    this._otLoaded = true;
+    try {
+      const res = await this._hass.callWS({
+        type: "energy_dashboard_toolbox/overtracking_last_scan",
+      });
+      if (res && res.scan) {
+        this._otScan = res.scan;
+        this._otSelected = new Set((this._otScan.items || []).map((i) => String(i.start_ts)));
+      }
+    } catch {
+      // ignore if unavailable
+    }
+    this._render();
+  }
+
+  async _runOvertrackingScan() {
+    this._busy = true;
+    this._render();
+    try {
+      this._otScan = await this._hass.callWS({
+        type: "energy_dashboard_toolbox/overtracking_scan",
+      });
+      this._otSelected = new Set((this._otScan.items || []).map((i) => String(i.start_ts)));
+      await this._loadOverview();
+    } catch (err) {
+      this._showToast(err.message || String(err), true);
+    } finally {
+      this._busy = false;
+      this._render();
+    }
+  }
+
+  async _applyOvertrackingFix() {
+    const t = this._t();
+    if (!this._otSelected.size) return;
+    if (!window.confirm(t.otConfirm.replace("{n}", String(this._otSelected.size)))) return;
+    const start_timestamps = Array.from(this._otSelected).map((v) => Number(v));
+    this._busy = true;
+    this._render();
+    try {
+      const res = await this._hass.callWS({
+        type: "energy_dashboard_toolbox/overtracking_fix",
+        start_timestamps,
+      });
+      this._otScan = res.scan || this._otScan;
+      this._otSelected = new Set(((this._otScan && this._otScan.items) || []).map((i) => String(i.start_ts)));
+      this._showToast(
+        t.otApplied.replace("{n}", String(res.applied)).replace("{id}", res.backup_id || "")
+      );
+      await this._loadOverview();
+    } catch (err) {
+      this._showToast(err.message || String(err), true);
+    } finally {
+      this._busy = false;
+      this._render();
+    }
+  }
+
+  _renderOvertracking(t) {
+    if (!this._otScan) {
+      return `
+        <div class="card">
+          <h3>${t.otTitle}</h3>
+          <p class="muted" style="margin-top:0;max-width:700px">${this._esc(t.otIntro)}</p>
+          <button class="btn primary" id="btn-ot-scan" ${this._busy ? "disabled" : ""}>${this._busy ? t.scanning : t.otScanBtn}</button>
+        </div>
+      `;
+    }
+    const items = this._otScan.items || [];
+    const scannedAt = this._otScan.scanned_at
+      ? new Date(this._otScan.scanned_at).toLocaleString(this._hass?.language || "en")
+      : null;
+    const fmtKwh = (v) => `${Number(v).toLocaleString(this._hass?.language || "en", { minimumFractionDigits: 3, maximumFractionDigits: 3 })} kWh`;
+    return `
+      <div class="card">
+        <h3 style="margin-bottom:4px">${t.otTitle}</h3>
+        <p class="muted" style="margin:0 0 14px">
+          ${scannedAt ? `${t.lastScanned}: <strong>${this._esc(scannedAt)}</strong> · ` : ""}${items.length} ${t.otFound} ${this._otScan.device_count || 0} ${t.statsUnit}.
+        </p>
+        ${items.length === 0 ? `
+          <div class="preview-box" style="margin-bottom:12px">${this._esc(t.otAllClean)}</div>
+          <button class="btn primary" id="btn-ot-scan" ${this._busy ? "disabled" : ""}>${this._busy ? t.scanning : t.rescanBtn}</button>
+        ` : `
+          <div class="toolbar">
+            <button class="btn" id="btn-ot-scan" ${this._busy ? "disabled" : ""}>${this._busy ? t.scanning : t.rescanBtn}</button>
+            <button class="btn primary" id="btn-ot-fix" ${this._busy || !this._otSelected.size ? "disabled" : ""}>${t.otApplyBtn} (${this._otSelected.size})</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th><input type="checkbox" id="chk-all-ot" ${items.length > 0 && this._otSelected.size === items.length ? "checked" : ""} title="Select all / none"/></th>
+                  <th>${t.colTime}</th>
+                  <th>${t.otColGrid}</th>
+                  <th>${t.otColDevices}</th>
+                  <th>${t.otColOver}</th>
+                  <th>${t.otColTopDev}</th>
+                  <th>${t.otColHint}</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${items.map((it) => {
+                  const key = String(it.start_ts);
+                  const checked = this._otSelected.has(key) ? "checked" : "";
+                  return `
+                    <tr>
+                      <td><input type="checkbox" class="ot-chk" data-key="${this._esc(key)}" ${checked}/></td>
+                      <td class="mono">${this._esc(this._fmtTs(it.start_ts))}</td>
+                      <td class="mono">${this._esc(fmtKwh(it.grid_kwh))}</td>
+                      <td class="mono">${this._esc(fmtKwh(it.devices_kwh))}</td>
+                      <td class="mono" style="color:#db4437">-${this._esc(fmtKwh(it.over_kwh))}</td>
+                      <td>${it.top_device_id ? `${this._sensorCell(it.top_device_id)} <span class="muted">(${this._esc(fmtKwh(it.top_device_kwh))})</span>` : "—"}</td>
+                      <td><span class="badge ${it.likely_timing_shift ? "info" : "warn"}">${this._esc(it.likely_timing_shift ? t.otShiftLikely : t.otCheckDouble)}</span></td>
+                    </tr>
+                  `;
+                }).join("")}
+              </tbody>
+            </table>
+          </div>
+        `}
+      </div>
+    `;
   }
 
   async _loadLastScan() {
@@ -1043,7 +1212,8 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     const unlinkedFees = Array.isArray(this._overview?.unlinked_base_fees)
       ? this._overview.unlinked_base_fees
       : [];
-    const totalHints = issues.length + anomalyCount + unlinkedFees.length;
+    const overCount = Number(this._overview?.overtracking_summary?.count || 0);
+    const totalHints = issues.length + anomalyCount + unlinkedFees.length + overCount;
     const moodColor = totalHints === 0 ? "#4caf50" : totalHints <= 10 ? "#ff9800" : "#db4437";
     const moodMouth = totalHints === 0
       ? `<path d="M8 14s1.5 2 4 2 4-2 4-2" />`
@@ -1067,6 +1237,15 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           unlinkedFees.length === 1
             ? t.hintFeesOne
             : t.hintFeesMany.replace("{n}", String(unlinkedFees.length))
+        )}</button>`
+      );
+    }
+    if (overCount > 0) {
+      hintLinks.push(
+        `<button class="hint-link-btn" data-goto-ot="1">${this._esc(
+          overCount === 1
+            ? t.hintOverOne
+            : t.hintOverMany.replace("{n}", String(overCount))
         )}</button>`
       );
     }
@@ -1445,6 +1624,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     let body = "";
     if (this._tab === "overview") body = this._renderOverview(t);
     else if (this._tab === "spike_cleaner") body = this._renderSpikeCleaner(t);
+    else if (this._tab === "overtracking") body = this._renderOvertracking(t);
     else if (this._tab === "cost_backfill") body = `<div class="card"><h3>${t.costRoadmapTitle}</h3><p class="muted">${t.costRoadmapBody}</p></div>`;
     else if (this._tab === "base_fee") body = this._renderBaseFees(t);
     else if (this._tab === "backups") body = this._renderBackups(t);
@@ -1531,7 +1711,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.2.0-alpha.26")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.3.0-alpha.1")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       <div class="tabs">
@@ -1614,6 +1794,30 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     });
     this.shadowRoot.querySelectorAll("[data-goto-fees]").forEach((btn) => {
       btn.addEventListener("click", () => this._switchTab("base_fee"));
+    });
+    this.shadowRoot.querySelectorAll("[data-goto-ot]").forEach((btn) => {
+      btn.addEventListener("click", () => this._switchTab("overtracking"));
+    });
+    const otScanBtn = this.shadowRoot.querySelector("#btn-ot-scan");
+    if (otScanBtn) otScanBtn.addEventListener("click", () => this._runOvertrackingScan());
+    const otFixBtn = this.shadowRoot.querySelector("#btn-ot-fix");
+    if (otFixBtn) otFixBtn.addEventListener("click", () => this._applyOvertrackingFix());
+    const chkAllOt = this.shadowRoot.querySelector("#chk-all-ot");
+    if (chkAllOt) {
+      const items = this._otScan?.items || [];
+      chkAllOt.indeterminate = this._otSelected.size > 0 && this._otSelected.size < items.length;
+      chkAllOt.addEventListener("change", (e) => {
+        if (e.target.checked) this._otSelected = new Set(items.map((i) => String(i.start_ts)));
+        else this._otSelected = new Set();
+        this._render();
+      });
+    }
+    this.shadowRoot.querySelectorAll(".ot-chk").forEach((chk) => {
+      chk.addEventListener("change", (e) => {
+        if (e.target.checked) this._otSelected.add(e.target.dataset.key);
+        else this._otSelected.delete(e.target.dataset.key);
+        this._render();
+      });
     });
     this.shadowRoot.querySelectorAll("[data-open-energy]").forEach((btn) => {
       btn.addEventListener("click", () => {

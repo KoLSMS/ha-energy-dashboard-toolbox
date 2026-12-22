@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.3.0-alpha.1 (2026-12-22)
+
+### Added
+- **New tab: Fix Over-tracking / Übererfassung beheben** — detects hourly intervals where total individual device consumption exceeds the main grid meter (grey negative bar in Home Assistant's Energy Dashboard).
+  - Clean 2-step flow (**Check over-tracking** → review results with **friendly sensor names**, localized timestamps, largest device, and timing-offset vs. duplicate-plug hint).
+  - Lossless hour-boundary balance fix: shifts the difference between hour `t` and hour `t+1` on the primary grid meter so **no kWh is lost** and total daily/monthly/yearly consumption stays 100% exact.
+  - Full atomic backup support in **Backups & Undo** (`shift_next_hour`), persistent scan storage, select-all checkbox, and direct integration into the **Overview Hints** card.
+- Unit test for `find_overtracking_hours` (including `Wh` → `kWh` normalization and timing-shift detection).
+
 ## v0.2.0-alpha.26 (2026-12-22)
 
 ### Changed

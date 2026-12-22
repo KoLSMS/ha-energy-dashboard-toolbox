@@ -27,6 +27,7 @@ body:
       options:
         - Overview
         - Statistics Cleanup
+        - Fix Over-tracking
         - Historic Costs
         - Base Fees
         - Backups & Undo
