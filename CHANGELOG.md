@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.0-alpha.20 (2026-12-22)
+
+### Changed
+- **Unified Overview Hints card:** Removed the separate top banner for unlinked base fees. The **Hints / Hinweise** KPI card now counts all open items together (statistics issues + unlinked base fees + health hints) and displays individual clickable links directly underneath that jump straight to **Statistics Cleanup** or **Base Fees**.
+
 ## v0.2.0-alpha.19 (2026-12-22)
 
 ### Changed

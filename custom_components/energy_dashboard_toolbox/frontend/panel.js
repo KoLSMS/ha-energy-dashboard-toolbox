@@ -19,6 +19,10 @@ const STRINGS = {
     kpiFixLink: "Review & fix →",
     issuesCountOne: "1 issue",
     issuesCountMany: "{n} issues",
+    hintAnomaliesOne: "1 issue in statistics →",
+    hintAnomaliesMany: "{n} issues in statistics →",
+    hintFeesOne: "1 base fee not linked →",
+    hintFeesMany: "{n} base fees not linked →",
     healthTitle: "Energy Dashboard Overview",
     colCategory: "Category",
     colCount: "Sensors",
@@ -183,6 +187,10 @@ const STRINGS = {
     kpiFixLink: "Prüfen & beheben →",
     issuesCountOne: "1 Auffälligkeit",
     issuesCountMany: "{n} Auffälligkeiten",
+    hintAnomaliesOne: "1 Auffälligkeit in Statistiken →",
+    hintAnomaliesMany: "{n} Auffälligkeiten in Statistiken →",
+    hintFeesOne: "1 Grundgebühr nicht verknüpft →",
+    hintFeesMany: "{n} Grundgebühren nicht verknüpft →",
     healthTitle: "Energiedashboard-Übersicht",
     colCategory: "Kategorie",
     colCount: "Sensoren",
@@ -903,7 +911,10 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     const scanSummary = this._overview?.last_scan_summary || { anomaly_count: 0, by_statistic: {} };
     const anomalyCount = Number(scanSummary.anomaly_count || 0);
     const byStat = scanSummary.by_statistic || {};
-    const totalHints = issues.length + anomalyCount;
+    const unlinkedFees = Array.isArray(this._overview?.unlinked_base_fees)
+      ? this._overview.unlinked_base_fees
+      : [];
+    const totalHints = issues.length + anomalyCount + unlinkedFees.length;
     const moodColor = totalHints === 0 ? "#4caf50" : totalHints <= 10 ? "#ff9800" : "#db4437";
     const moodMouth = totalHints === 0
       ? `<path d="M8 14s1.5 2 4 2 4-2 4-2" />`
@@ -911,12 +922,25 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         ? `<line x1="8" y1="15" x2="16" y2="15" />`
         : `<path d="M8 16s1.5-2 4-2 4 2 4 2" />`;
     const moodSvg = `<svg class="mood-icon" viewBox="0 0 24 24" fill="none" stroke="${moodColor}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /><circle cx="9" cy="9.5" r="0.8" fill="${moodColor}" stroke="none" /><circle cx="15" cy="9.5" r="0.8" fill="${moodColor}" stroke="none" />${moodMouth}</svg>`;
-    const unlinkedFees = Array.isArray(this._overview?.unlinked_base_fees)
-      ? this._overview.unlinked_base_fees
-      : [];
-    const unlinkedBannerText = unlinkedFees.length === 1
-      ? t.feeUnlinkedBannerOne.replace("{names}", unlinkedFees.join(", "))
-      : t.feeUnlinkedBannerMany.replace("{n}", String(unlinkedFees.length)).replace("{names}", unlinkedFees.join(", "));
+    const hintLinks = [];
+    if (anomalyCount > 0) {
+      hintLinks.push(
+        `<button class="hint-link-btn" data-goto-cleanup="1">${this._esc(
+          anomalyCount === 1
+            ? t.hintAnomaliesOne
+            : t.hintAnomaliesMany.replace("{n}", String(anomalyCount))
+        )}</button>`
+      );
+    }
+    if (unlinkedFees.length > 0) {
+      hintLinks.push(
+        `<button class="hint-link-btn" data-goto-fees="1">${this._esc(
+          unlinkedFees.length === 1
+            ? t.hintFeesOne
+            : t.hintFeesMany.replace("{n}", String(unlinkedFees.length))
+        )}</button>`
+      );
+    }
     const categoryOrder = [
       "grid_from",
       "grid_to",
@@ -935,25 +959,16 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     }
 
     return `
-      ${unlinkedFees.length > 0 ? `
-        <div class="preview-box warn" style="margin-top:0;margin-bottom:16px">
-          <div><strong>${this._esc(unlinkedBannerText)}</strong></div>
-          <div class="header-actions" style="margin-top:8px">
-            <button class="btn" data-goto-fees="1">${this._esc(t.goToBaseFeesBtn)}</button>
-            <button class="btn primary" data-open-energy="1">${this._esc(t.openEnergySettingsBtn)}</button>
-          </div>
-        </div>
-      ` : ""}
       <div class="grid">
         <div class="kpi"><div class="kpi-label">${t.kpiSources}</div><div class="kpi-val">${sources.length}</div></div>
         <div class="kpi"><div class="kpi-label">${t.kpiBackups}</div><div class="kpi-val">${this._overview?.backup_count ?? 0}</div></div>
-        <div class="kpi ${anomalyCount > 0 ? "kpi-clickable" : ""}" ${anomalyCount > 0 ? `id="kpi-hints"` : ""}>
+        <div class="kpi">
           <div class="kpi-label">${t.kpiIssues}</div>
           <div class="kpi-val-row">
             <span class="kpi-val" style="color:${moodColor}">${totalHints}</span>
             ${moodSvg}
           </div>
-          ${anomalyCount > 0 ? `<div class="kpi-link">${this._esc(t.kpiFixLink)}</div>` : ""}
+          ${hintLinks.length ? `<div class="hint-links">${hintLinks.join("")}</div>` : ""}
         </div>
       </div>
       <div class="card">
@@ -1284,6 +1299,9 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         .kpi-clickable { cursor: pointer; transition: border-color 0.15s ease; }
         .kpi-clickable:hover { border-color: #ff9800; }
         .kpi-link { font-size: 12px; color: var(--primary-color); margin-top: 4px; font-weight: 500; }
+        .hint-links { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; margin-top: 6px; }
+        .hint-link-btn { background: none; border: none; padding: 0; color: var(--primary-color); font-size: 12px; font-weight: 500; cursor: pointer; text-align: left; }
+        .hint-link-btn:hover { text-decoration: underline; }
         .badge-btn { border: none; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; cursor: pointer; background: rgba(255,152,0,0.18); color: #ff9800; }
         .badge-btn:hover { background: rgba(255,152,0,0.3); }
         h3, h4 { margin: 0 0 12px; font-weight: 500; }
@@ -1341,7 +1359,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.2.0-alpha.19")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.2.0-alpha.20")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       <div class="tabs">
