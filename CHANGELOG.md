@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.0-alpha.21 (2026-12-22)
+
+### Added
+- **Ignore / exclude anomalies:** Added **Ignore selected / Ausgewählte ignorieren** in **Statistics Cleanup** (`energy_dashboard_toolbox/spike_ignore` & `spike_unignore`). Ignored entries are persisted under `/config/.storage/energy_dashboard_toolbox/ignored_anomalies.json`, excluded from future scans and the Overview **Hints** counter/mood icon, and can be restored anytime from the collapsible **Ignored items / Ignorierte Einträge** list underneath.
+
 ## v0.2.0-alpha.20 (2026-12-22)
 
 ### Changed

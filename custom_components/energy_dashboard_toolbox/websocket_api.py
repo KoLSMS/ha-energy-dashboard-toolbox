@@ -84,6 +84,32 @@ def _last_scan_path(hass: HomeAssistant) -> Path:
     return Path(hass.config.path(".storage", DOMAIN, "last_scan.json"))
 
 
+def _ignored_path(hass: HomeAssistant) -> Path:
+    return Path(hass.config.path(".storage", DOMAIN, "ignored_anomalies.json"))
+
+
+def _load_ignored(path: Path) -> list[dict[str, Any]]:
+    if not path.is_file():
+        return []
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def _save_ignored(path: Path, items: list[dict[str, Any]]) -> None:
+    _atomic_write_json(path, items)  # type: ignore[arg-type]
+
+
+def _ignored_key_set(items: list[dict[str, Any]]) -> set[tuple[str, float]]:
+    return {
+        (str(i.get("statistic_id") or ""), round(float(i.get("start_ts", 0)), 3))
+        for i in items
+        if isinstance(i, dict)
+    }
+
+
 def _save_last_scan(path: Path, payload: dict[str, Any]) -> None:
     _atomic_write_json(path, payload)
 
@@ -135,6 +161,8 @@ def async_register_websocket_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_overview)
     websocket_api.async_register_command(hass, ws_spike_scan)
     websocket_api.async_register_command(hass, ws_spike_last_scan)
+    websocket_api.async_register_command(hass, ws_spike_ignore)
+    websocket_api.async_register_command(hass, ws_spike_unignore)
     websocket_api.async_register_command(hass, ws_spike_fix)
     websocket_api.async_register_command(hass, ws_backups_list)
     websocket_api.async_register_command(hass, ws_backup_details)
@@ -257,8 +285,12 @@ async def ws_spike_scan(
         all_anomalies.extend(found)
 
     plan = build_fix_plan(all_anomalies, points_by_id, strategy=strategy)
+    ignored_items = await hass.async_add_executor_job(_load_ignored, _ignored_path(hass))
+    ignored_keys = _ignored_key_set(ignored_items)
     serialized_plan = []
     for item in plan:
+        if (item.statistic_id, round(item.start_ts, 3)) in ignored_keys:
+            continue
         row = item.to_dict()
         row["local_time"] = _format_local_time(item.start_ts)
         serialized_plan.append(row)
@@ -268,7 +300,7 @@ async def ws_spike_scan(
         "scanned_statistics": len(series_map),
         "lookback_days": lookback,
         "strategy": strategy,
-        "anomaly_count": len(all_anomalies),
+        "anomaly_count": len(serialized_plan),
         "plan": serialized_plan,
     }
     await hass.async_add_executor_job(_save_last_scan, _last_scan_path(hass), payload)
@@ -287,9 +319,118 @@ async def ws_spike_last_scan(
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    """Return the persisted result of the most recent scan, if any."""
+    """Return the persisted result of the most recent scan and ignored items."""
     data = await hass.async_add_executor_job(_load_last_scan, _last_scan_path(hass))
-    connection.send_result(msg["id"], {"scan": data})
+    ignored = await hass.async_add_executor_job(_load_ignored, _ignored_path(hass))
+    connection.send_result(msg["id"], {"scan": data, "ignored": ignored})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/spike_ignore",
+        vol.Required("targets"): [
+            vol.Schema(
+                {
+                    vol.Required("statistic_id"): str,
+                    vol.Required("start_ts"): vol.Coerce(float),
+                }
+            )
+        ],
+    }
+)
+@websocket_api.async_response
+async def ws_spike_ignore(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Persistently ignore selected anomalies so they no longer appear as issues."""
+    target_keys = {(t["statistic_id"], round(float(t["start_ts"]), 3)) for t in msg["targets"]}
+    last_path = _last_scan_path(hass)
+    ign_path = _ignored_path(hass)
+
+    prev_scan = await hass.async_add_executor_job(_load_last_scan, last_path)
+    ignored = await hass.async_add_executor_job(_load_ignored, ign_path)
+    existing_keys = _ignored_key_set(ignored)
+    now_iso = datetime.now(timezone.utc).isoformat()
+
+    row_lookup: dict[tuple[str, float], dict[str, Any]] = {}
+    if prev_scan and isinstance(prev_scan.get("plan"), list):
+        for row in prev_scan["plan"]:
+            key = (str(row.get("statistic_id") or ""), round(float(row.get("start_ts", 0)), 3))
+            row_lookup[key] = row
+
+    added = 0
+    for key in sorted(target_keys):
+        if key in existing_keys:
+            continue
+        src = row_lookup.get(key, {})
+        ignored.append(
+            {
+                "statistic_id": key[0],
+                "start_ts": float(src.get("start_ts", key[1])),
+                "local_time": src.get("local_time") or _format_local_time(key[1]),
+                "anomaly_type": src.get("anomaly_type") or "",
+                "delta_sum": src.get("delta_sum"),
+                "unit_of_measurement": src.get("unit_of_measurement"),
+                "ignored_at": now_iso,
+            }
+        )
+        existing_keys.add(key)
+        added += 1
+
+    await hass.async_add_executor_job(_save_ignored, ign_path, ignored)
+
+    if prev_scan and isinstance(prev_scan.get("plan"), list):
+        remaining = [
+            row
+            for row in prev_scan["plan"]
+            if (str(row.get("statistic_id") or ""), round(float(row.get("start_ts", 0)), 3))
+            not in target_keys
+        ]
+        prev_scan["plan"] = remaining
+        prev_scan["anomaly_count"] = len(remaining)
+        await hass.async_add_executor_job(_save_last_scan, last_path, prev_scan)
+
+    connection.send_result(
+        msg["id"],
+        {"added": added, "scan": prev_scan, "ignored": ignored},
+    )
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/spike_unignore",
+        vol.Optional("statistic_id"): str,
+        vol.Optional("start_ts"): vol.Coerce(float),
+        vol.Optional("all", default=False): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_spike_unignore(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Restore one or all previously ignored anomalies."""
+    ign_path = _ignored_path(hass)
+    ignored = await hass.async_add_executor_job(_load_ignored, ign_path)
+
+    if msg.get("all"):
+        updated: list[dict[str, Any]] = []
+    else:
+        target_key = (str(msg.get("statistic_id") or ""), round(float(msg.get("start_ts", 0)), 3))
+        updated = [
+            row
+            for row in ignored
+            if (str(row.get("statistic_id") or ""), round(float(row.get("start_ts", 0)), 3))
+            != target_key
+        ]
+
+    await hass.async_add_executor_job(_save_ignored, ign_path, updated)
+    connection.send_result(msg["id"], {"ignored": updated})
 
 
 @websocket_api.require_admin

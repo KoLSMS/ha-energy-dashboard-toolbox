@@ -71,6 +71,11 @@ const STRINGS = {
     scanning: "Checking...",
     strategyLabel: "How to fix",
     applySelected: "Fix selected (with undo backup)",
+    ignoreSelected: "Ignore selected",
+    ignoredTitle: "Ignored items",
+    unignoreBtn: "Show again",
+    ignoredToast: "Ignored {n} item(s). They will no longer count as issues.",
+    unignoredToast: "Item restored. Run 'Check again' to include it in the list.",
     updateStateLabel: "Also fix the wrong meter reading",
     foundAnomalies: "issues found in",
     lastScanned: "Last checked",
@@ -239,6 +244,11 @@ const STRINGS = {
     scanning: "Wird geprüft...",
     strategyLabel: "Korrektur",
     applySelected: "Ausgewählte korrigieren (mit Sicherung)",
+    ignoreSelected: "Ausgewählte ignorieren",
+    ignoredTitle: "Ignorierte Einträge",
+    unignoreBtn: "Wieder anzeigen",
+    ignoredToast: "{n} Eintrag/Einträge ignoriert. Sie zählen nicht mehr als Hinweis.",
+    unignoredToast: "Eintrag wieder freigegeben. Starte „Erneut prüfen“, um ihn wieder zu sehen.",
     updateStateLabel: "Falschen Zählerstand ebenfalls korrigieren",
     foundAnomalies: "Auffälligkeiten gefunden in",
     lastScanned: "Zuletzt geprüft",
@@ -348,6 +358,8 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this._overview = null;
     this._scanResult = null;
     this._scanLoaded = false;
+    this._ignored = [];
+    this._showIgnored = false;
     this._selected = new Set();
     this._backups = [];
     this._expandedBackups = new Set();
@@ -437,6 +449,55 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       this._selected = new Set(
         (this._scanResult.plan || []).map((p) => `${p.statistic_id}|${p.start_ts}`)
       );
+    } catch (err) {
+      this._showToast(err.message || String(err), true);
+    } finally {
+      this._busy = false;
+      this._render();
+    }
+  }
+
+  async _ignoreSelected() {
+    const t = this._t();
+    if (!this._selected.size) return;
+    const targets = Array.from(this._selected).map((key) => {
+      const [statistic_id, start_ts] = key.split("|");
+      return { statistic_id, start_ts: Number(start_ts) };
+    });
+    this._busy = true;
+    this._render();
+    try {
+      const res = await this._hass.callWS({
+        type: "energy_dashboard_toolbox/spike_ignore",
+        targets,
+      });
+      this._scanResult = res.scan || this._scanResult;
+      this._ignored = res.ignored || [];
+      this._selected = new Set(
+        ((this._scanResult && this._scanResult.plan) || []).map((p) => `${p.statistic_id}|${p.start_ts}`)
+      );
+      this._showToast(t.ignoredToast.replace("{n}", String(res.added ?? targets.length)));
+      await this._loadOverview();
+    } catch (err) {
+      this._showToast(err.message || String(err), true);
+    } finally {
+      this._busy = false;
+      this._render();
+    }
+  }
+
+  async _unignore(statisticId, startTs) {
+    const t = this._t();
+    this._busy = true;
+    this._render();
+    try {
+      const res = await this._hass.callWS({
+        type: "energy_dashboard_toolbox/spike_unignore",
+        statistic_id: statisticId,
+        start_ts: Number(startTs),
+      });
+      this._ignored = res.ignored || [];
+      this._showToast(t.unignoredToast);
     } catch (err) {
       this._showToast(err.message || String(err), true);
     } finally {
@@ -603,6 +664,9 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         this._selected = new Set(
           (this._scanResult.plan || []).map((p) => `${p.statistic_id}|${p.start_ts}`)
         );
+      }
+      if (res && Array.isArray(res.ignored)) {
+        this._ignored = res.ignored;
       }
     } catch {
       // ignore if unavailable
@@ -1089,6 +1153,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
               </select>
             </label>
             <label class="chk"><input type="checkbox" id="chk-state" ${this._updateState ? "checked" : ""}/> ${t.updateStateLabel}</label>
+            <button class="btn" id="btn-ignore" ${this._busy || !this._selected.size ? "disabled" : ""}>${t.ignoreSelected} (${this._selected.size})</button>
             <button class="btn danger" id="btn-fix" ${this._busy || !this._selected.size ? "disabled" : ""}>${t.applySelected} (${this._selected.size})</button>
           </div>
           <div class="table-wrap">
@@ -1118,6 +1183,35 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </div>
         `}
       </div>
+      ${this._ignored.length > 0 ? `
+        <div class="card" style="margin-top:16px">
+          <div class="card-header" style="margin-bottom:${this._showIgnored ? "10px" : "0"}">
+            <button class="expand-btn" id="btn-toggle-ignored" aria-expanded="${this._showIgnored}" style="font-size:14px;font-weight:500;color:var(--primary-text-color);padding:0">
+              ${this._showIgnored ? "▾" : "▸"} ${t.ignoredTitle} (${this._ignored.length})
+            </button>
+          </div>
+          ${this._showIgnored ? `
+            <div class="details-box overview-details" style="margin:6px 0 0">
+              <table class="details-table">
+                <thead>
+                  <tr><th>${t.colTime}</th><th>${t.colStatistic}</th><th>${t.colModule}</th><th>${t.colDelta}</th><th></th></tr>
+                </thead>
+                <tbody>
+                  ${this._ignored.map((ig) => `
+                    <tr>
+                      <td class="mono">${this._esc(ig.local_time || "")}</td>
+                      <td class="mono">${this._esc(ig.statistic_id)}</td>
+                      <td><span class="badge muted-b">${this._esc(t.anomalyTypes[ig.anomaly_type] || ig.anomaly_type || "—")}</span></td>
+                      <td class="mono">${ig.delta_sum !== null && ig.delta_sum !== undefined ? `${this._esc(ig.delta_sum)} ${this._esc(ig.unit_of_measurement || "")}` : "—"}</td>
+                      <td class="actions-cell"><button class="btn" data-unignore-sid="${this._esc(ig.statistic_id)}" data-unignore-ts="${this._esc(ig.start_ts)}" ${this._busy ? "disabled" : ""}>${t.unignoreBtn}</button></td>
+                    </tr>
+                  `).join("")}
+                </tbody>
+              </table>
+            </div>
+          ` : ""}
+        </div>
+      ` : ""}
     `;
   }
 
@@ -1359,7 +1453,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.2.0-alpha.20")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.2.0-alpha.21")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       <div class="tabs">
@@ -1374,6 +1468,16 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     });
     const scanBtn = this.shadowRoot.querySelector("#btn-scan");
     if (scanBtn) scanBtn.addEventListener("click", () => this._runScan());
+    const ignoreBtn = this.shadowRoot.querySelector("#btn-ignore");
+    if (ignoreBtn) ignoreBtn.addEventListener("click", () => this._ignoreSelected());
+    const toggleIgnoredBtn = this.shadowRoot.querySelector("#btn-toggle-ignored");
+    if (toggleIgnoredBtn) toggleIgnoredBtn.addEventListener("click", () => {
+      this._showIgnored = !this._showIgnored;
+      this._render();
+    });
+    this.shadowRoot.querySelectorAll("[data-unignore-sid]").forEach((btn) => {
+      btn.addEventListener("click", () => this._unignore(btn.dataset.unignoreSid, btn.dataset.unignoreTs));
+    });
     const fixBtn = this.shadowRoot.querySelector("#btn-fix");
     if (fixBtn) fixBtn.addEventListener("click", () => this._applyFix());
     const strat = this.shadowRoot.querySelector("#strategy-select");
