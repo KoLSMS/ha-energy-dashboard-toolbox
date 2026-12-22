@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.0-alpha.15 (2026-12-22)
+
+### Changed
+- Made the Base Fees **booking mode / Verteilung** dropdown clearer for everyday users (*Auf einmal am Anfang buchen (z. B. 1. des Monats)* / *All at once at the start (e.g. 1st of month)*) and added a concise helper tip directly underneath.
+
 ## v0.2.0-alpha.14 (2026-12-22)
 
 ### Added

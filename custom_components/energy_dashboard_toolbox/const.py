@@ -6,7 +6,7 @@ from typing import Final
 
 DOMAIN: Final = "energy_dashboard_toolbox"
 NAME: Final = "Energy Dashboard Toolbox"
-VERSION: Final = "0.2.0-alpha.14"
+VERSION: Final = "0.2.0-alpha.15"
 
 PANEL_URL_PATH: Final = "energy-toolbox"
 PANEL_TITLE: Final = "Energy Toolbox"

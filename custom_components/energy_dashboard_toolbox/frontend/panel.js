@@ -122,9 +122,10 @@ const STRINGS = {
     feeEmpty: "No base fees configured yet. Click 'Add base fee' to track fixed daily, monthly, or yearly charges for electricity, gas, or water.",
     feeName: "Name",
     feeType: "Energy type",
-    feeBookingMode: "Booking mode",
+    feeBookingMode: "How to book",
     feeEnergyTypes: { electricity: "Electricity (kWh)", gas: "Gas (m³)", water: "Water (m³)" },
-    feeBookingModes: { pro_rata: "Spread evenly across hours", lump_sum: "Once at start of period" },
+    feeBookingModes: { pro_rata: "Spread evenly over every hour", lump_sum: "All at once at the start (e.g. 1st of month)" },
+    feeBookingHint: "Tip: Spreading evenly avoids a big cost jump on the 1st of the month.",
     feeCycles: { daily: "Daily", monthly: "Monthly", yearly: "Yearly" },
     feePeriods: "Fee periods",
     feeAddPeriod: "Add period",
@@ -279,7 +280,8 @@ const STRINGS = {
     feeType: "Energieart",
     feeBookingMode: "Verteilung",
     feeEnergyTypes: { electricity: "Strom (kWh)", gas: "Gas (m³)", water: "Wasser (m³)" },
-    feeBookingModes: { pro_rata: "Gleichmäßig auf jede Stunde verteilt", lump_sum: "Einmalbetrag am Periodenbeginn" },
+    feeBookingModes: { pro_rata: "Gleichmäßig auf jede Stunde verteilen", lump_sum: "Auf einmal am Anfang buchen (z. B. 1. des Monats)" },
+    feeBookingHint: "Tipp: Gleichmäßiges Verteilen verhindert eine hohe Kostenspitze am 1. des Monats.",
     feeCycles: { daily: "Täglich", monthly: "Monatlich", yearly: "Jährlich" },
     feePeriods: "Gebührenzeiträume",
     feeAddPeriod: "Zeitraum hinzufügen",
@@ -751,6 +753,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
               <option value="pro_rata" ${this._feeForm.booking_mode === "pro_rata" ? "selected" : ""}>${t.feeBookingModes.pro_rata}</option>
               <option value="lump_sum" ${this._feeForm.booking_mode === "lump_sum" ? "selected" : ""}>${t.feeBookingModes.lump_sum}</option>
             </select>
+            <span class="muted" style="font-size:11px;font-weight:400">${this._esc(t.feeBookingHint)}</span>
           </label>
         </div>
         <h4>${t.feePeriods}</h4>
@@ -1271,7 +1274,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.2.0-alpha.14")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.2.0-alpha.15")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       <div class="tabs">
