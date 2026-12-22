@@ -75,7 +75,7 @@ const STRINGS = {
     ignoredTitle: "Ignored items",
     unignoreSelected: "Show selected again",
     ignoredToast: "Ignored {n} item(s). They will no longer count as issues.",
-    unignoredToast: "Restored {n} item(s). Run 'Check again' to include them in the list.",
+    unignoredToast: "Restored {n} item(s) — list updated.",
     updateStateLabel: "Also fix the wrong meter reading",
     foundAnomalies: "issues found in",
     lastScanned: "Last checked",
@@ -248,7 +248,7 @@ const STRINGS = {
     ignoredTitle: "Ignorierte Einträge",
     unignoreSelected: "Ausgewählte wieder anzeigen",
     ignoredToast: "{n} Eintrag/Einträge ignoriert. Sie zählen nicht mehr als Hinweis.",
-    unignoredToast: "{n} Eintrag/Einträge wieder freigegeben. Starte „Erneut prüfen“, um sie wieder zu sehen.",
+    unignoredToast: "{n} Eintrag/Einträge wieder freigegeben – Liste wurde aktualisiert.",
     updateStateLabel: "Falschen Zählerstand ebenfalls korrigieren",
     foundAnomalies: "Auffälligkeiten gefunden in",
     lastScanned: "Zuletzt geprüft",
@@ -543,6 +543,14 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       });
       this._ignored = res.ignored || [];
       this._selectedIgnored = new Set();
+      this._scanResult = await this._hass.callWS({
+        type: "energy_dashboard_toolbox/spike_scan",
+        strategy: this._strategy,
+      });
+      this._selected = new Set(
+        ((this._scanResult && this._scanResult.plan) || []).map((p) => `${p.statistic_id}|${p.start_ts}`)
+      );
+      await this._loadOverview();
       this._showToast(t.unignoredToast.replace("{n}", String(targets.length)));
     } catch (err) {
       this._showToast(err.message || String(err), true);
@@ -1509,7 +1517,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.2.0-alpha.23")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.2.0-alpha.24")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       <div class="tabs">

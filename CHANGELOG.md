@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.0-alpha.24 (2026-12-22)
+
+### Fixed
+- **Auto-refresh list after restoring ignored items:** After clicking **Show selected again / Ausgewählte wieder anzeigen**, **Statistics Cleanup** now automatically re-runs the scan and updates **Overview** hints immediately — so restored items reappear right away instead of showing a misleading green *"No problems found"* message.
+
 ## v0.2.0-alpha.23 (2026-12-22)
 
 ### Changed
