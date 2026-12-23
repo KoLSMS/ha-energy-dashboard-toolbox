@@ -212,6 +212,28 @@ const STRINGS = {
     feeCopyFromCostBtn: "Copy dates from price profile",
     costCopiedToast: "Copied {n} date period(s).",
     costBillCheck: "Bill check (incl. base fee \"{name}\"): {base} base fee · approx. {total} total",
+    costStep1: "1. Source & cost sensor",
+    costStep2: "2. Mode & date range",
+    costStep3: "3. Price periods",
+    costNextBtn: "Next →",
+    costBackBtn: "← Back",
+    costDetecting: "Checking statistics...",
+    costDetectedSource: "First consumption data",
+    costDetectedCost: "First cost value",
+    costNoneFound: "None yet",
+    costRecBackfill: "Recommendation: Costs are missing before your first cost value — choose 'Backfill missing costs'.",
+    costRecFix: "Recommendation: Your cost statistic already starts together with your consumption data — choose 'Fix existing period' if you want to correct a wrong price.",
+    costModeLabel: "What would you like to do?",
+    costModeBackfill: "Backfill missing costs (before first cost value)",
+    costModeBackfillDesc: "Calculates all missing costs from the start of your consumption data up to the cutoff date.",
+    costModeFix: "Fix existing period (e.g. wrong price / tariff change)",
+    costModeFixDesc: "Recalculates only the chosen range. Everything before stays unchanged; everything after is shifted seamlessly.",
+    costRangeStart: "From (inclusive)",
+    costRangeCutoff: "Until (cutoff, exclusive)",
+    costGapsLabel: "Still without a price",
+    costGapsNone: "All dates covered",
+    costBadgeBackfill: "Backfill",
+    costBadgeFix: "Correction",
     feeTitle: "Base Fees",
     feeSubtitle: "Creates sensors for fixed base fees so they can be included in your Energy Dashboard.",
     feeNativeNote: "Note: Home Assistant is introducing built-in fixed costs (once per period from setup onwards) in January. Use this tool if you want fees spread evenly across every hour (no spike on the 1st), to add past months/years, or to keep a date-range tariff history.",
@@ -474,6 +496,28 @@ const STRINGS = {
     feeCopyFromCostBtn: "Zeiträume von Preishistorie übernehmen",
     costCopiedToast: "{n} Zeitraum/Zeiträume übernommen.",
     costBillCheck: "Rechnungs-Check (inkl. Grundgebühr „{name}“): {base} Grundgebühr · gesamt ca. {total}",
+    costStep1: "1. Quelle & Kostensensor",
+    costStep2: "2. Modus & Zeitraum",
+    costStep3: "3. Preiszeiträume",
+    costNextBtn: "Weiter →",
+    costBackBtn: "← Zurück",
+    costDetecting: "Daten werden geprüft...",
+    costDetectedSource: "Erste Verbrauchsdaten",
+    costDetectedCost: "Erster Kostenwert",
+    costNoneFound: "Noch keine",
+    costRecBackfill: "Empfehlung: Zwischen deinen ersten Verbrauchsdaten und deinem ersten Kostenwert fehlen noch Kosten – wähle „Fehlende Kosten nachtragen“.",
+    costRecFix: "Empfehlung: Deine Kostenstatistik beginnt bereits zusammen mit deinen Verbrauchsdaten – wähle „Bestehenden Zeitraum korrigieren“, falls du einen falschen Preis ändern willst.",
+    costModeLabel: "Was möchtest du tun?",
+    costModeBackfill: "Fehlende Kosten nachtragen (vor dem ersten Kostenwert)",
+    costModeBackfillDesc: "Berechnet alle fehlenden Kosten ab Beginn deiner Verbrauchsdaten bis zum Stichtag.",
+    costModeFix: "Bestehenden Zeitraum korrigieren (z. B. falscher Preis / Tarifwechsel)",
+    costModeFixDesc: "Berechnet nur den gewählten Zeitraum neu. Alles davor bleibt unverändert; alles danach wird nahtlos verschoben.",
+    costRangeStart: "Von (inklusive)",
+    costRangeCutoff: "Bis (Stichtag, exklusive)",
+    costGapsLabel: "Noch ohne Preis",
+    costGapsNone: "Alle Tage abgedeckt",
+    costBadgeBackfill: "Nachtragen",
+    costBadgeFix: "Korrektur",
     feeTitle: "Grundgebühren",
     feeSubtitle: "Legt Sensoren für feste Grundgebühren an, damit sie im Energiedashboard mitgerechnet werden können.",
     feeNativeNote: "Hinweis: Home Assistant bringt ab Januar eigene Fixkosten (Einmalbetrag ab Einrichtung) mit. Nutze dieses Werkzeug, wenn du Gebühren gleichmäßig auf jede Stunde verteilen möchtest (keine Spitze am 1. des Monats), vergangene Monate/Jahre nachtragen oder mehrere Tarifzeiträume pflegen willst.",
@@ -1123,10 +1167,15 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     const today = new Date().toISOString().slice(0, 10);
     if (existing) {
       this._costForm = {
+        step: 2,
         id: existing.id,
         name: existing.name,
         source_statistic: existing.source_statistic,
         cost_statistic: existing.cost_statistic,
+        mode: existing.mode || "backfill",
+        range_start: existing.range_start ? String(existing.range_start).slice(0, 10) : "",
+        range_cutoff: existing.range_cutoff ? String(existing.range_cutoff).slice(0, 10) : "",
+        detected: null,
         periods: (existing.periods || []).map((p) => ({
           start: p.start,
           end: p.end || "",
@@ -1137,13 +1186,19 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           off_peak_end: p.off_peak_end || "06:00",
         })),
       };
+      this._detectCostRange();
     } else {
       const firstSrc = (this._costAllSources.length ? this._costAllSources : this._costSources)[0] || { statistic_id: "", cost_statistic_id: "" };
       this._costForm = {
+        step: 1,
         id: "",
         name: "",
         source_statistic: firstSrc.statistic_id,
         cost_statistic: firstSrc.cost_statistic_id || (firstSrc.statistic_id ? `${firstSrc.statistic_id}_cost` : ""),
+        mode: "backfill",
+        range_start: "",
+        range_cutoff: "",
+        detected: null,
         periods: [{
           start: `${today.slice(0, 7)}-01`,
           end: "",
@@ -1156,6 +1211,68 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       };
     }
     this._render();
+  }
+
+  async _detectCostRange() {
+    if (!this._costForm || !this._costForm.source_statistic) return;
+    this._busy = true;
+    this._render();
+    try {
+      const res = await this._hass.callWS({
+        type: "energy_dashboard_toolbox/cost_backfill_detect",
+        source_statistic: this._costForm.source_statistic,
+        cost_statistic: this._costForm.cost_statistic || `${this._costForm.source_statistic}_cost`,
+      });
+      this._costForm.detected = res;
+      if (!this._costForm.id) {
+        this._costForm.mode = res.recommended_mode || "backfill";
+        if (res.first_cost && !this._costForm.range_cutoff) {
+          this._costForm.range_cutoff = String(res.first_cost).slice(0, 10);
+        }
+        if (res.first_source && !this._costForm.range_start) {
+          this._costForm.range_start = String(res.first_source).slice(0, 10);
+        }
+        if (res.first_source && this._costForm.periods.length === 1 && !this._costForm.periods[0].price) {
+          this._costForm.periods[0].start = String(res.first_source).slice(0, 10);
+        }
+      }
+    } catch (err) {
+      this._showToast(err.message || String(err), true);
+    } finally {
+      this._busy = false;
+      this._render();
+    }
+  }
+
+  _computeJsDateGaps(firstStr, lastStr, periods) {
+    if (!firstStr || !lastStr || firstStr > lastStr) return [];
+    const sorted = (periods || [])
+      .filter((p) => p.start)
+      .slice()
+      .sort((a, b) => a.start.localeCompare(b.start));
+    const addDays = (iso, d) => {
+      const dt = new Date(`${iso}T12:00:00Z`);
+      dt.setUTCDate(dt.getUTCDate() + d);
+      return dt.toISOString().slice(0, 10);
+    };
+    const gaps = [];
+    let cursor = firstStr;
+    for (const p of sorted) {
+      const pEnd = p.end || "9999-12-31";
+      if (pEnd < cursor) continue;
+      if (p.start > lastStr) break;
+      if (p.start > cursor) {
+        const gEnd = addDays(p.start, -1);
+        gaps.push([cursor, gEnd < lastStr ? gEnd : lastStr]);
+      }
+      if (pEnd >= lastStr) {
+        cursor = "9999-12-31";
+        break;
+      }
+      cursor = addDays(pEnd, 1);
+    }
+    if (cursor <= lastStr) gaps.push([cursor, lastStr]);
+    return gaps;
   }
 
   _syncCostFormFromDom() {
@@ -1174,6 +1291,12 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     }
     const costStatEl = sr.querySelector("#cost-stat-target");
     if (costStatEl) this._costForm.cost_statistic = costStatEl.value.trim();
+    const modeEl = sr.querySelector('input[name="cost-mode"]:checked');
+    if (modeEl) this._costForm.mode = modeEl.value;
+    const rsEl = sr.querySelector("#cost-range-start");
+    if (rsEl) this._costForm.range_start = rsEl.value;
+    const rcEl = sr.querySelector("#cost-range-cutoff");
+    if (rcEl) this._costForm.range_cutoff = rcEl.value;
     const rows = sr.querySelectorAll(".cost-period-row");
     if (rows.length) {
       this._costForm.periods = Array.from(rows).map((row) => ({
@@ -1201,6 +1324,9 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         name: f.name.trim(),
         source_statistic: f.source_statistic,
         cost_statistic: f.cost_statistic,
+        mode: f.mode || "backfill",
+        range_start: f.mode === "fix" && f.range_start ? f.range_start : null,
+        range_cutoff: f.range_cutoff ? f.range_cutoff : null,
         periods: f.periods.map((p) => ({
           start: p.start,
           end: p.end ? p.end : null,
@@ -1322,62 +1448,131 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       ...this._costAllCostStats,
     ])).sort();
 
+    const step = this._costForm ? (this._costForm.step || 1) : 1;
+    const det = this._costForm?.detected;
+    const fmtDateOnly = (iso) => {
+      if (!iso) return t.costNoneFound;
+      try {
+        return new Date(iso).toLocaleString(lang, { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+      } catch {
+        return String(iso).slice(0, 16);
+      }
+    };
+    const gapStart = this._costForm
+      ? (this._costForm.mode === "fix" && this._costForm.range_start
+        ? this._costForm.range_start
+        : (det?.first_source ? String(det.first_source).slice(0, 10) : ""))
+      : "";
+    const gapEnd = this._costForm
+      ? (this._costForm.range_cutoff || new Date().toISOString().slice(0, 10))
+      : "";
+    const jsGaps = (this._costForm && gapStart && gapEnd)
+      ? this._computeJsDateGaps(gapStart, gapEnd, this._costForm.periods)
+      : [];
+    const gapsText = jsGaps.length
+      ? jsGaps.map(([a, b]) => `${a} – ${b}`).join(", ")
+      : t.costGapsNone;
+
     const formHtml = this._costForm ? `
       <div class="card" style="margin-bottom:16px">
-        <div class="form-grid" style="margin-top:0">
-          <label>${t.feeName}<input id="cost-name" type="text" value="${this._esc(this._costForm.name)}" placeholder="${this._esc(t.costNamePlaceholder)}"/></label>
-          <label>${t.costSourceLabel}
-            <select id="cost-source">
-              ${allSources.map((s) => `
-                <option value="${this._esc(s.statistic_id)}" ${this._costForm.source_statistic === s.statistic_id ? "selected" : ""}>
-                  ${this._esc(this._sensorName(s.statistic_id))} (${this._esc(t.categories[s.category] || (s.category === "other" ? t.costOtherCategory : s.category))})
-                </option>
-              `).join("")}
-            </select>
-          </label>
-          <label>${t.costCostSensorLabel}
-            <input id="cost-stat-target" type="text" list="cost-stat-list" value="${this._esc(this._costForm.cost_statistic)}"/>
-            <datalist id="cost-stat-list">
-              ${costStatOptions.map((cid) => `<option value="${this._esc(cid)}"></option>`).join("")}
-            </datalist>
-          </label>
+        <div class="toolbar" style="gap:16px;margin-bottom:14px;border-bottom:1px solid var(--divider-color);padding-bottom:10px">
+          <span class="${step === 1 ? "" : "muted"}" style="${step === 1 ? "color:var(--primary-color);font-weight:600" : ""}">${this._esc(t.costStep1)}</span>
+          <span class="${step === 2 ? "" : "muted"}" style="${step === 2 ? "color:var(--primary-color);font-weight:600" : ""}">${this._esc(t.costStep2)}</span>
+          <span class="${step === 3 ? "" : "muted"}" style="${step === 3 ? "color:var(--primary-color);font-weight:600" : ""}">${this._esc(t.costStep3)}</span>
         </div>
-        ${!sourceHasCost ? `
-          <div class="preview-box warn" style="margin-bottom:12px">
-            <div>${this._esc(t.costNoCostHint)}</div>
-            <div class="header-actions" style="margin-top:8px">
-              <button type="button" class="btn" data-open-energy="1">${this._esc(t.openEnergySettingsBtn)}</button>
-            </div>
+
+        ${step === 1 ? `
+          <div class="form-grid" style="margin-top:0">
+            <label>${t.feeName}<input id="cost-name" type="text" value="${this._esc(this._costForm.name)}" placeholder="${this._esc(t.costNamePlaceholder)}"/></label>
+            <label>${t.costSourceLabel}
+              <select id="cost-source">
+                ${allSources.map((s) => `
+                  <option value="${this._esc(s.statistic_id)}" ${this._costForm.source_statistic === s.statistic_id ? "selected" : ""}>
+                    ${this._esc(this._sensorName(s.statistic_id))} (${this._esc(t.categories[s.category] || (s.category === "other" ? t.costOtherCategory : s.category))})
+                  </option>
+                `).join("")}
+              </select>
+            </label>
+            <label>${t.costCostSensorLabel}
+              <input id="cost-stat-target" type="text" list="cost-stat-list" value="${this._esc(this._costForm.cost_statistic)}"/>
+              <datalist id="cost-stat-list">
+                ${costStatOptions.map((cid) => `<option value="${this._esc(cid)}"></option>`).join("")}
+              </datalist>
+            </label>
           </div>
-        ` : ""}
-        <h4>${t.costPricePeriods}</h4>
-        <div class="muted" style="font-size:12px;margin:-6px 0 10px">${this._esc(t.feeEndHint)}</div>
-        ${this._costForm.periods.map((p, idx) => `
-          <div class="cost-period-row" style="border:1px solid var(--divider-color);border-radius:8px;padding:10px;margin-bottom:10px">
-            <div class="form-grid" style="margin:0;grid-template-columns:minmax(140px,1fr) minmax(180px,1.2fr) minmax(160px,1fr) auto;align-items:end">
-              <label>${t.feeStart}<input class="cp-start" type="date" value="${this._esc(p.start)}"/></label>
-              <label>${t.costEndLabel}<input class="cp-end" type="date" value="${this._esc(p.end)}"/></label>
-              <label>${this._esc(priceLabel)}<input class="cp-price" type="number" step="0.0001" min="0" value="${this._esc(p.price)}"/></label>
-              <div style="display:flex;align-items:center;gap:8px;padding-bottom:6px">
-                <label class="chk" style="flex-direction:row;white-space:nowrap;gap:6px"><input class="cp-use-nt" type="checkbox" data-cp-nt="${idx}" ${p.use_off_peak ? "checked" : ""}/> ${t.costOffPeakToggle}</label>
-                ${this._costForm.periods.length > 1 ? `<button type="button" class="btn" data-rm-cp="${idx}">✕</button>` : ""}
+          ${!sourceHasCost ? `
+            <div class="preview-box warn" style="margin-bottom:12px">
+              <div>${this._esc(t.costNoCostHint)}</div>
+              <div class="header-actions" style="margin-top:8px">
+                <button type="button" class="btn" data-open-energy="1">${this._esc(t.openEnergySettingsBtn)}</button>
               </div>
             </div>
-            ${p.use_off_peak ? `
-              <div class="form-grid" style="margin:10px 0 0;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
-                <label>${this._esc(offPeakLabel)}<input class="cp-nt-price" type="number" step="0.0001" min="0" value="${this._esc(p.off_peak_price)}"/></label>
-                <label>${t.costOffPeakFrom}<input class="cp-nt-start" type="time" value="${this._esc(p.off_peak_start || "22:00")}"/></label>
-                <label>${t.costOffPeakUntil}<input class="cp-nt-end" type="time" value="${this._esc(p.off_peak_end || "06:00")}"/></label>
-              </div>
-            ` : ""}
+          ` : ""}
+          <div class="toolbar" style="margin-top:12px;margin-bottom:0">
+            <button type="button" class="btn primary" id="btn-cost-next-1" ${this._busy ? "disabled" : ""}>${this._busy ? t.costDetecting : t.costNextBtn}</button>
+            <button type="button" class="btn" id="btn-cancel-cost">${t.feeCancelBtn}</button>
           </div>
-        `).join("")}
-        <div class="toolbar" style="margin-top:12px;margin-bottom:0">
-          <button type="button" class="btn" id="btn-add-cp">+ ${t.feeAddPeriod}</button>
-          ${this._baseFees.length ? `<button type="button" class="btn" id="btn-copy-from-fee">${this._esc(t.costCopyFromFeeBtn)}</button>` : ""}
-          <button type="button" class="btn primary" id="btn-save-cost" ${this._busy ? "disabled" : ""}>${t.costSaveBtn}</button>
-          <button type="button" class="btn" id="btn-cancel-cost">${t.feeCancelBtn}</button>
-        </div>
+        ` : step === 2 ? `
+          <div class="note-box" style="margin-bottom:14px">
+            <div><strong>${this._esc(t.costDetectedSource)}:</strong> ${this._esc(det ? fmtDateOnly(det.first_source) : t.costDetecting)} · <strong>${this._esc(t.costDetectedCost)}:</strong> ${this._esc(det ? fmtDateOnly(det.first_cost) : t.costDetecting)}</div>
+            ${det ? `<div style="margin-top:6px">${this._esc(det.recommended_mode === "fix" ? t.costRecFix : t.costRecBackfill)}</div>` : ""}
+          </div>
+          <div style="margin-bottom:14px">
+            <div style="font-size:13px;font-weight:500;margin-bottom:8px">${this._esc(t.costModeLabel)}</div>
+            <label class="chk block" style="align-items:flex-start;margin-bottom:10px">
+              <input type="radio" name="cost-mode" value="backfill" ${this._costForm.mode !== "fix" ? "checked" : ""}/>
+              <span><strong>${this._esc(t.costModeBackfill)}</strong><br/><span class="muted" style="font-size:12px">${this._esc(t.costModeBackfillDesc)}</span></span>
+            </label>
+            <label class="chk block" style="align-items:flex-start">
+              <input type="radio" name="cost-mode" value="fix" ${this._costForm.mode === "fix" ? "checked" : ""}/>
+              <span><strong>${this._esc(t.costModeFix)}</strong><br/><span class="muted" style="font-size:12px">${this._esc(t.costModeFixDesc)}</span></span>
+            </label>
+          </div>
+          <div class="form-grid" style="margin-top:0">
+            ${this._costForm.mode === "fix" ? `<label>${t.costRangeStart}<input id="cost-range-start" type="date" value="${this._esc(this._costForm.range_start)}"/></label>` : ""}
+            <label>${t.costRangeCutoff}<input id="cost-range-cutoff" type="date" value="${this._esc(this._costForm.range_cutoff)}"/></label>
+          </div>
+          <div class="toolbar" style="margin-top:12px;margin-bottom:0">
+            <button type="button" class="btn" id="btn-cost-back-2">${t.costBackBtn}</button>
+            <button type="button" class="btn primary" id="btn-cost-next-2">${t.costNextBtn}</button>
+            <button type="button" class="btn" id="btn-cancel-cost">${t.feeCancelBtn}</button>
+          </div>
+        ` : `
+          <div class="preview-box ${jsGaps.length ? "warn" : ""}" style="margin:0 0 12px">
+            <strong>${this._esc(t.costDetectedSource)}:</strong> ${this._esc(det ? fmtDateOnly(det.first_source) : "—")} ·
+            <strong>${this._esc(t.costRangeCutoff)}:</strong> ${this._esc(gapEnd || "—")} ·
+            <strong>${this._esc(t.costGapsLabel)}:</strong> ${this._esc(gapsText)}
+          </div>
+          <h4>${t.costPricePeriods}</h4>
+          <div class="muted" style="font-size:12px;margin:-6px 0 10px">${this._esc(t.feeEndHint)}</div>
+          ${this._costForm.periods.map((p, idx) => `
+            <div class="cost-period-row" style="border:1px solid var(--divider-color);border-radius:8px;padding:10px;margin-bottom:10px">
+              <div class="form-grid" style="margin:0;grid-template-columns:minmax(140px,1fr) minmax(180px,1.2fr) minmax(160px,1fr) auto;align-items:end">
+                <label>${t.feeStart}<input class="cp-start" type="date" value="${this._esc(p.start)}"/></label>
+                <label>${t.costEndLabel}<input class="cp-end" type="date" value="${this._esc(p.end)}"/></label>
+                <label>${this._esc(priceLabel)}<input class="cp-price" type="number" step="0.0001" min="0" value="${this._esc(p.price)}"/></label>
+                <div style="display:flex;align-items:center;gap:8px;padding-bottom:6px">
+                  <label class="chk" style="flex-direction:row;white-space:nowrap;gap:6px"><input class="cp-use-nt" type="checkbox" data-cp-nt="${idx}" ${p.use_off_peak ? "checked" : ""}/> ${t.costOffPeakToggle}</label>
+                  ${this._costForm.periods.length > 1 ? `<button type="button" class="btn" data-rm-cp="${idx}">✕</button>` : ""}
+                </div>
+              </div>
+              ${p.use_off_peak ? `
+                <div class="form-grid" style="margin:10px 0 0;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
+                  <label>${this._esc(offPeakLabel)}<input class="cp-nt-price" type="number" step="0.0001" min="0" value="${this._esc(p.off_peak_price)}"/></label>
+                  <label>${t.costOffPeakFrom}<input class="cp-nt-start" type="time" value="${this._esc(p.off_peak_start || "22:00")}"/></label>
+                  <label>${t.costOffPeakUntil}<input class="cp-nt-end" type="time" value="${this._esc(p.off_peak_end || "06:00")}"/></label>
+                </div>
+              ` : ""}
+            </div>
+          `).join("")}
+          <div class="toolbar" style="margin-top:12px;margin-bottom:0">
+            <button type="button" class="btn" id="btn-cost-back-3">${t.costBackBtn}</button>
+            <button type="button" class="btn" id="btn-add-cp">+ ${t.feeAddPeriod}</button>
+            ${this._baseFees.length ? `<button type="button" class="btn" id="btn-copy-from-fee">${this._esc(t.costCopyFromFeeBtn)}</button>` : ""}
+            <button type="button" class="btn primary" id="btn-save-cost" ${this._busy ? "disabled" : ""}>${t.costSaveBtn}</button>
+            <button type="button" class="btn" id="btn-cancel-cost">${t.feeCancelBtn}</button>
+          </div>
+        `}
       </div>
     ` : "";
 
@@ -1412,7 +1607,8 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
                 <div class="card-header">
                   <div>
                     <strong>${this._esc(c.name)}</strong>
-                    ${hasHtNt ? `<span class="badge info" style="margin-left:6px">${this._esc(t.costHtNtBadge)}</span>` : ""}
+                    <span class="badge muted-b" style="margin-left:6px">${this._esc(c.mode === "fix" ? t.costBadgeFix : t.costBadgeBackfill)}</span>
+                    ${hasHtNt ? `<span class="badge info" style="margin-left:4px">${this._esc(t.costHtNtBadge)}</span>` : ""}
                   </div>
                   <div class="header-actions">
                     <button class="btn" data-cost-preview="${this._esc(c.id)}" ${this._busy ? "disabled" : ""}>${t.feePreviewBtn}</button>
@@ -2462,7 +2658,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.4.0-alpha.4")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.4.0-alpha.5")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       <div class="tabs">
@@ -2703,6 +2899,39 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       btn.addEventListener("click", () => {
         this._syncCostFormFromDom();
         this._costForm.periods.splice(Number(btn.dataset.rmCp), 1);
+        this._render();
+      });
+    });
+    const costNext1 = this.shadowRoot.querySelector("#btn-cost-next-1");
+    if (costNext1) costNext1.addEventListener("click", async () => {
+      this._syncCostFormFromDom();
+      if (!this._costForm.name.trim()) {
+        this._costForm.name = this._sensorName(this._costForm.source_statistic);
+      }
+      this._costForm.step = 2;
+      await this._detectCostRange();
+    });
+    const costBack2 = this.shadowRoot.querySelector("#btn-cost-back-2");
+    if (costBack2) costBack2.addEventListener("click", () => {
+      this._syncCostFormFromDom();
+      this._costForm.step = 1;
+      this._render();
+    });
+    const costNext2 = this.shadowRoot.querySelector("#btn-cost-next-2");
+    if (costNext2) costNext2.addEventListener("click", () => {
+      this._syncCostFormFromDom();
+      this._costForm.step = 3;
+      this._render();
+    });
+    const costBack3 = this.shadowRoot.querySelector("#btn-cost-back-3");
+    if (costBack3) costBack3.addEventListener("click", () => {
+      this._syncCostFormFromDom();
+      this._costForm.step = 2;
+      this._render();
+    });
+    this.shadowRoot.querySelectorAll('input[name="cost-mode"]').forEach((r) => {
+      r.addEventListener("change", () => {
+        this._syncCostFormFromDom();
         this._render();
       });
     });

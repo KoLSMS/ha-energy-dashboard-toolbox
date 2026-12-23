@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.4.0-alpha.5 (2026-12-23)
+
+### Changed
+- **Guided 3-step Historic Costs wizard (matching `energy_cost_backfill`):**
+  - **Step 1 — Source & cost sensor:** Pick any energy/volume statistic and cost sensor, with live guidance if no current unit price is configured yet.
+  - **Step 2 — Mode & date range:** Automatically detects **first consumption data** and **first cost value**, recommends **Backfill missing costs** vs. **Fix existing period**, and lets you adjust the exact start/cutoff range.
+  - **Step 3 — Price periods:** Shows live **Still without a price** date gaps while editing periods (incl. optional HT/NT off-peak tariff, `Valid until (empty = ongoing)`, and dynamic `EUR/kWh` / `EUR/m³` labels).
+- Added mode badges (`Backfill` / `Correction`) on saved profiles and backend support for `cost_backfill_detect`, `start_bound`, and `find_uncovered_ranges` (with unit tests).
+
 ## v0.4.0-alpha.4 (2026-12-23)
 
 ### Improved

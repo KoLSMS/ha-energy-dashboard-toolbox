@@ -101,6 +101,7 @@ from .modules.base_fee.fee_calculator import (
 from .modules.cost_backfill.calculator import (
     CostBackfillError,
     async_backfill_historic_costs,
+    async_detect_statistic_range,
     validate_price_periods,
 )
 from .modules.cost_backfill.periods import PricePeriod
@@ -267,6 +268,7 @@ def async_register_websocket_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_base_fee_delete)
     websocket_api.async_register_command(hass, ws_base_fee_backfill)
     websocket_api.async_register_command(hass, ws_cost_backfill_list)
+    websocket_api.async_register_command(hass, ws_cost_backfill_detect)
     websocket_api.async_register_command(hass, ws_cost_backfill_save)
     websocket_api.async_register_command(hass, ws_cost_backfill_delete)
     websocket_api.async_register_command(hass, ws_cost_backfill_run)
@@ -1649,11 +1651,37 @@ async def ws_cost_backfill_list(
 @websocket_api.require_admin
 @websocket_api.websocket_command(
     {
+        vol.Required("type"): f"{DOMAIN}/cost_backfill_detect",
+        vol.Required("source_statistic"): str,
+        vol.Required("cost_statistic"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_cost_backfill_detect(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Detect earliest source and cost statistic hours for guided mode setup."""
+    info = await async_detect_statistic_range(
+        hass,
+        str(msg["source_statistic"]).strip(),
+        str(msg["cost_statistic"]).strip(),
+    )
+    connection.send_result(msg["id"], info)
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
         vol.Required("type"): f"{DOMAIN}/cost_backfill_save",
         vol.Optional("profile_id"): str,
         vol.Required("name"): str,
         vol.Required("source_statistic"): str,
         vol.Required("cost_statistic"): str,
+        vol.Optional("mode", default="backfill"): vol.In(["backfill", "fix"]),
+        vol.Optional("range_start"): vol.Any(str, None),
+        vol.Optional("range_cutoff"): vol.Any(str, None),
         vol.Required("periods"): [
             vol.Schema(
                 {
@@ -1707,6 +1735,9 @@ async def ws_cost_backfill_save(
         "name": name,
         "source_statistic": str(msg["source_statistic"]).strip(),
         "cost_statistic": str(msg["cost_statistic"]).strip(),
+        "mode": str(msg.get("mode") or "backfill"),
+        "range_start": str(msg["range_start"]).strip() if msg.get("range_start") else None,
+        "range_cutoff": str(msg["range_cutoff"]).strip() if msg.get("range_cutoff") else None,
         "periods": norm_periods,
     }
 
@@ -1798,13 +1829,41 @@ async def ws_cost_backfill_run(
 
     try:
         periods = _parse_price_periods(cfg.get("periods") or [])
-        cutoff_dt = dt_util.utcnow().replace(minute=0, second=0, microsecond=0)
+        now_hour = dt_util.utcnow().replace(minute=0, second=0, microsecond=0)
+        raw_cutoff = cfg.get("range_cutoff")
+        if raw_cutoff:
+            parsed_c = dt_util.parse_datetime(str(raw_cutoff))
+            if parsed_c is not None:
+                cutoff_dt = dt_util.as_utc(parsed_c).replace(minute=0, second=0, microsecond=0)
+            else:
+                d_c = date.fromisoformat(str(raw_cutoff)[:10])
+                cutoff_dt = dt_util.as_utc(
+                    dt_util.start_of_local_day(datetime(d_c.year, d_c.month, d_c.day))
+                )
+        else:
+            cutoff_dt = now_hour
+        if cutoff_dt > now_hour:
+            cutoff_dt = now_hour
+
+        start_bound: datetime | None = None
+        raw_start = cfg.get("range_start")
+        if raw_start and cfg.get("mode") == "fix":
+            parsed_s = dt_util.parse_datetime(str(raw_start))
+            if parsed_s is not None:
+                start_bound = dt_util.as_utc(parsed_s).replace(minute=0, second=0, microsecond=0)
+            else:
+                d_s = date.fromisoformat(str(raw_start)[:10])
+                start_bound = dt_util.as_utc(
+                    dt_util.start_of_local_day(datetime(d_s.year, d_s.month, d_s.day))
+                )
+
         result = await async_backfill_historic_costs(
             hass,
             source_statistic=str(cfg["source_statistic"]),
             cost_statistic=str(cfg["cost_statistic"]),
             periods=periods,
             cutoff=cutoff_dt,
+            start_bound=start_bound,
             dry_run=dry_run,
             selected_months=selected_months,
         )

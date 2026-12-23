@@ -90,6 +90,31 @@ class CostBackfillResult:
         }
 
 
+def find_uncovered_ranges(
+    first_date: date, last_date: date, periods: list[PricePeriod]
+) -> list[tuple[date, date]]:
+    """Return sorted (start, end) date gaps between first_date and last_date."""
+    if first_date > last_date:
+        return []
+    gaps: list[tuple[date, date]] = []
+    cursor = first_date
+    for period in sorted(periods, key=lambda p: p.start):
+        p_end = period.end or date.max
+        if p_end < cursor:
+            continue
+        if period.start > last_date:
+            break
+        if period.start > cursor:
+            gaps.append((cursor, min(period.start - timedelta(days=1), last_date)))
+        if p_end >= last_date:
+            cursor = last_date + timedelta(days=1)
+            break
+        cursor = p_end + timedelta(days=1)
+    if cursor <= last_date:
+        gaps.append((cursor, last_date))
+    return gaps
+
+
 def validate_price_periods(periods: list[PricePeriod]) -> None:
     """Validate sorted/unsorted price periods for overlaps and invalid values."""
     if not periods:
@@ -133,6 +158,7 @@ def compute_cost_backfill(
     cutoff: datetime,
     to_local: Any,
     dry_run: bool = True,
+    start_bound: datetime | None = None,
     selected_months: set[str] | None = None,
     unit: str | None = None,
     currency: str | None = None,
@@ -181,7 +207,8 @@ def compute_cost_backfill(
         local_dt = to_local(ts)
         month_key = f"{local_dt.year:04d}-{local_dt.month:02d}"
         old_delta = cost_deltas.get(ts, 0.0)
-        is_selected = selected_months is None or month_key in selected_months
+        in_range = start_bound is None or ts >= start_bound
+        is_selected = in_range and (selected_months is None or month_key in selected_months)
 
         price, _is_off_peak = _price_for_local_dt(local_dt, periods)
         row = monthly_map[month_key]
@@ -236,6 +263,68 @@ def compute_cost_backfill(
     )
 
 
+async def async_detect_statistic_range(
+    hass: Any,
+    source_statistic: str,
+    cost_statistic: str,
+) -> dict[str, Any]:
+    """Detect earliest consumption and cost hours to guide backfill vs. fix mode."""
+    from homeassistant.components.recorder import get_instance
+    from homeassistant.components.recorder.statistics import statistics_during_period
+    from homeassistant.util import dt as dt_util
+
+    epoch = datetime(2000, 1, 1, tzinfo=dt_util.UTC)
+    now = dt_util.utcnow()
+
+    def _to_dt(value: float | datetime) -> datetime:
+        if isinstance(value, datetime):
+            return dt_util.as_utc(value)
+        return dt_util.utc_from_timestamp(value)
+
+    async def _find_first(stat_id: str) -> datetime | None:
+        if not stat_id:
+            return None
+        monthly = await get_instance(hass).async_add_executor_job(
+            statistics_during_period,
+            hass,
+            epoch,
+            now,
+            {stat_id},
+            "month",
+            None,
+            {"sum"},
+        )
+        m_rows = [r for r in monthly.get(stat_id, []) if r.get("sum") is not None]
+        if not m_rows:
+            return None
+        m_start = _to_dt(m_rows[0]["start"])
+        hourly = await get_instance(hass).async_add_executor_job(
+            statistics_during_period,
+            hass,
+            m_start - timedelta(days=1),
+            m_start + timedelta(days=33),
+            {stat_id},
+            "hour",
+            None,
+            {"sum"},
+        )
+        h_rows = [r for r in hourly.get(stat_id, []) if r.get("sum") is not None]
+        return _to_dt(h_rows[0]["start"]) if h_rows else m_start
+
+    first_source = await _find_first(source_statistic)
+    first_cost = await _find_first(cost_statistic)
+    if first_source is not None and first_cost is not None and first_source >= first_cost:
+        recommended = "fix"
+    else:
+        recommended = "backfill"
+
+    return {
+        "first_source": first_source.isoformat() if first_source else None,
+        "first_cost": first_cost.isoformat() if first_cost else None,
+        "recommended_mode": recommended,
+    }
+
+
 async def async_backfill_historic_costs(
     hass: Any,
     *,
@@ -243,6 +332,7 @@ async def async_backfill_historic_costs(
     cost_statistic: str,
     periods: list[PricePeriod],
     cutoff: datetime,
+    start_bound: datetime | None = None,
     dry_run: bool = True,
     selected_months: set[str] | None = None,
 ) -> CostBackfillResult:
@@ -259,10 +349,15 @@ async def async_backfill_historic_costs(
 
     validate_price_periods(periods)
     earliest = min(p.start for p in periods)
-    start_dt = dt_util.start_of_local_day(datetime(earliest.year, earliest.month, earliest.day))
+    start_dt = (
+        dt_util.as_utc(start_bound)
+        if start_bound is not None
+        else dt_util.start_of_local_day(datetime(earliest.year, earliest.month, earliest.day))
+    )
     # Fetch one extra hour before start_dt so the very first hour inside range has a delta
     fetch_start = dt_util.as_utc(start_dt) - timedelta(hours=1)
     cutoff_utc = dt_util.as_utc(cutoff).replace(minute=0, second=0, microsecond=0)
+    start_utc = dt_util.as_utc(start_bound).replace(minute=0, second=0, microsecond=0) if start_bound else None
     now_utc = dt_util.utcnow()
 
     def _to_dt(value: float | datetime) -> datetime:
@@ -316,6 +411,7 @@ async def async_backfill_historic_costs(
         cutoff=cutoff_utc,
         to_local=dt_util.as_local,
         dry_run=dry_run,
+        start_bound=start_utc,
         selected_months=selected_months,
         unit=src_unit,
         currency=currency,

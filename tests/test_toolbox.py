@@ -34,6 +34,7 @@ from custom_components.energy_dashboard_toolbox.modules.base_fee.fee_calculator 
 )
 from custom_components.energy_dashboard_toolbox.modules.cost_backfill.calculator import (
     compute_cost_backfill,
+    find_uncovered_ranges,
     validate_price_periods,
 )
 from custom_components.energy_dashboard_toolbox.modules.cost_backfill.periods import PricePeriod
@@ -205,3 +206,27 @@ def test_compute_cost_backfill_ht_nt_and_selected_months() -> None:
     )
     assert round(res_jan.new_cost, 2) == 1.40
     assert res_jan.hours == 2
+
+    gaps = find_uncovered_ranges(
+        date(2025, 12, 1),
+        date(2026, 2, 1),
+        [p],
+    )
+    assert gaps == [(date(2025, 12, 1), date(2025, 12, 31))]
+
+    # start_bound excludes January hours when fixing only February
+    res_fix_feb = compute_cost_backfill(
+        source_statistic="sensor.grid_kwh",
+        cost_statistic="sensor.grid_cost",
+        energy_sums=[(t0, 0.0), (t1, 2.0), (t2, 5.0), (t3, 10.0)],
+        existing_cost_sums=[],
+        periods=[p],
+        cutoff=cutoff,
+        start_bound=datetime(2026, 2, 1, 0, 0, tzinfo=timezone.utc),
+        to_local=lambda dt: dt,
+        dry_run=True,
+        unit="kWh",
+        currency="EUR",
+    )
+    assert round(res_fix_feb.new_cost, 2) == 2.00
+    assert res_fix_feb.hours == 1
