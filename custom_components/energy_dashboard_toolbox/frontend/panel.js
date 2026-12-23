@@ -243,6 +243,7 @@ const STRINGS = {
     dcTitle: "Cost Analysis",
     dcSubtitle: "Shows total electricity costs including base fee from your Energy Dashboard at the top, followed by the read-only consumption cost per individual device (excluding base fee).",
     dcKpiTotal: "Total cost (incl. base fee)",
+    dcKpiTotalNoBase: "Total cost (excl. base fee)",
     dcKpiBaseSub: "incl. {fee} base fee",
     dcKpiDevKwh: "Device consumption",
     dcKpiDevCost: "Device costs (excl. base fee)",
@@ -563,6 +564,7 @@ const STRINGS = {
     dcTitle: "Kostenauswertung",
     dcSubtitle: "Zeigt oben die Gesamtkosten inklusive Grundgebühr direkt auf Basis deines Energiedashboards und darunter die einzelnen Geräte ohne Grundgebühr – rein zur Übersicht.",
     dcKpiTotal: "Gesamtkosten (inkl. Grundgebühr)",
+    dcKpiTotalNoBase: "Gesamtkosten (ohne Grundgebühr)",
     dcKpiBaseSub: "davon {fee} Grundgebühr",
     dcKpiDevKwh: "Geräteverbrauch",
     dcKpiDevCost: "Gerätekosten (ohne Grundgebühr)",
@@ -1838,7 +1840,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     return `
       <div class="grid">
         <div class="kpi">
-          <div class="kpi-label">${t.dcKpiTotal}</div>
+          <div class="kpi-label">${rep && Number(rep.base_fee_cost) > 0 ? t.dcKpiTotal : t.dcKpiTotalNoBase}</div>
           <div class="kpi-val">${rep ? this._esc(fmtMoney(rep.total_cost)) : "—"}</div>
           ${rep && Number(rep.base_fee_cost) > 0 ? `<div class="muted" style="font-size:12px;margin-top:4px">${this._esc(t.dcKpiBaseSub.replace("{fee}", fmtMoney(rep.base_fee_cost)))}</div>` : ""}
         </div>
@@ -2905,7 +2907,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.5.0-alpha.5")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.5.0-alpha.6")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       <div class="tabs">

@@ -2043,19 +2043,27 @@ async def ws_device_costs_report(
         )
         return
 
+    fetch_start = start_dt - timedelta(hours=1) if start_dt is not None else None
+    min_delta_ts = start_dt.timestamp() if start_dt is not None else None
     series_map = await async_load_statistics_series(
-        hass, all_ids, start_time=start_dt, end_time=end_dt, table=TABLE_STATISTICS
+        hass, all_ids, start_time=fetch_start, end_time=end_dt, table=TABLE_STATISTICS
     )
+
+    def _filtered_deltas(points) -> dict[float, float]:
+        raw = _series_to_deltas(points)
+        if min_delta_ts is None:
+            return raw
+        return {ts: val for ts, val in raw.items() if ts >= min_delta_ts}
 
     grid_deltas_kwh: dict[float, float] = {}
     if grid_ids and grid_ids[0] in series_map:
         s = series_map[grid_ids[0]]
-        raw = _series_to_deltas(s.points)
+        raw = _filtered_deltas(s.points)
         grid_deltas_kwh = {ts: unit_to_kwh(val, s.unit_of_measurement) for ts, val in raw.items()}
 
     recorded_grid_cost: float | None = None
     if grid_cost_stat_id and grid_cost_stat_id in series_map:
-        c_deltas = _series_to_deltas(series_map[grid_cost_stat_id].points)
+        c_deltas = _filtered_deltas(series_map[grid_cost_stat_id].points)
         c_sum = sum(v for v in c_deltas.values() if v > 0)
         if c_sum > 0:
             recorded_grid_cost = c_sum
@@ -2065,7 +2073,7 @@ async def ws_device_costs_report(
         if did not in series_map:
             continue
         s = series_map[did]
-        raw = _series_to_deltas(s.points)
+        raw = _filtered_deltas(s.points)
         dev_deltas_kwh[did] = {ts: unit_to_kwh(val, s.unit_of_measurement) for ts, val in raw.items()}
 
     report = compute_device_costs(

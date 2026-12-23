@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.5.0-alpha.6 (2026-12-23)
+
+### Fixed
+- **Cost Analysis boundary accuracy:** Fetches a 1-hour baseline point before the selected period so the very first hour of the month/year is no longer dropped from consumption or cost totals.
+- **Dynamic base-fee KPI label:** Shows **`Total cost (excl. base fee)`** / **`Gesamtkosten (ohne Grundgebühr)`** when no base fee is included (`0.00 EUR`), and `(incl. base fee)` only when a base fee actually applies.
+
 ## v0.5.0-alpha.5 (2026-12-23)
 
 ### Fixed
