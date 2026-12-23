@@ -1540,7 +1540,13 @@ async def ws_cost_backfill_list(
 
     ed_data = await async_get_energy_dashboard_data(hass)
     ed_sources = extract_source_entries(ed_data)
-    available_sources = []
+    ed_by_stat: dict[str, dict[str, Any]] = {str(s["statistic_id"]): s for s in ed_sources}
+
+    available_sources: list[dict[str, Any]] = []
+    all_energy_sources: list[dict[str, Any]] = []
+    seen_stats: set[str] = set()
+    all_cost_statistics: list[str] = []
+
     for s in ed_sources:
         stat_id = str(s["statistic_id"])
         cat = str(s["category"])
@@ -1549,19 +1555,61 @@ async def ws_cost_backfill_list(
             or s.get("entity_energy_price")
             or s.get("number_energy_price") is not None
         )
-        if not has_cost:
-            continue
         cost_id = s.get("cost_statistic_id")
-        if not cost_id:
+        if not cost_id and has_cost:
             suffix = "_compensation" if cat.endswith("_to") else "_cost"
             cost_id = f"{stat_id}{suffix}"
-        available_sources.append(
-            {
-                "category": cat,
-                "statistic_id": stat_id,
-                "cost_statistic_id": str(cost_id),
-            }
-        )
+        row = {
+            "category": cat,
+            "statistic_id": stat_id,
+            "cost_statistic_id": str(cost_id) if cost_id else "",
+            "has_cost_tracking": has_cost,
+            "unit": "",
+        }
+        if has_cost:
+            available_sources.append(row)
+        if stat_id not in seen_stats:
+            all_energy_sources.append(row)
+            seen_stats.add(stat_id)
+
+    try:
+        from homeassistant.components.recorder.statistics import async_list_statistic_ids
+
+        sum_stats = await async_list_statistic_ids(hass, statistic_type="sum")
+        for st in sum_stats:
+            sid = str(st.get("statistic_id") or "")
+            if not sid:
+                continue
+            unit = str(st.get("statistics_unit_of_measurement") or "")
+            unit_class = str(st.get("unit_class") or "")
+            if sid in ed_by_stat:
+                for entry_row in all_energy_sources:
+                    if entry_row["statistic_id"] == sid and unit:
+                        entry_row["unit"] = unit
+                continue
+            if unit_class in ("energy", "volume") or unit in ("kWh", "Wh", "MWh", "m³", "L", "ft³"):
+                if sid not in seen_stats:
+                    all_energy_sources.append(
+                        {
+                            "category": "other",
+                            "statistic_id": sid,
+                            "cost_statistic_id": "",
+                            "has_cost_tracking": False,
+                            "unit": unit,
+                        }
+                    )
+                    seen_stats.add(sid)
+            else:
+                all_cost_statistics.append(sid)
+    except Exception:  # pragma: no cover - defensive for stripped HA envs
+        pass
+
+    # Include resolved cost IDs in all_cost_statistics and deduplicate
+    for src in all_energy_sources:
+        cid = src.get("cost_statistic_id")
+        if cid and cid not in all_cost_statistics:
+            all_cost_statistics.append(cid)
+    all_cost_statistics = sorted(set(all_cost_statistics))
 
     today = dt_util.now().date()
     items: list[dict[str, Any]] = []
@@ -1591,6 +1639,8 @@ async def ws_cost_backfill_list(
         {
             "items": items,
             "available_sources": available_sources,
+            "all_energy_sources": all_energy_sources,
+            "all_cost_statistics": all_cost_statistics,
             "currency": hass.config.currency or "EUR",
         },
     )

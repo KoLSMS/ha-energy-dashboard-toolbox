@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.4.0-alpha.4 (2026-12-23)
+
+### Improved
+- **Historic Costs UX & flexibility:**
+  - Dropdown now lists **all** energy and volume statistics from Home Assistant's recorder (Energy Dashboard sources + devices + other meters), paired with a dedicated **Cost sensor** selector (auto-prefilled when available).
+  - Shows a clear hint + **`Open Energy Dashboard settings`** button when the selected source does not yet have a current unit price configured in the Energy Dashboard.
+  - Clearly distinguishes **unit price (`EUR/kWh` / `EUR/m³`)** from base fees — dynamic unit label, no duplicate parentheses, and concise subtitle note.
+  - **`Valid until (empty = ongoing)`** label directly on the input field (plus the existing hint).
+  - **`Off-peak tariff (HT/NT)`** checkbox aligned cleanly on a single line.
+  - Renamed per-profile **`Delete`** button to **`Delete profile` / `Eintrag löschen`** (with subtle red border/text) and clarified in the confirmation dialog that existing Home Assistant energy data remains untouched.
+
 ## v0.4.0-alpha.3 (2026-12-23)
 
 ### Added

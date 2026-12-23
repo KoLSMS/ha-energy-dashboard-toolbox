@@ -175,22 +175,26 @@ const STRINGS = {
     setResetConfirm: "Reset all settings to their default values?",
     setResetDone: "Default settings restored.",
     costRoadmapTitle: "Historic Costs",
-    costSubtitle: "Recalculates past electricity, gas, or water costs in your Energy Dashboard using date-range prices (including optional day/night tariffs).",
+    costSubtitle: "Recalculates past electricity, gas, or water unit prices (consumption price only — no base fee) based on date-range prices.",
     costAddBtn: "Add price profile",
-    costEmpty: "No price profiles yet. Click 'Add price profile' to recalculate past costs for a sensor with cost tracking.",
-    costNoSources: "No Energy Dashboard source with cost tracking found. Enable cost tracking in your Energy Dashboard settings first.",
+    costEmpty: "No price profiles yet. Click 'Add price profile' to recalculate past unit prices for any energy or volume sensor.",
+    costNoSources: "No energy or volume statistics found yet. Set up a current unit price in your Energy Dashboard settings first so Home Assistant starts tracking costs from today onwards.",
+    costNoCostHint: "No current unit price is configured for this source in the Energy Dashboard yet. Add one there first so Home Assistant tracks costs from today — then backfill the past here.",
+    costDeleteBtn: "Delete profile",
+    costOtherCategory: "Other sensor",
     costNamePlaceholder: "e.g. Grid electricity tariff",
     costSourceLabel: "Energy source",
     costCostSensorLabel: "Cost sensor",
-    costPriceLabel: "Price (per unit)",
+    costPriceLabel: "Unit price",
+    costEndLabel: "Valid until (empty = ongoing)",
     costPricePeriods: "Price periods",
     costOffPeakToggle: "Off-peak tariff (HT/NT)",
-    costOffPeakPrice: "Off-peak price",
+    costOffPeakPrice: "Off-peak unit price",
     costOffPeakFrom: "From",
     costOffPeakUntil: "Until",
     costSaveBtn: "Save profile",
     costSaved: "Price profile saved.",
-    costConfirmDelete: "Delete price profile '{name}'?",
+    costConfirmDelete: "Delete only the profile '{name}'? Your existing energy and cost data in Home Assistant will remain untouched.",
     costActivePrice: "Active price",
     costPreviewSummary: "Preview: {hours} h · {energy} · old {old} → new {new} (diff {diff})",
     costMissingHours: "Warning: {n} hour(s) have no price period configured — saving is blocked.",
@@ -433,14 +437,18 @@ const STRINGS = {
     setResetConfirm: "Alle Einstellungen auf die Standardwerte zurücksetzen?",
     setResetDone: "Standardwerte wiederhergestellt.",
     costRoadmapTitle: "Historische Kosten",
-    costSubtitle: "Berechnet vergangene Strom-, Gas- oder Wasserkosten im Energiedashboard anhand von Preiszeiträumen neu (inkl. optionalem Tag-/Nachttarif).",
+    costSubtitle: "Berechnet vergangene Strom-, Gas- oder Wasserkosten anhand von Preiszeiträumen neu (nur Arbeitspreis / Verbrauchspreis – keine Grundgebühr).",
     costAddBtn: "Preishistorie anlegen",
-    costEmpty: "Noch keine Preishistorie angelegt. Klicke auf „Preishistorie anlegen“, um vergangene Kosten für einen Sensor mit Kostenerfassung neu zu berechnen.",
-    costNoSources: "Keine Energiedashboard-Quelle mit Kostenerfassung gefunden. Aktiviere die Kostenerfassung zuerst in den Energiedashboard-Einstellungen.",
+    costEmpty: "Noch keine Preishistorie angelegt. Klicke auf „Preishistorie anlegen“, um vergangene Arbeitspreise für einen Energie- oder Volumensensor nachzutragen.",
+    costNoSources: "Noch keine Energie- oder Volumenstatistik gefunden. Hinterlege im Energiedashboard zuerst einen aktuellen Arbeitspreis, damit Home Assistant ab heute mitrechnet.",
+    costNoCostHint: "Für diese Quelle ist im Energiedashboard noch kein aktueller Arbeitspreis hinterlegt. Richte ihn dort zuerst ein, damit Home Assistant ab heute mitrechnet – danach kannst du hier die Vergangenheit nachtragen.",
+    costDeleteBtn: "Eintrag löschen",
+    costOtherCategory: "Weiterer Sensor",
     costNamePlaceholder: "z. B. Stromtarif Haushalt",
     costSourceLabel: "Energiequelle",
     costCostSensorLabel: "Kostensensor",
-    costPriceLabel: "Preis (pro Einheit)",
+    costPriceLabel: "Arbeitspreis",
+    costEndLabel: "Gültig bis (leer = unendlich)",
     costPricePeriods: "Preiszeiträume",
     costOffPeakToggle: "Nachttarif (HT/NT)",
     costOffPeakPrice: "Nachttarif-Preis",
@@ -448,7 +456,7 @@ const STRINGS = {
     costOffPeakUntil: "Bis",
     costSaveBtn: "Speichern",
     costSaved: "Preishistorie gespeichert.",
-    costConfirmDelete: "Preishistorie „{name}“ wirklich löschen?",
+    costConfirmDelete: "Nur den Eintrag „{name}“ löschen? Deine bereits gespeicherten Energiedaten in Home Assistant bleiben dabei unverändert.",
     costActivePrice: "Aktueller Preis",
     costPreviewSummary: "Vorschau: {hours} Std. · {energy} · alt {old} → neu {new} (Differenz {diff})",
     costMissingHours: "Warnung: {n} Stunde(n) sind durch keinen Preiszeitraum abgedeckt – Speichern ist gesperrt.",
@@ -548,6 +556,8 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this._feePreviews = {};
     this._costProfiles = [];
     this._costSources = [];
+    this._costAllSources = [];
+    this._costAllCostStats = [];
     this._costCurrency = "EUR";
     this._costForm = null;
     this._costPreviews = {};
@@ -1098,6 +1108,10 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       const res = await this._hass.callWS({ type: "energy_dashboard_toolbox/cost_backfill_list" });
       this._costProfiles = res.items || [];
       this._costSources = res.available_sources || [];
+      this._costAllSources = res.all_energy_sources && res.all_energy_sources.length
+        ? res.all_energy_sources
+        : this._costSources;
+      this._costAllCostStats = res.all_cost_statistics || [];
       this._costCurrency = res.currency || "EUR";
     } catch (err) {
       this._showToast(err.message || String(err), true);
@@ -1124,12 +1138,12 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         })),
       };
     } else {
-      const firstSrc = this._costSources[0] || { statistic_id: "", cost_statistic_id: "" };
+      const firstSrc = (this._costAllSources.length ? this._costAllSources : this._costSources)[0] || { statistic_id: "", cost_statistic_id: "" };
       this._costForm = {
         id: "",
         name: "",
         source_statistic: firstSrc.statistic_id,
-        cost_statistic: firstSrc.cost_statistic_id,
+        cost_statistic: firstSrc.cost_statistic_id || (firstSrc.statistic_id ? `${firstSrc.statistic_id}_cost` : ""),
         periods: [{
           start: `${today.slice(0, 7)}-01`,
           end: "",
@@ -1151,10 +1165,15 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     if (nameEl) this._costForm.name = nameEl.value;
     const srcEl = sr.querySelector("#cost-source");
     if (srcEl) {
+      const prevSrc = this._costForm.source_statistic;
       this._costForm.source_statistic = srcEl.value;
-      const found = this._costSources.find((s) => s.statistic_id === srcEl.value);
-      if (found) this._costForm.cost_statistic = found.cost_statistic_id;
+      if (srcEl.value !== prevSrc) {
+        const found = (this._costAllSources.length ? this._costAllSources : this._costSources).find((s) => s.statistic_id === srcEl.value);
+        this._costForm.cost_statistic = (found && found.cost_statistic_id) || `${srcEl.value}_cost`;
+      }
     }
+    const costStatEl = sr.querySelector("#cost-stat-target");
+    if (costStatEl) this._costForm.cost_statistic = costStatEl.value.trim();
     const rows = sr.querySelectorAll(".cost-period-row");
     if (rows.length) {
       this._costForm.periods = Array.from(rows).map((row) => ({
@@ -1290,36 +1309,63 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     const fmtMoney = (val, cur) => `${Number(val).toLocaleString(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${cur}`;
     const fmtEnergy = (val, unit) => `${Number(val).toLocaleString(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${unit ? " " + unit : ""}`;
 
+    const allSources = this._costAllSources.length ? this._costAllSources : this._costSources;
+    const selectedSrcMeta = this._costForm ? allSources.find((s) => s.statistic_id === this._costForm.source_statistic) : null;
+    const selectedUnit = (selectedSrcMeta && selectedSrcMeta.unit)
+      ? selectedSrcMeta.unit
+      : (selectedSrcMeta && (selectedSrcMeta.category === "gas" || selectedSrcMeta.category === "water") ? "m³" : "kWh");
+    const priceLabel = `${t.costPriceLabel} (${this._costCurrency}/${selectedUnit})`;
+    const offPeakLabel = `${t.costOffPeakPrice} (${this._costCurrency}/${selectedUnit})`;
+    const sourceHasCost = selectedSrcMeta ? Boolean(selectedSrcMeta.has_cost_tracking || selectedSrcMeta.cost_statistic_id) : true;
+    const costStatOptions = Array.from(new Set([
+      ...(this._costForm && this._costForm.cost_statistic ? [this._costForm.cost_statistic] : []),
+      ...this._costAllCostStats,
+    ])).sort();
+
     const formHtml = this._costForm ? `
       <div class="card" style="margin-bottom:16px">
         <div class="form-grid" style="margin-top:0">
           <label>${t.feeName}<input id="cost-name" type="text" value="${this._esc(this._costForm.name)}" placeholder="${this._esc(t.costNamePlaceholder)}"/></label>
           <label>${t.costSourceLabel}
             <select id="cost-source">
-              ${this._costSources.map((s) => `
+              ${allSources.map((s) => `
                 <option value="${this._esc(s.statistic_id)}" ${this._costForm.source_statistic === s.statistic_id ? "selected" : ""}>
-                  ${this._esc(this._sensorName(s.statistic_id))} (${this._esc(t.categories[s.category] || s.category)})
+                  ${this._esc(this._sensorName(s.statistic_id))} (${this._esc(t.categories[s.category] || (s.category === "other" ? t.costOtherCategory : s.category))})
                 </option>
               `).join("")}
             </select>
           </label>
+          <label>${t.costCostSensorLabel}
+            <input id="cost-stat-target" type="text" list="cost-stat-list" value="${this._esc(this._costForm.cost_statistic)}"/>
+            <datalist id="cost-stat-list">
+              ${costStatOptions.map((cid) => `<option value="${this._esc(cid)}"></option>`).join("")}
+            </datalist>
+          </label>
         </div>
+        ${!sourceHasCost ? `
+          <div class="preview-box warn" style="margin-bottom:12px">
+            <div>${this._esc(t.costNoCostHint)}</div>
+            <div class="header-actions" style="margin-top:8px">
+              <button type="button" class="btn" data-open-energy="1">${this._esc(t.openEnergySettingsBtn)}</button>
+            </div>
+          </div>
+        ` : ""}
         <h4>${t.costPricePeriods}</h4>
         <div class="muted" style="font-size:12px;margin:-6px 0 10px">${this._esc(t.feeEndHint)}</div>
         ${this._costForm.periods.map((p, idx) => `
           <div class="cost-period-row" style="border:1px solid var(--divider-color);border-radius:8px;padding:10px;margin-bottom:10px">
-            <div class="form-grid" style="margin:0;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
+            <div class="form-grid" style="margin:0;grid-template-columns:minmax(140px,1fr) minmax(180px,1.2fr) minmax(160px,1fr) auto;align-items:end">
               <label>${t.feeStart}<input class="cp-start" type="date" value="${this._esc(p.start)}"/></label>
-              <label>${t.feeEnd}<input class="cp-end" type="date" value="${this._esc(p.end)}"/></label>
-              <label>${t.costPriceLabel} (${this._esc(this._costCurrency)})<input class="cp-price" type="number" step="0.0001" min="0" value="${this._esc(p.price)}"/></label>
-              <div style="display:flex;align-items:flex-end;gap:8px">
-                <label class="chk" style="flex-direction:row;margin-bottom:8px"><input class="cp-use-nt" type="checkbox" data-cp-nt="${idx}" ${p.use_off_peak ? "checked" : ""}/> ${t.costOffPeakToggle}</label>
-                ${this._costForm.periods.length > 1 ? `<button type="button" class="btn" data-rm-cp="${idx}" style="margin-bottom:4px">✕</button>` : ""}
+              <label>${t.costEndLabel}<input class="cp-end" type="date" value="${this._esc(p.end)}"/></label>
+              <label>${this._esc(priceLabel)}<input class="cp-price" type="number" step="0.0001" min="0" value="${this._esc(p.price)}"/></label>
+              <div style="display:flex;align-items:center;gap:8px;padding-bottom:6px">
+                <label class="chk" style="flex-direction:row;white-space:nowrap;gap:6px"><input class="cp-use-nt" type="checkbox" data-cp-nt="${idx}" ${p.use_off_peak ? "checked" : ""}/> ${t.costOffPeakToggle}</label>
+                ${this._costForm.periods.length > 1 ? `<button type="button" class="btn" data-rm-cp="${idx}">✕</button>` : ""}
               </div>
             </div>
             ${p.use_off_peak ? `
               <div class="form-grid" style="margin:10px 0 0;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
-                <label>${t.costOffPeakPrice} (${this._esc(this._costCurrency)})<input class="cp-nt-price" type="number" step="0.0001" min="0" value="${this._esc(p.off_peak_price)}"/></label>
+                <label>${this._esc(offPeakLabel)}<input class="cp-nt-price" type="number" step="0.0001" min="0" value="${this._esc(p.off_peak_price)}"/></label>
                 <label>${t.costOffPeakFrom}<input class="cp-nt-start" type="time" value="${this._esc(p.off_peak_start || "22:00")}"/></label>
                 <label>${t.costOffPeakUntil}<input class="cp-nt-end" type="time" value="${this._esc(p.off_peak_end || "06:00")}"/></label>
               </div>
@@ -1342,9 +1388,9 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
             <h3>${t.costRoadmapTitle}</h3>
             <p class="muted" style="margin:4px 0 0;font-size:13px;max-width:760px">${this._esc(t.costSubtitle)}</p>
           </div>
-          ${this._costForm || !this._costSources.length ? "" : `<button class="btn primary" id="btn-new-cost">${t.costAddBtn}</button>`}
+          ${this._costForm || !allSources.length ? "" : `<button class="btn primary" id="btn-new-cost">${t.costAddBtn}</button>`}
         </div>
-        ${!this._costSources.length ? `<div class="preview-box warn">${this._esc(t.costNoSources)}</div>` :
+        ${!allSources.length ? `<div class="preview-box warn"><div>${this._esc(t.costNoSources)}</div><div class="header-actions" style="margin-top:8px"><button type="button" class="btn" data-open-energy="1">${this._esc(t.openEnergySettingsBtn)}</button></div></div>` :
           this._costProfiles.length === 0 ? `<p class="muted">${t.costEmpty}</p>` : this._costProfiles.map((c) => {
             const cur = c.currency || this._costCurrency;
             const prev = this._costPreviews[c.id];
@@ -1371,7 +1417,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
                   <div class="header-actions">
                     <button class="btn" data-cost-preview="${this._esc(c.id)}" ${this._busy ? "disabled" : ""}>${t.feePreviewBtn}</button>
                     <button class="btn" data-cost-edit="${this._esc(c.id)}">${t.feeEditBtn}</button>
-                    <button class="btn" data-cost-del="${this._esc(c.id)}" data-cost-name="${this._esc(c.name)}" ${this._busy ? "disabled" : ""}>${t.deleteBtn}</button>
+                    <button class="btn" data-cost-del="${this._esc(c.id)}" data-cost-name="${this._esc(c.name)}" style="color:var(--error-color,#db4437);border-color:rgba(219,68,55,0.4)" ${this._busy ? "disabled" : ""}>${this._esc(t.costDeleteBtn)}</button>
                   </div>
                 </div>
                 <div class="muted" style="font-size:13px">
@@ -2416,7 +2462,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.4.0-alpha.3")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.4.0-alpha.4")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       <div class="tabs">
@@ -2659,6 +2705,11 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         this._costForm.periods.splice(Number(btn.dataset.rmCp), 1);
         this._render();
       });
+    });
+    const costSourceSelect = this.shadowRoot.querySelector("#cost-source");
+    if (costSourceSelect) costSourceSelect.addEventListener("change", () => {
+      this._syncCostFormFromDom();
+      this._render();
     });
     this.shadowRoot.querySelectorAll(".cp-use-nt").forEach((chk) => {
       chk.addEventListener("change", () => {
