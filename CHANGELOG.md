@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.4.0-alpha.2 (2026-12-23)
+
+### Fixed
+- **Historic Costs source detection:** Now also detects Energy Dashboard sources configured with a **fixed price** (`number_energy_price`) or a **price entity** (`entity_energy_price`) — not only explicit `stat_cost` entities — automatically resolving Home Assistant's `<sensor>_cost` / `<sensor>_compensation` statistic ID.
+
 ## v0.4.0-alpha.1 (2026-12-23)
 
 ### Added

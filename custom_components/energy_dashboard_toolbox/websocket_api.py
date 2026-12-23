@@ -1540,15 +1540,28 @@ async def ws_cost_backfill_list(
 
     ed_data = await async_get_energy_dashboard_data(hass)
     ed_sources = extract_source_entries(ed_data)
-    available_sources = [
-        {
-            "category": s["category"],
-            "statistic_id": s["statistic_id"],
-            "cost_statistic_id": s["cost_statistic_id"],
-        }
-        for s in ed_sources
-        if s.get("cost_statistic_id")
-    ]
+    available_sources = []
+    for s in ed_sources:
+        stat_id = str(s["statistic_id"])
+        cat = str(s["category"])
+        has_cost = bool(
+            s.get("cost_statistic_id")
+            or s.get("entity_energy_price")
+            or s.get("number_energy_price") is not None
+        )
+        if not has_cost:
+            continue
+        cost_id = s.get("cost_statistic_id")
+        if not cost_id:
+            suffix = "_compensation" if cat.endswith("_to") else "_cost"
+            cost_id = f"{stat_id}{suffix}"
+        available_sources.append(
+            {
+                "category": cat,
+                "statistic_id": stat_id,
+                "cost_statistic_id": str(cost_id),
+            }
+        )
 
     today = dt_util.now().date()
     items: list[dict[str, Any]] = []
