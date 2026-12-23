@@ -67,6 +67,7 @@ const STRINGS = {
       interpolate: "Filled from neighbors",
       accept_reset: "Reset accepted",
       shift_next_hour: "Shifted to balance hour",
+      cost_backfill: "Historic costs updated",
     },
     otTitle: "Fix Over-tracking",
     otScope: "Compares your main grid meter with the sum of all individual devices for every hour (differences from {min} kWh).",
@@ -173,8 +174,36 @@ const STRINGS = {
     setResetBtn: "Restore defaults",
     setResetConfirm: "Reset all settings to their default values?",
     setResetDone: "Default settings restored.",
-    costRoadmapTitle: "Historic Costs — Coming Soon",
-    costRoadmapBody: "The calculation logic for past electricity, gas, and water prices (including day/night tariffs) is already built in. The editor and monthly preview chart will follow in the next update.",
+    costRoadmapTitle: "Historic Costs",
+    costSubtitle: "Recalculates past electricity, gas, or water costs in your Energy Dashboard using date-range prices (including optional day/night tariffs).",
+    costAddBtn: "Add price profile",
+    costEmpty: "No price profiles yet. Click 'Add price profile' to recalculate past costs for a sensor with cost tracking.",
+    costNoSources: "No Energy Dashboard source with cost tracking found. Enable cost tracking in your Energy Dashboard settings first.",
+    costNamePlaceholder: "e.g. Grid electricity tariff",
+    costSourceLabel: "Energy source",
+    costCostSensorLabel: "Cost sensor",
+    costPriceLabel: "Price (per unit)",
+    costPricePeriods: "Price periods",
+    costOffPeakToggle: "Off-peak tariff (HT/NT)",
+    costOffPeakPrice: "Off-peak price",
+    costOffPeakFrom: "From",
+    costOffPeakUntil: "Until",
+    costSaveBtn: "Save profile",
+    costSaved: "Price profile saved.",
+    costConfirmDelete: "Delete price profile '{name}'?",
+    costActivePrice: "Active price",
+    costPreviewSummary: "Preview: {hours} h · {energy} · old {old} → new {new} (diff {diff})",
+    costMissingHours: "Warning: {n} hour(s) have no price period configured — saving is blocked.",
+    costMonthlyTitle: "Monthly breakdown",
+    costColMonth: "Month",
+    costColEnergy: "Usage",
+    costColOld: "Old cost",
+    costColNew: "New cost",
+    costColDiff: "Difference",
+    costApplySelected: "Apply selected (with backup)",
+    costConfirmWrite: "Apply {n} selected month(s) ({diff} difference)? A statistics backup will be saved automatically first.",
+    costWritten: "Updated {hours} hours ({diff} difference). Backup: {id}",
+    costHtNtBadge: "HT/NT",
     feeTitle: "Base Fees",
     feeSubtitle: "Creates sensors for fixed base fees so they can be included in your Energy Dashboard.",
     feeNativeNote: "Note: Home Assistant is introducing built-in fixed costs (once per period from setup onwards) in January. Use this tool if you want fees spread evenly across every hour (no spike on the 1st), to add past months/years, or to keep a date-range tariff history.",
@@ -292,6 +321,7 @@ const STRINGS = {
       interpolate: "Aus Nachbarstunden ersetzt",
       accept_reset: "Reset akzeptiert",
       shift_next_hour: "Mit Folgestunde ausgeglichen",
+      cost_backfill: "Historische Kosten aktualisiert",
     },
     otTitle: "Übererfassung beheben",
     otScope: "Vergleicht jede Stunde deinen Hauptzähler (Strombezug) mit der Summe aller Einzelgeräte (Abweichungen ab {min} kWh).",
@@ -398,8 +428,36 @@ const STRINGS = {
     setResetBtn: "Standardwerte wiederherstellen",
     setResetConfirm: "Alle Einstellungen auf die Standardwerte zurücksetzen?",
     setResetDone: "Standardwerte wiederhergestellt.",
-    costRoadmapTitle: "Historische Kosten – Demnächst",
-    costRoadmapBody: "Die Berechnung für vergangene Strom-, Gas- und Wasserpreise (inkl. Tag-/Nachttarif) ist im Hintergrund bereits fertig. Der Editor und die Monatsvorschau folgen im nächsten Update.",
+    costRoadmapTitle: "Historische Kosten",
+    costSubtitle: "Berechnet vergangene Strom-, Gas- oder Wasserkosten im Energiedashboard anhand von Preiszeiträumen neu (inkl. optionalem Tag-/Nachttarif).",
+    costAddBtn: "Preishistorie anlegen",
+    costEmpty: "Noch keine Preishistorie angelegt. Klicke auf „Preishistorie anlegen“, um vergangene Kosten für einen Sensor mit Kostenerfassung neu zu berechnen.",
+    costNoSources: "Keine Energiedashboard-Quelle mit Kostenerfassung gefunden. Aktiviere die Kostenerfassung zuerst in den Energiedashboard-Einstellungen.",
+    costNamePlaceholder: "z. B. Stromtarif Haushalt",
+    costSourceLabel: "Energiequelle",
+    costCostSensorLabel: "Kostensensor",
+    costPriceLabel: "Preis (pro Einheit)",
+    costPricePeriods: "Preiszeiträume",
+    costOffPeakToggle: "Nachttarif (HT/NT)",
+    costOffPeakPrice: "Nachttarif-Preis",
+    costOffPeakFrom: "Von",
+    costOffPeakUntil: "Bis",
+    costSaveBtn: "Speichern",
+    costSaved: "Preishistorie gespeichert.",
+    costConfirmDelete: "Preishistorie „{name}“ wirklich löschen?",
+    costActivePrice: "Aktueller Preis",
+    costPreviewSummary: "Vorschau: {hours} Std. · {energy} · alt {old} → neu {new} (Differenz {diff})",
+    costMissingHours: "Warnung: {n} Stunde(n) sind durch keinen Preiszeitraum abgedeckt – Speichern ist gesperrt.",
+    costMonthlyTitle: "Monatsübersicht",
+    costColMonth: "Monat",
+    costColEnergy: "Verbrauch",
+    costColOld: "Alte Kosten",
+    costColNew: "Neue Kosten",
+    costColDiff: "Differenz",
+    costApplySelected: "Ausgewählte übernehmen (mit Backup)",
+    costConfirmWrite: "{n} ausgewählte Monat(e) übernehmen (Differenz {diff})? Vorher wird automatisch ein Statistik-Backup abgelegt.",
+    costWritten: "{hours} Stunden aktualisiert (Differenz {diff}). Backup: {id}",
+    costHtNtBadge: "HT/NT",
     feeTitle: "Grundgebühren",
     feeSubtitle: "Legt Sensoren für feste Grundgebühren an, damit sie im Energiedashboard mitgerechnet werden können.",
     feeNativeNote: "Hinweis: Home Assistant bringt ab Januar eigene Fixkosten (Einmalbetrag ab Einrichtung) mit. Nutze dieses Werkzeug, wenn du Gebühren gleichmäßig auf jede Stunde verteilen möchtest (keine Spitze am 1. des Monats), vergangene Monate/Jahre nachtragen oder mehrere Tarifzeiträume pflegen willst.",
@@ -480,6 +538,13 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this._baseFeeCurrency = "EUR";
     this._feeForm = null;
     this._feePreviews = {};
+    this._costProfiles = [];
+    this._costSources = [];
+    this._costCurrency = "EUR";
+    this._costForm = null;
+    this._costPreviews = {};
+    this._costExpandedMonths = new Set();
+    this._costSelectedMonths = {};
     this._busy = false;
     this._toast = null;
     this._strategy = "remove_spike";
@@ -860,6 +925,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     if (tab === "backups") this._loadBackups();
     if (tab === "overview") this._loadOverview();
     if (tab === "base_fee") this._loadBaseFees();
+    if (tab === "cost_backfill") this._loadCostProfiles();
     if (tab === "spike_cleaner" && !this._scanLoaded) this._loadLastScan();
     if (tab === "overtracking" && !this._otLoaded) this._loadLastOvertracking();
     this._render();
@@ -1017,6 +1083,350 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       // ignore if unavailable
     }
     this._render();
+  }
+
+  async _loadCostProfiles() {
+    try {
+      const res = await this._hass.callWS({ type: "energy_dashboard_toolbox/cost_backfill_list" });
+      this._costProfiles = res.items || [];
+      this._costSources = res.available_sources || [];
+      this._costCurrency = res.currency || "EUR";
+    } catch (err) {
+      this._showToast(err.message || String(err), true);
+    }
+    this._render();
+  }
+
+  _openCostForm(existing = null) {
+    const today = new Date().toISOString().slice(0, 10);
+    if (existing) {
+      this._costForm = {
+        id: existing.id,
+        name: existing.name,
+        source_statistic: existing.source_statistic,
+        cost_statistic: existing.cost_statistic,
+        periods: (existing.periods || []).map((p) => ({
+          start: p.start,
+          end: p.end || "",
+          price: p.price,
+          use_off_peak: p.off_peak_price !== null && p.off_peak_price !== undefined,
+          off_peak_price: p.off_peak_price ?? "",
+          off_peak_start: p.off_peak_start || "22:00",
+          off_peak_end: p.off_peak_end || "06:00",
+        })),
+      };
+    } else {
+      const firstSrc = this._costSources[0] || { statistic_id: "", cost_statistic_id: "" };
+      this._costForm = {
+        id: "",
+        name: "",
+        source_statistic: firstSrc.statistic_id,
+        cost_statistic: firstSrc.cost_statistic_id,
+        periods: [{
+          start: `${today.slice(0, 7)}-01`,
+          end: "",
+          price: "",
+          use_off_peak: false,
+          off_peak_price: "",
+          off_peak_start: "22:00",
+          off_peak_end: "06:00",
+        }],
+      };
+    }
+    this._render();
+  }
+
+  _syncCostFormFromDom() {
+    if (!this._costForm) return;
+    const sr = this.shadowRoot;
+    const nameEl = sr.querySelector("#cost-name");
+    if (nameEl) this._costForm.name = nameEl.value;
+    const srcEl = sr.querySelector("#cost-source");
+    if (srcEl) {
+      this._costForm.source_statistic = srcEl.value;
+      const found = this._costSources.find((s) => s.statistic_id === srcEl.value);
+      if (found) this._costForm.cost_statistic = found.cost_statistic_id;
+    }
+    const rows = sr.querySelectorAll(".cost-period-row");
+    if (rows.length) {
+      this._costForm.periods = Array.from(rows).map((row) => ({
+        start: row.querySelector(".cp-start").value,
+        end: row.querySelector(".cp-end").value,
+        price: row.querySelector(".cp-price").value,
+        use_off_peak: Boolean(row.querySelector(".cp-use-nt").checked),
+        off_peak_price: row.querySelector(".cp-nt-price")?.value ?? "",
+        off_peak_start: row.querySelector(".cp-nt-start")?.value || "22:00",
+        off_peak_end: row.querySelector(".cp-nt-end")?.value || "06:00",
+      }));
+    }
+  }
+
+  async _saveCostProfile() {
+    const t = this._t();
+    this._syncCostFormFromDom();
+    const f = this._costForm;
+    if (!f) return;
+    this._busy = true;
+    this._render();
+    try {
+      const payload = {
+        type: "energy_dashboard_toolbox/cost_backfill_save",
+        name: f.name.trim(),
+        source_statistic: f.source_statistic,
+        cost_statistic: f.cost_statistic,
+        periods: f.periods.map((p) => ({
+          start: p.start,
+          end: p.end ? p.end : null,
+          price: Number(String(p.price).replace(",", ".")),
+          off_peak_price: p.use_off_peak && String(p.off_peak_price).trim() !== ""
+            ? Number(String(p.off_peak_price).replace(",", "."))
+            : null,
+          off_peak_start: p.use_off_peak ? (p.off_peak_start || "22:00") : null,
+          off_peak_end: p.use_off_peak ? (p.off_peak_end || "06:00") : null,
+        })),
+      };
+      if (f.id) payload.profile_id = f.id;
+      const savedId = f.id;
+      await this._hass.callWS(payload);
+      this._costForm = null;
+      this._showToast(t.costSaved);
+      await this._loadCostProfiles();
+      if (savedId && this._costPreviews[savedId]) {
+        await this._runCostBackfill(savedId, true);
+      }
+    } catch (err) {
+      this._showToast(err.message || String(err), true);
+    } finally {
+      this._busy = false;
+      this._render();
+    }
+  }
+
+  async _deleteCostProfile(id, name) {
+    const t = this._t();
+    if (!window.confirm(t.costConfirmDelete.replace("{name}", name))) return;
+    this._busy = true;
+    this._render();
+    try {
+      await this._hass.callWS({ type: "energy_dashboard_toolbox/cost_backfill_delete", profile_id: id });
+      delete this._costPreviews[id];
+      delete this._costSelectedMonths[id];
+      this._costExpandedMonths.delete(id);
+      await this._loadCostProfiles();
+    } catch (err) {
+      this._showToast(err.message || String(err), true);
+    } finally {
+      this._busy = false;
+      this._render();
+    }
+  }
+
+  async _runCostBackfill(id, dryRun) {
+    const t = this._t();
+    const selSet = this._costSelectedMonths[id];
+    const selected_months = selSet && selSet.size > 0 ? Array.from(selSet).sort() : undefined;
+    if (!dryRun) {
+      const prev = this._costPreviews[id];
+      if (!prev) return;
+      const rows = (prev.monthly || []).filter((m) => !selSet || selSet.has(m.month));
+      const missing = rows.reduce((acc, m) => acc + Number(m.hours_without_price || 0), 0);
+      if (missing > 0) {
+        this._showToast(t.costMissingHours.replace("{n}", String(missing)), true);
+        return;
+      }
+      const diffSum = rows.reduce((acc, m) => acc + Number(m.diff || 0), 0);
+      const cur = prev.currency || this._costCurrency;
+      const lang = this._hass?.language || "en";
+      const diffStr = `${diffSum.toLocaleString(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${cur}`;
+      if (!window.confirm(t.costConfirmWrite.replace("{n}", String(rows.length)).replace("{diff}", diffStr))) return;
+    }
+    this._busy = true;
+    this._render();
+    try {
+      const payload = {
+        type: "energy_dashboard_toolbox/cost_backfill_run",
+        profile_id: id,
+        dry_run: dryRun,
+      };
+      if (!dryRun && selected_months) payload.selected_months = selected_months;
+      const res = await this._hass.callWS(payload);
+      if (dryRun) {
+        this._costPreviews[id] = res;
+        this._costSelectedMonths[id] = new Set((res.monthly || []).map((m) => m.month));
+      } else {
+        const cur = res.currency || this._costCurrency;
+        const lang = this._hass?.language || "en";
+        const diffVal = Number(res.adjustment || 0);
+        const diffStr = `${diffVal.toLocaleString(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${cur}`;
+        this._showToast(
+          t.costWritten
+            .replace("{hours}", String(res.hours))
+            .replace("{diff}", diffStr)
+            .replace("{id}", res.backup_id || "")
+        );
+        delete this._costPreviews[id];
+        delete this._costSelectedMonths[id];
+        this._costExpandedMonths.delete(id);
+        await this._loadOverview();
+      }
+    } catch (err) {
+      this._showToast(err.message || String(err), true);
+    } finally {
+      this._busy = false;
+      this._render();
+    }
+  }
+
+  _renderCostBackfill(t) {
+    const lang = this._hass?.language || "en";
+    const fmtMoney = (val, cur) => `${Number(val).toLocaleString(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${cur}`;
+    const fmtEnergy = (val, unit) => `${Number(val).toLocaleString(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${unit ? " " + unit : ""}`;
+
+    const formHtml = this._costForm ? `
+      <div class="card" style="margin-bottom:16px">
+        <div class="form-grid" style="margin-top:0">
+          <label>${t.feeName}<input id="cost-name" type="text" value="${this._esc(this._costForm.name)}" placeholder="${this._esc(t.costNamePlaceholder)}"/></label>
+          <label>${t.costSourceLabel}
+            <select id="cost-source">
+              ${this._costSources.map((s) => `
+                <option value="${this._esc(s.statistic_id)}" ${this._costForm.source_statistic === s.statistic_id ? "selected" : ""}>
+                  ${this._esc(this._sensorName(s.statistic_id))} (${this._esc(t.categories[s.category] || s.category)})
+                </option>
+              `).join("")}
+            </select>
+          </label>
+        </div>
+        <h4>${t.costPricePeriods}</h4>
+        <div class="muted" style="font-size:12px;margin:-6px 0 10px">${this._esc(t.feeEndHint)}</div>
+        ${this._costForm.periods.map((p, idx) => `
+          <div class="cost-period-row" style="border:1px solid var(--divider-color);border-radius:8px;padding:10px;margin-bottom:10px">
+            <div class="form-grid" style="margin:0;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
+              <label>${t.feeStart}<input class="cp-start" type="date" value="${this._esc(p.start)}"/></label>
+              <label>${t.feeEnd}<input class="cp-end" type="date" value="${this._esc(p.end)}"/></label>
+              <label>${t.costPriceLabel} (${this._esc(this._costCurrency)})<input class="cp-price" type="number" step="0.0001" min="0" value="${this._esc(p.price)}"/></label>
+              <div style="display:flex;align-items:flex-end;gap:8px">
+                <label class="chk" style="flex-direction:row;margin-bottom:8px"><input class="cp-use-nt" type="checkbox" data-cp-nt="${idx}" ${p.use_off_peak ? "checked" : ""}/> ${t.costOffPeakToggle}</label>
+                ${this._costForm.periods.length > 1 ? `<button type="button" class="btn" data-rm-cp="${idx}" style="margin-bottom:4px">✕</button>` : ""}
+              </div>
+            </div>
+            ${p.use_off_peak ? `
+              <div class="form-grid" style="margin:10px 0 0;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
+                <label>${t.costOffPeakPrice} (${this._esc(this._costCurrency)})<input class="cp-nt-price" type="number" step="0.0001" min="0" value="${this._esc(p.off_peak_price)}"/></label>
+                <label>${t.costOffPeakFrom}<input class="cp-nt-start" type="time" value="${this._esc(p.off_peak_start || "22:00")}"/></label>
+                <label>${t.costOffPeakUntil}<input class="cp-nt-end" type="time" value="${this._esc(p.off_peak_end || "06:00")}"/></label>
+              </div>
+            ` : ""}
+          </div>
+        `).join("")}
+        <div class="toolbar" style="margin-top:12px;margin-bottom:0">
+          <button type="button" class="btn" id="btn-add-cp">+ ${t.feeAddPeriod}</button>
+          <button type="button" class="btn primary" id="btn-save-cost" ${this._busy ? "disabled" : ""}>${t.costSaveBtn}</button>
+          <button type="button" class="btn" id="btn-cancel-cost">${t.feeCancelBtn}</button>
+        </div>
+      </div>
+    ` : "";
+
+    return `
+      <div class="card" style="margin-bottom:16px">
+        <div class="card-header">
+          <div>
+            <h3>${t.costRoadmapTitle}</h3>
+            <p class="muted" style="margin:4px 0 0;font-size:13px;max-width:760px">${this._esc(t.costSubtitle)}</p>
+          </div>
+          ${this._costForm || !this._costSources.length ? "" : `<button class="btn primary" id="btn-new-cost">${t.costAddBtn}</button>`}
+        </div>
+        ${!this._costSources.length ? `<div class="preview-box warn">${this._esc(t.costNoSources)}</div>` :
+          this._costProfiles.length === 0 ? `<p class="muted">${t.costEmpty}</p>` : this._costProfiles.map((c) => {
+            const cur = c.currency || this._costCurrency;
+            const prev = this._costPreviews[c.id];
+            const monthly = prev ? (prev.monthly || []) : [];
+            const selSet = this._costSelectedMonths[c.id] || new Set();
+            const expanded = this._costExpandedMonths.has(c.id);
+            const activeLabel = c.active_price !== null && c.active_price !== undefined
+              ? `${Number(c.active_price).toLocaleString(lang, { minimumFractionDigits: 2, maximumFractionDigits: 4 })} ${cur}` +
+                (c.active_off_peak_price !== null && c.active_off_peak_price !== undefined
+                  ? ` / NT ${Number(c.active_off_peak_price).toLocaleString(lang, { minimumFractionDigits: 2, maximumFractionDigits: 4 })} ${cur}`
+                  : "")
+              : "—";
+            const hasHtNt = (c.periods || []).some((p) => p.off_peak_price !== null && p.off_peak_price !== undefined);
+            const selRows = monthly.filter((m) => selSet.has(m.month));
+            const selMissing = selRows.reduce((acc, m) => acc + Number(m.hours_without_price || 0), 0);
+            const selDiff = selRows.reduce((acc, m) => acc + Number(m.diff || 0), 0);
+            return `
+              <div class="fee-item">
+                <div class="card-header">
+                  <div>
+                    <strong>${this._esc(c.name)}</strong>
+                    ${hasHtNt ? `<span class="badge info" style="margin-left:6px">${this._esc(t.costHtNtBadge)}</span>` : ""}
+                  </div>
+                  <div class="header-actions">
+                    <button class="btn" data-cost-preview="${this._esc(c.id)}" ${this._busy ? "disabled" : ""}>${t.feePreviewBtn}</button>
+                    <button class="btn" data-cost-edit="${this._esc(c.id)}">${t.feeEditBtn}</button>
+                    <button class="btn" data-cost-del="${this._esc(c.id)}" data-cost-name="${this._esc(c.name)}" ${this._busy ? "disabled" : ""}>${t.deleteBtn}</button>
+                  </div>
+                </div>
+                <div class="muted" style="font-size:13px">
+                  ${t.costSourceLabel}: <strong>${this._sensorCell(c.source_statistic)}</strong> ·
+                  ${t.costActivePrice}: <strong>${this._esc(activeLabel)}</strong> ·
+                  ${t.costPricePeriods}: <strong>${(c.periods || []).length}</strong>
+                </div>
+                <div class="muted mono" style="font-size:12px;margin-top:4px">${t.costCostSensorLabel}: ${this._esc(c.cost_statistic)}</div>
+                ${prev ? `
+                  <div class="preview-box ${selMissing > 0 ? "warn" : ""}">
+                    <div>${this._esc(t.costPreviewSummary
+                      .replace("{hours}", Number(selRows.reduce((a, m) => a + m.hours, 0)).toLocaleString(lang))
+                      .replace("{energy}", fmtEnergy(selRows.reduce((a, m) => a + m.energy, 0), prev.unit || ""))
+                      .replace("{old}", fmtMoney(selRows.reduce((a, m) => a + m.old_cost, 0), cur))
+                      .replace("{new}", fmtMoney(selRows.reduce((a, m) => a + m.new_cost, 0), cur))
+                      .replace("{diff}", fmtMoney(selDiff, cur))
+                    )}</div>
+                    ${selMissing > 0 ? `<div style="margin-top:4px"><strong>${this._esc(t.costMissingHours.replace("{n}", String(selMissing)))}</strong></div>` : ""}
+                  </div>
+                  ${monthly.length > 0 ? `
+                    <div class="toolbar" style="margin-top:10px;margin-bottom:6px">
+                      <button type="button" class="btn" data-cost-toggle-months="${this._esc(c.id)}">
+                        ${expanded ? "▾" : "▸"} ${this._esc(t.costMonthlyTitle)} (${monthly.length})
+                      </button>
+                      <button type="button" class="btn primary" data-cost-apply="${this._esc(c.id)}" ${this._busy || !selRows.length || selMissing > 0 ? "disabled" : ""}>
+                        ${this._esc(t.costApplySelected)} (${selRows.length})
+                      </button>
+                    </div>
+                    ${expanded ? `
+                      <div class="details-box overview-details" style="margin:0;max-height:300px">
+                        <table class="details-table">
+                          <thead>
+                            <tr>
+                              <th style="width:32px"><input type="checkbox" class="cost-chk-all" data-cost-id="${this._esc(c.id)}" ${monthly.length > 0 && selSet.size === monthly.length ? "checked" : ""} title="${t.selectAllTitle}"/></th>
+                              <th>${t.costColMonth}</th>
+                              <th>${t.costColEnergy}</th>
+                              <th>${t.costColOld}</th>
+                              <th>${t.costColNew}</th>
+                              <th>${t.costColDiff}</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            ${monthly.map((m) => `
+                              <tr>
+                                <td><input type="checkbox" class="cost-chk-month" data-cost-id="${this._esc(c.id)}" data-month="${this._esc(m.month)}" ${selSet.has(m.month) ? "checked" : ""}/></td>
+                                <td class="mono">${this._esc(m.month)}${m.hours_without_price > 0 ? ` <span class="badge warn">!</span>` : ""}</td>
+                                <td class="mono">${this._esc(fmtEnergy(m.energy, prev.unit || ""))}</td>
+                                <td class="mono">${this._esc(fmtMoney(m.old_cost, cur))}</td>
+                                <td class="mono">${this._esc(fmtMoney(m.new_cost, cur))}</td>
+                                <td class="mono">${this._esc(fmtMoney(m.diff, cur))}</td>
+                              </tr>
+                            `).join("")}
+                          </tbody>
+                        </table>
+                      </div>
+                    ` : ""}
+                  ` : ""}
+                ` : ""}
+              </div>
+            `;
+          }).join("")}
+      </div>
+      ${formHtml}
+    `;
   }
 
   async _loadBaseFees() {
@@ -1884,7 +2294,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     if (this._tab === "overview") body = this._renderOverview(t);
     else if (this._tab === "spike_cleaner") body = this._renderSpikeCleaner(t);
     else if (this._tab === "overtracking") body = this._renderOvertracking(t);
-    else if (this._tab === "cost_backfill") body = `<div class="card"><h3>${t.costRoadmapTitle}</h3><p class="muted">${t.costRoadmapBody}</p></div>`;
+    else if (this._tab === "cost_backfill") body = this._renderCostBackfill(t);
     else if (this._tab === "base_fee") body = this._renderBaseFees(t);
     else if (this._tab === "backups") body = this._renderBackups(t);
     else if (this._tab === "settings") body = this._renderSettings(t);
@@ -1970,7 +2380,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.3.0-alpha.8")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.4.0-alpha.1")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       <div class="tabs">
@@ -2147,6 +2557,82 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     });
     this.shadowRoot.querySelectorAll("[data-fee-write]").forEach((btn) => {
       btn.addEventListener("click", () => this._runFeeBackfill(btn.dataset.feeWrite, false));
+    });
+    const newCostBtn = this.shadowRoot.querySelector("#btn-new-cost");
+    if (newCostBtn) newCostBtn.addEventListener("click", () => this._openCostForm());
+    const cancelCostBtn = this.shadowRoot.querySelector("#btn-cancel-cost");
+    if (cancelCostBtn) cancelCostBtn.addEventListener("click", () => { this._costForm = null; this._render(); });
+    const saveCostBtn = this.shadowRoot.querySelector("#btn-save-cost");
+    if (saveCostBtn) saveCostBtn.addEventListener("click", () => this._saveCostProfile());
+    const addCpBtn = this.shadowRoot.querySelector("#btn-add-cp");
+    if (addCpBtn) addCpBtn.addEventListener("click", () => {
+      this._syncCostFormFromDom();
+      this._costForm.periods.push({
+        start: "",
+        end: "",
+        price: "",
+        use_off_peak: false,
+        off_peak_price: "",
+        off_peak_start: "22:00",
+        off_peak_end: "06:00",
+      });
+      this._render();
+    });
+    this.shadowRoot.querySelectorAll("[data-rm-cp]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        this._syncCostFormFromDom();
+        this._costForm.periods.splice(Number(btn.dataset.rmCp), 1);
+        this._render();
+      });
+    });
+    this.shadowRoot.querySelectorAll(".cp-use-nt").forEach((chk) => {
+      chk.addEventListener("change", () => {
+        this._syncCostFormFromDom();
+        this._render();
+      });
+    });
+    this.shadowRoot.querySelectorAll("[data-cost-edit]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const found = this._costProfiles.find((x) => x.id === btn.dataset.costEdit);
+        if (found) this._openCostForm(found);
+      });
+    });
+    this.shadowRoot.querySelectorAll("[data-cost-del]").forEach((btn) => {
+      btn.addEventListener("click", () => this._deleteCostProfile(btn.dataset.costDel, btn.dataset.costName));
+    });
+    this.shadowRoot.querySelectorAll("[data-cost-preview]").forEach((btn) => {
+      btn.addEventListener("click", () => this._runCostBackfill(btn.dataset.costPreview, true));
+    });
+    this.shadowRoot.querySelectorAll("[data-cost-apply]").forEach((btn) => {
+      btn.addEventListener("click", () => this._runCostBackfill(btn.dataset.costApply, false));
+    });
+    this.shadowRoot.querySelectorAll("[data-cost-toggle-months]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const cid = btn.dataset.costToggleMonths;
+        if (this._costExpandedMonths.has(cid)) this._costExpandedMonths.delete(cid);
+        else this._costExpandedMonths.add(cid);
+        this._render();
+      });
+    });
+    this.shadowRoot.querySelectorAll(".cost-chk-all").forEach((chk) => {
+      const cid = chk.dataset.costId;
+      const monthly = this._costPreviews[cid]?.monthly || [];
+      const selSet = this._costSelectedMonths[cid] || new Set();
+      chk.indeterminate = selSet.size > 0 && selSet.size < monthly.length;
+      chk.addEventListener("change", (e) => {
+        if (e.target.checked) this._costSelectedMonths[cid] = new Set(monthly.map((m) => m.month));
+        else this._costSelectedMonths[cid] = new Set();
+        this._render();
+      });
+    });
+    this.shadowRoot.querySelectorAll(".cost-chk-month").forEach((chk) => {
+      chk.addEventListener("change", (e) => {
+        const cid = e.target.dataset.costId;
+        if (!this._costSelectedMonths[cid]) this._costSelectedMonths[cid] = new Set();
+        if (e.target.checked) this._costSelectedMonths[cid].add(e.target.dataset.month);
+        else this._costSelectedMonths[cid].delete(e.target.dataset.month);
+        this._render();
+      });
     });
   }
 }

@@ -20,7 +20,7 @@
 > Just like my earlier focused integrations — [Energy Cost Backfill & Fix](https://github.com/KoLSMS/ha-energy-cost-backfill), [Energy Base Fee](https://github.com/KoLSMS/ha-energy-base-fee), and [Energy Spike & Anomaly Cleaner](https://github.com/KoLSMS/ha-energy-spike-cleaner) — this project was inspired by [simon42](https://www.youtube.com/@simon42). Watching his Home Assistant videos over the years sparked the motivation to build clean, UI-based tools for the Energy Dashboard, and **Energy Dashboard Toolbox** takes that idea a step further as an extensible all-in-one solution with its own sidebar panel. Thank you for all the incredible Home Assistant content!
 
 > [!WARNING]
-> **Alpha Release (`v0.3.0-alpha.8`)**  
+> **Alpha Release (`v0.4.0-alpha.1`)**  
 > This is an early public alpha of **Energy Dashboard Toolbox**.  
 > Always create a Home Assistant backup before modifying recorder statistics.
 
@@ -29,7 +29,7 @@
 - **Overview** — live KPI cards (monitored sensors, statistics backups, unified **Hints** card with mood icon and direct links), plus collapsible categories for every Energy Dashboard source and individual device using your friendly names.
 - **Statistics Cleanup** — clean 2-step read-only scan across your full history, persistent last scan with 7-day stale hint, multi-select checkboxes (incl. select-all), persistent **Ignore / Show again** workflow, and safe fixes with undo backups.
 - **Fix Over-tracking** — detects hours where total individual device consumption exceeds your main grid meter (grey negative bar in the Energy Dashboard), identifies timing offsets vs. possible duplicate plugs, and balances the difference cleanly with the next hour so **no kWh is lost**.
-- **Historic Costs** — foundation for recalculating and backfilling historic energy costs, including date-range tariff history and day/night (HT/NT) tariffs.
+- **Historic Costs** — full in-panel editor to recalculate past electricity, gas, or water costs using date-range prices (incl. optional HT/NT day/night tariffs), expandable monthly breakdown with multi-select checkboxes, live preview, auto-refresh on save, and automatic undo backups.
 - **Base Fees** — full in-panel manager for fixed daily, monthly, or yearly base fees (electricity, gas, water), hourly even distribution or recurring cycle-start booking, dynamic virtual sensors, smart dry-run preview, auto-refresh on save, and linkage reminders.
 - **Backups & Undo** — unified statistics backup history with expandable details, manual state snapshots, 1-click Undo, and a live list of existing Home Assistant backups (with exact sizes).
 - **Settings** — global check range and statistics backup retention (`0 = unlimited` across all fields).

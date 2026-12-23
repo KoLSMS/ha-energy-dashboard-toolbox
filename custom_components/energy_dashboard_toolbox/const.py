@@ -6,7 +6,7 @@ from typing import Final
 
 DOMAIN: Final = "energy_dashboard_toolbox"
 NAME: Final = "Energy Dashboard Toolbox"
-VERSION: Final = "0.3.0-alpha.8"
+VERSION: Final = "0.4.0-alpha.1"
 
 PANEL_URL_PATH: Final = "energy-toolbox"
 PANEL_TITLE: Final = "Energy Toolbox"
@@ -83,6 +83,7 @@ REPAIR_STRATEGIES: Final[tuple[str, ...]] = (
 DEFAULT_STRATEGY: Final = STRATEGY_REMOVE_SPIKE
 
 # Cost backfill period keys
+CONF_COST_PROFILES: Final = "cost_backfill_profiles"
 CONF_PERIOD_START: Final = "start"
 CONF_PERIOD_END: Final = "end"
 CONF_PERIOD_PRICE: Final = "price"

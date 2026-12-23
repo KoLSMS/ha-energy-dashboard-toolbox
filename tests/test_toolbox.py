@@ -32,6 +32,10 @@ from custom_components.energy_dashboard_toolbox.modules.base_fee.fee_calculator 
     hourly_fee_for,
     hours_in_local_month,
 )
+from custom_components.energy_dashboard_toolbox.modules.cost_backfill.calculator import (
+    compute_cost_backfill,
+    validate_price_periods,
+)
 from custom_components.energy_dashboard_toolbox.modules.cost_backfill.periods import PricePeriod
 from custom_components.energy_dashboard_toolbox.modules.overtracking.analyzer import (
     find_overtracking_hours,
@@ -152,3 +156,52 @@ def test_find_overtracking_hours_timing_shift() -> None:
     assert round(items[0].over_kwh, 3) == 0.026
     assert items[0].likely_timing_shift is True
     assert items[0].top_device_id == "sensor.dishwasher"
+
+
+def test_compute_cost_backfill_ht_nt_and_selected_months() -> None:
+    p = PricePeriod(
+        start=date(2026, 1, 1),
+        end=None,
+        price=0.40,
+        off_peak_price=0.20,
+        off_peak_start="22:00",
+        off_peak_end="06:00",
+    )
+    validate_price_periods([p])
+
+    t0 = datetime(2026, 1, 10, 12, 0, tzinfo=timezone.utc)
+    t1 = datetime(2026, 1, 10, 13, 0, tzinfo=timezone.utc)  # HT: 2 kWh * 0.40 = 0.80
+    t2 = datetime(2026, 1, 10, 23, 0, tzinfo=timezone.utc)  # NT: 3 kWh * 0.20 = 0.60
+    t3 = datetime(2026, 2, 5, 10, 0, tzinfo=timezone.utc)   # HT Feb: 5 kWh * 0.40 = 2.00
+    cutoff = datetime(2026, 3, 1, 0, 0, tzinfo=timezone.utc)
+
+    res_all = compute_cost_backfill(
+        source_statistic="sensor.grid_kwh",
+        cost_statistic="sensor.grid_cost",
+        energy_sums=[(t0, 0.0), (t1, 2.0), (t2, 5.0), (t3, 10.0)],
+        existing_cost_sums=[],
+        periods=[p],
+        cutoff=cutoff,
+        to_local=lambda dt: dt,
+        dry_run=True,
+        unit="kWh",
+        currency="EUR",
+    )
+    assert round(res_all.new_cost, 2) == 3.40
+    assert [m.month for m in res_all.monthly] == ["2026-01", "2026-02"]
+
+    res_jan = compute_cost_backfill(
+        source_statistic="sensor.grid_kwh",
+        cost_statistic="sensor.grid_cost",
+        energy_sums=[(t0, 0.0), (t1, 2.0), (t2, 5.0), (t3, 10.0)],
+        existing_cost_sums=[],
+        periods=[p],
+        cutoff=cutoff,
+        to_local=lambda dt: dt,
+        dry_run=True,
+        selected_months={"2026-01"},
+        unit="kWh",
+        currency="EUR",
+    )
+    assert round(res_jan.new_cost, 2) == 1.40
+    assert res_jan.hours == 2

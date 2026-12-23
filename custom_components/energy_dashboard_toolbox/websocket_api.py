@@ -23,6 +23,7 @@ from .const import (
     CONF_BACKUP_RETENTION_COUNT,
     CONF_BACKUP_RETENTION_DAYS,
     CONF_BASE_FEES,
+    CONF_COST_PROFILES,
     CONF_DEFAULT_LOOKBACK_DAYS,
     CONF_DEFAULT_STRATEGY,
     CONF_DETECT_NEGATIVE_JUMPS,
@@ -35,6 +36,10 @@ from .const import (
     CONF_PERIOD_CYCLE,
     CONF_PERIOD_END,
     CONF_PERIOD_FEE,
+    CONF_PERIOD_OFF_PEAK_END,
+    CONF_PERIOD_OFF_PEAK_PRICE,
+    CONF_PERIOD_OFF_PEAK_START,
+    CONF_PERIOD_PRICE,
     CONF_PERIOD_START,
     CONF_SHOW_SENSOR_IDS,
     CONF_STALE_SCAN_DAYS,
@@ -55,6 +60,7 @@ from .const import (
     DOMAIN,
     ENERGY_TYPES,
     MODULE_BASE_FEE,
+    MODULE_COST_BACKFILL,
     MODULE_OVERTRACKING,
     MODULE_SPIKE_CLEANER,
     REPAIR_STRATEGIES,
@@ -92,6 +98,12 @@ from .modules.base_fee.fee_calculator import (
     period_for_day,
     validate_periods,
 )
+from .modules.cost_backfill.calculator import (
+    CostBackfillError,
+    async_backfill_historic_costs,
+    validate_price_periods,
+)
+from .modules.cost_backfill.periods import PricePeriod
 from .modules.overtracking.analyzer import find_overtracking_hours, kwh_to_unit
 from .modules.spike_cleaner.detector import detect_anomalies
 from .modules.spike_cleaner.planner import build_fix_plan
@@ -254,6 +266,10 @@ def async_register_websocket_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_base_fee_save)
     websocket_api.async_register_command(hass, ws_base_fee_delete)
     websocket_api.async_register_command(hass, ws_base_fee_backfill)
+    websocket_api.async_register_command(hass, ws_cost_backfill_list)
+    websocket_api.async_register_command(hass, ws_cost_backfill_save)
+    websocket_api.async_register_command(hass, ws_cost_backfill_delete)
+    websocket_api.async_register_command(hass, ws_cost_backfill_run)
     websocket_api.async_register_command(hass, ws_overtracking_scan)
     websocket_api.async_register_command(hass, ws_overtracking_last_scan)
     websocket_api.async_register_command(hass, ws_overtracking_fix)
@@ -1479,3 +1495,294 @@ async def ws_overtracking_fix(
             "scan": scan,
         },
     )
+
+
+def _parse_price_periods(raw_periods: list[dict[str, Any]]) -> list[PricePeriod]:
+    parsed: list[PricePeriod] = []
+    for raw in raw_periods:
+        end_val = raw.get(CONF_PERIOD_END)
+        off_price = raw.get(CONF_PERIOD_OFF_PEAK_PRICE)
+        parsed.append(
+            PricePeriod(
+                start=date.fromisoformat(str(raw[CONF_PERIOD_START])),
+                end=date.fromisoformat(str(end_val)) if end_val else None,
+                price=float(raw[CONF_PERIOD_PRICE]),
+                off_peak_price=float(off_price) if off_price not in (None, "") else None,
+                off_peak_start=str(raw[CONF_PERIOD_OFF_PEAK_START])
+                if raw.get(CONF_PERIOD_OFF_PEAK_START)
+                else None,
+                off_peak_end=str(raw[CONF_PERIOD_OFF_PEAK_END])
+                if raw.get(CONF_PERIOD_OFF_PEAK_END)
+                else None,
+            )
+        )
+    validate_price_periods(parsed)
+    return parsed
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/cost_backfill_list",
+    }
+)
+@websocket_api.async_response
+async def ws_cost_backfill_list(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """List saved historic cost profiles and Energy Dashboard sources with cost tracking."""
+    entry = _get_entry(hass)
+    raw_profiles = [
+        item for item in (entry.options.get(CONF_COST_PROFILES) or []) if isinstance(item, dict)
+    ] if entry else []
+
+    ed_data = await async_get_energy_dashboard_data(hass)
+    ed_sources = extract_source_entries(ed_data)
+    available_sources = [
+        {
+            "category": s["category"],
+            "statistic_id": s["statistic_id"],
+            "cost_statistic_id": s["cost_statistic_id"],
+        }
+        for s in ed_sources
+        if s.get("cost_statistic_id")
+    ]
+
+    today = dt_util.now().date()
+    items: list[dict[str, Any]] = []
+    for cfg in raw_profiles:
+        active_price: float | None = None
+        active_off_peak: float | None = None
+        try:
+            periods = _parse_price_periods(cfg.get("periods") or [])
+            for p in periods:
+                if p.covers(today):
+                    active_price = p.price
+                    active_off_peak = p.off_peak_price
+                    break
+        except (CostBackfillError, ValueError, KeyError, TypeError):
+            pass
+        items.append(
+            {
+                **cfg,
+                "active_price": active_price,
+                "active_off_peak_price": active_off_peak,
+                "currency": hass.config.currency or "EUR",
+            }
+        )
+
+    connection.send_result(
+        msg["id"],
+        {
+            "items": items,
+            "available_sources": available_sources,
+            "currency": hass.config.currency or "EUR",
+        },
+    )
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/cost_backfill_save",
+        vol.Optional("profile_id"): str,
+        vol.Required("name"): str,
+        vol.Required("source_statistic"): str,
+        vol.Required("cost_statistic"): str,
+        vol.Required("periods"): [
+            vol.Schema(
+                {
+                    vol.Required(CONF_PERIOD_START): str,
+                    vol.Optional(CONF_PERIOD_END): vol.Any(str, None),
+                    vol.Required(CONF_PERIOD_PRICE): vol.Coerce(float),
+                    vol.Optional(CONF_PERIOD_OFF_PEAK_PRICE): vol.Any(vol.Coerce(float), None),
+                    vol.Optional(CONF_PERIOD_OFF_PEAK_START): vol.Any(str, None),
+                    vol.Optional(CONF_PERIOD_OFF_PEAK_END): vol.Any(str, None),
+                }
+            )
+        ],
+    }
+)
+@websocket_api.async_response
+async def ws_cost_backfill_save(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Create or update a historic cost profile in entry options."""
+    entry = _get_entry(hass)
+    if entry is None:
+        connection.send_error(msg["id"], "not_ready", "Integration entry not loaded.")
+        return
+    name = str(msg["name"]).strip()
+    if not name:
+        connection.send_error(msg["id"], "invalid_input", "Name is required.")
+        return
+    try:
+        parsed_periods = _parse_price_periods(msg["periods"])
+    except (CostBackfillError, ValueError, KeyError, TypeError) as err:
+        connection.send_error(msg["id"], "invalid_periods", str(err))
+        return
+
+    norm_periods = [
+        {
+            CONF_PERIOD_START: p.start.isoformat(),
+            CONF_PERIOD_END: p.end.isoformat() if p.end else None,
+            CONF_PERIOD_PRICE: p.price,
+            CONF_PERIOD_OFF_PEAK_PRICE: p.off_peak_price,
+            CONF_PERIOD_OFF_PEAK_START: p.off_peak_start,
+            CONF_PERIOD_OFF_PEAK_END: p.off_peak_end,
+        }
+        for p in sorted(parsed_periods, key=lambda x: x.start)
+    ]
+
+    profile_id = str(msg.get("profile_id") or "").strip() or uuid.uuid4().hex[:8]
+    new_item = {
+        "id": profile_id,
+        "name": name,
+        "source_statistic": str(msg["source_statistic"]).strip(),
+        "cost_statistic": str(msg["cost_statistic"]).strip(),
+        "periods": norm_periods,
+    }
+
+    existing = [
+        item for item in (entry.options.get(CONF_COST_PROFILES) or []) if isinstance(item, dict)
+    ]
+    replaced = False
+    updated: list[dict[str, Any]] = []
+    for item in existing:
+        if item.get("id") == profile_id:
+            updated.append(new_item)
+            replaced = True
+        else:
+            updated.append(item)
+    if not replaced:
+        updated.append(new_item)
+
+    new_opts = dict(entry.options)
+    new_opts[CONF_COST_PROFILES] = updated
+    hass.config_entries.async_update_entry(entry, options=new_opts)
+    connection.send_result(msg["id"], {"profile_id": profile_id, "item": new_item})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/cost_backfill_delete",
+        vol.Required("profile_id"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_cost_backfill_delete(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Delete a saved historic cost profile."""
+    entry = _get_entry(hass)
+    if entry is None:
+        connection.send_error(msg["id"], "not_ready", "Integration entry not loaded.")
+        return
+    profile_id = str(msg["profile_id"])
+    existing = [
+        item for item in (entry.options.get(CONF_COST_PROFILES) or []) if isinstance(item, dict)
+    ]
+    updated = [item for item in existing if item.get("id") != profile_id]
+    new_opts = dict(entry.options)
+    new_opts[CONF_COST_PROFILES] = updated
+    hass.config_entries.async_update_entry(entry, options=new_opts)
+    connection.send_result(msg["id"], {"deleted": profile_id})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/cost_backfill_run",
+        vol.Required("profile_id"): str,
+        vol.Optional("dry_run", default=True): bool,
+        vol.Optional("selected_months"): [str],
+    }
+)
+@websocket_api.async_response
+async def ws_cost_backfill_run(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Preview or apply historic cost recalculation for a saved profile."""
+    entry = _get_entry(hass)
+    if entry is None:
+        connection.send_error(msg["id"], "not_ready", "Integration entry not loaded.")
+        return
+    profile_id = str(msg["profile_id"])
+    dry_run = bool(msg["dry_run"])
+    sel_list = msg.get("selected_months")
+    selected_months = set(str(m) for m in sel_list) if isinstance(sel_list, list) and sel_list else None
+
+    cfg = next(
+        (
+            item
+            for item in (entry.options.get(CONF_COST_PROFILES) or [])
+            if isinstance(item, dict) and item.get("id") == profile_id
+        ),
+        None,
+    )
+    if cfg is None:
+        connection.send_error(msg["id"], "not_found", f"Profile not found: {profile_id}")
+        return
+
+    try:
+        periods = _parse_price_periods(cfg.get("periods") or [])
+        cutoff_dt = dt_util.utcnow().replace(minute=0, second=0, microsecond=0)
+        result = await async_backfill_historic_costs(
+            hass,
+            source_statistic=str(cfg["source_statistic"]),
+            cost_statistic=str(cfg["cost_statistic"]),
+            periods=periods,
+            cutoff=cutoff_dt,
+            dry_run=dry_run,
+            selected_months=selected_months,
+        )
+    except (CostBackfillError, IndexError, ValueError, KeyError, TypeError) as err:
+        connection.send_error(msg["id"], "cost_backfill_error", str(err))
+        return
+
+    backup_id: str | None = None
+    if not dry_run:
+        opts = _current_options(hass)
+        backup_dir = _backup_dir(hass)
+        record = await hass.async_add_executor_job(
+            lambda: create_backup(
+                backup_dir,
+                module=MODULE_COST_BACKFILL,
+                strategy="cost_backfill",
+                update_state=True,
+                entries=[
+                    BackupEntry(
+                        statistic_id=str(cfg["cost_statistic"]),
+                        table=TABLE_STATISTICS,
+                        unit_of_measurement=result.currency,
+                        start_ts=result.cutoff.timestamp(),
+                        old_state=result.previous_sum_before_cutoff,
+                        new_state=result.previous_sum_before_cutoff + result.adjustment,
+                        old_sum=result.previous_sum_before_cutoff,
+                        applied_adjustment=result.adjustment,
+                        state_updated=True,
+                    )
+                ],
+            )
+        )
+        backup_id = record.backup_id
+        await hass.async_add_executor_job(
+            lambda: prune_backups(
+                backup_dir,
+                max_count=opts[CONF_BACKUP_RETENTION_COUNT],
+                max_age_days=opts[CONF_BACKUP_RETENTION_DAYS],
+            )
+        )
+
+    payload = result.as_dict()
+    payload["backup_id"] = backup_id
+    connection.send_result(msg["id"], payload)

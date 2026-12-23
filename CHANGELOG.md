@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.4.0-alpha.1 (2026-12-23)
+
+### Added
+- **Historic Costs (full tab implementation):**
+  - New `modules/cost_backfill/calculator.py` with date-range price validation, optional HT/NT off-peak tariff support, continuous sum propagation past cutoff, and monthly breakdown.
+  - WebSocket API: `cost_backfill_list`, `cost_backfill_save`, `cost_backfill_delete`, and `cost_backfill_run` (dry-run preview & live write with automatic statistics backup).
+  - Full bilingual (EN & DE) UI with friendly Energy Dashboard source names, clean price-period editor (1st-of-month default, ongoing empty end date, collapsible HT/NT checkbox per period, comma decimal support, auto-refresh preview on save).
+  - Expandable **Monthly Breakdown** with multi-select checkboxes, select-all header, and **`Apply selected (with backup)`** button outside the scroll box.
+  - Unit test `test_compute_cost_backfill_ht_nt_and_selected_months`.
+
 ## v0.3.0-alpha.8 (2026-12-22)
 
 ### Changed
