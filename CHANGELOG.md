@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.5.0-alpha.7 (2026-12-23)
+
+### Added
+- **Cost Analysis base fee shortcut:** When no base fee is included in the total cost KPI card, shows a subtle clickable **`Add base fee →` / `Grundgebühr anlegen →`** link jumping straight to the **Base Fees** tab.
+
 ## v0.5.0-alpha.6 (2026-12-23)
 
 ### Fixed

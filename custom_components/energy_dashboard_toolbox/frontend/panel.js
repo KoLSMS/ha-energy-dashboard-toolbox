@@ -245,6 +245,7 @@ const STRINGS = {
     dcKpiTotal: "Total cost (incl. base fee)",
     dcKpiTotalNoBase: "Total cost (excl. base fee)",
     dcKpiBaseSub: "incl. {fee} base fee",
+    dcAddBaseFeeLink: "Add base fee →",
     dcKpiDevKwh: "Device consumption",
     dcKpiDevCost: "Device costs (excl. base fee)",
     dcRangeLabel: "Period",
@@ -566,6 +567,7 @@ const STRINGS = {
     dcKpiTotal: "Gesamtkosten (inkl. Grundgebühr)",
     dcKpiTotalNoBase: "Gesamtkosten (ohne Grundgebühr)",
     dcKpiBaseSub: "davon {fee} Grundgebühr",
+    dcAddBaseFeeLink: "Grundgebühr anlegen →",
     dcKpiDevKwh: "Geräteverbrauch",
     dcKpiDevCost: "Gerätekosten (ohne Grundgebühr)",
     dcRangeLabel: "Zeitraum",
@@ -1842,7 +1844,9 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         <div class="kpi">
           <div class="kpi-label">${rep && Number(rep.base_fee_cost) > 0 ? t.dcKpiTotal : t.dcKpiTotalNoBase}</div>
           <div class="kpi-val">${rep ? this._esc(fmtMoney(rep.total_cost)) : "—"}</div>
-          ${rep && Number(rep.base_fee_cost) > 0 ? `<div class="muted" style="font-size:12px;margin-top:4px">${this._esc(t.dcKpiBaseSub.replace("{fee}", fmtMoney(rep.base_fee_cost)))}</div>` : ""}
+          ${rep && Number(rep.base_fee_cost) > 0
+            ? `<div class="muted" style="font-size:12px;margin-top:4px">${this._esc(t.dcKpiBaseSub.replace("{fee}", fmtMoney(rep.base_fee_cost)))}</div>`
+            : rep ? `<div class="hint-links"><button class="hint-link-btn" data-goto-fees="1">${this._esc(t.dcAddBaseFeeLink)}</button></div>` : ""}
         </div>
         <div class="kpi">
           <div class="kpi-label">${t.dcKpiDevKwh}</div>
@@ -2907,7 +2911,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.5.0-alpha.6")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.5.0-alpha.7")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       <div class="tabs">
