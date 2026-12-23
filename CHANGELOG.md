@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.5.0-alpha.9 (2026-12-23)
+
+### Fixed & Improved
+- **Cost Analysis exclusive end boundary:** Strictly filters `ts < end_dt` so the first hour of the next month/year never leaks into *Last month* or *Last year*.
+- **Smart expand toggle:** Expand arrow (`▸`) now only appears when a device has more than 1 month in the selected range.
+- **Untracked consumption row in table:** Adds **`Untracked consumption` / `Nicht erfasster Verbrauch`** directly into the ranked Cost Analysis table (sorted by cost, neutral grey bar matching Home Assistant's Energy Dashboard).
+- **Manual price hint:** Correctly displays *"Using your manually entered unit price."* when overriding the price manually.
+
 ## v0.5.0-alpha.8 (2026-12-23)
 
 ### Added

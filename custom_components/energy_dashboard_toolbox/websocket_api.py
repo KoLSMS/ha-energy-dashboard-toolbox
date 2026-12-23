@@ -2045,15 +2045,18 @@ async def ws_device_costs_report(
 
     fetch_start = start_dt - timedelta(hours=1) if start_dt is not None else None
     min_delta_ts = start_dt.timestamp() if start_dt is not None else None
+    max_delta_ts = end_dt.timestamp()
     series_map = await async_load_statistics_series(
         hass, all_ids, start_time=fetch_start, end_time=end_dt, table=TABLE_STATISTICS
     )
 
     def _filtered_deltas(points) -> dict[float, float]:
         raw = _series_to_deltas(points)
-        if min_delta_ts is None:
-            return raw
-        return {ts: val for ts, val in raw.items() if ts >= min_delta_ts}
+        return {
+            ts: val
+            for ts, val in raw.items()
+            if (min_delta_ts is None or ts >= min_delta_ts) and ts < max_delta_ts
+        }
 
     grid_deltas_kwh: dict[float, float] = {}
     if grid_ids and grid_ids[0] in series_map:

@@ -264,6 +264,8 @@ const STRINGS = {
     dcUsingProfile: "Using your unit prices from Historic Costs.",
     dcUsingEnergyDash: "Using the current unit price from your Energy Dashboard.",
     dcUsingAverage: "Using the average unit price derived from your Energy Dashboard costs.",
+    dcUsingManual: "Using your manually entered unit price.",
+    dcUntrackedRow: "Untracked consumption",
     dcNoPriceHint: "No unit price found in your Energy Dashboard or Historic Costs — enter one above to estimate device costs.",
     dcTableNote: "Consumption costs per device (excluding base fee). Read-only overview — does not change Home Assistant data.",
     dcColDevice: "Device",
@@ -587,6 +589,8 @@ const STRINGS = {
     dcUsingProfile: "Verwendet automatisch deine Arbeitspreise aus „Historische Kosten“.",
     dcUsingEnergyDash: "Verwendet automatisch deinen aktuellen Arbeitspreis aus dem Energiedashboard.",
     dcUsingAverage: "Verwendet automatisch den Durchschnittspreis aus deinen echten Energiedashboard-Kosten.",
+    dcUsingManual: "Verwendet deinen eingegebenen Arbeitspreis.",
+    dcUntrackedRow: "Nicht erfasster Verbrauch",
     dcNoPriceHint: "Kein Arbeitspreis im Energiedashboard oder in „Historische Kosten“ gefunden – trage oben kurz einen Preis ein.",
     dcTableNote: "Verbrauchskosten je Gerät (ohne Grundgebühr). Reine Übersicht – verändert keine Daten in Home Assistant.",
     dcColDevice: "Gerät",
@@ -1838,10 +1842,23 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     const fmtMoney = (v) => `${Number(v || 0).toLocaleString(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${cur}`;
     const fmtKwh = (v) => `${Number(v || 0).toLocaleString(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} kWh`;
     const allDevs = rep?.devices || [];
-    const devices = this._dcHideZero ? allDevs.filter((d) => Number(d.kwh) > 0) : allDevs;
-    const maxCost = devices.length ? Math.max(...devices.map((d) => Number(d.cost || 0)), 0.01) : 1;
+    const baseDevices = this._dcHideZero ? allDevs.filter((d) => Number(d.kwh) > 0) : allDevs;
     const untrackedKwh = rep ? Math.max(0, Number(rep.grid_kwh || 0) - Number(rep.devices_total_kwh || 0)) : 0;
     const untrackedCost = rep ? Math.max(0, Number(rep.grid_cost || 0) - Number(rep.devices_total_cost || 0)) : 0;
+    const totalGridCost = rep ? Math.max(Number(rep.grid_cost || 0), Number(rep.devices_total_cost || 0)) : 0;
+    const tableRows = baseDevices.map((d) => ({ ...d, is_untracked: false }));
+    if (rep && (untrackedKwh > 0.005 || untrackedCost > 0.005)) {
+      tableRows.push({
+        statistic_id: "__untracked__",
+        kwh: untrackedKwh,
+        cost: untrackedCost,
+        share_pct: totalGridCost > 0 ? (untrackedCost / totalGridCost) * 100 : 0,
+        monthly: [],
+        is_untracked: true,
+      });
+    }
+    tableRows.sort((a, b) => (Number(b.cost || 0) - Number(a.cost || 0)) || (Number(b.kwh || 0) - Number(a.kwh || 0)));
+    const maxCost = tableRows.length ? Math.max(...tableRows.map((d) => Number(d.cost || 0)), 0.01) : 1;
 
     return `
       <div class="grid">
@@ -1884,7 +1901,8 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         </div>
 
         ${rep ? `<div class="muted" style="font-size:12px;margin:-4px 0 12px">${this._esc(
-          rep.price_source === "profile" ? t.dcUsingProfile
+          rep.price_source === "manual" ? t.dcUsingManual
+            : rep.price_source === "profile" ? t.dcUsingProfile
             : rep.price_source === "energy_dashboard" ? t.dcUsingEnergyDash
             : rep.price_source === "average" ? t.dcUsingAverage
             : rep.uses_profile_prices ? t.dcUsingProfile
@@ -1892,7 +1910,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         )}</div>` : ""}
 
         ${!rep ? `<div class="muted">${this._esc(t.dcLoading)}</div>` :
-          devices.length === 0 ? `<div class="preview-box">${this._esc(t.dcEmpty)}</div>` : `
+          tableRows.length === 0 ? `<div class="preview-box">${this._esc(t.dcEmpty)}</div>` : `
             <div class="muted" style="font-size:12px;margin-bottom:8px">${this._esc(t.dcTableNote)}</div>
             <div class="table-wrap">
               <table>
@@ -1906,21 +1924,23 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
                   </tr>
                 </thead>
                 <tbody>
-                  ${devices.map((d) => {
-                    const expanded = this._dcExpanded.has(d.statistic_id);
+                  ${tableRows.map((d) => {
+                    const canExpand = !d.is_untracked && d.monthly && d.monthly.length > 1;
+                    const expanded = canExpand && this._dcExpanded.has(d.statistic_id);
                     const pctBar = Math.max(2, Math.round((Number(d.cost || 0) / maxCost) * 100));
+                    const barColor = d.is_untracked ? "#9e9e9e" : "var(--primary-color)";
                     return `
-                      <tr>
+                      <tr class="${d.is_untracked ? "muted" : ""}">
                         <td class="expand-col">
-                          ${d.monthly && d.monthly.length ? `<button class="expand-btn" data-dc-toggle="${this._esc(d.statistic_id)}" aria-expanded="${expanded}" title="Details">${expanded ? "▾" : "▸"}</button>` : ""}
+                          ${canExpand ? `<button class="expand-btn" data-dc-toggle="${this._esc(d.statistic_id)}" aria-expanded="${expanded}" title="Details">${expanded ? "▾" : "▸"}</button>` : ""}
                         </td>
-                        <td>${this._sensorCell(d.statistic_id)}</td>
+                        <td>${d.is_untracked ? `<em>${this._esc(t.dcUntrackedRow)}</em>` : this._sensorCell(d.statistic_id)}</td>
                         <td class="mono num-col">${this._esc(fmtKwh(d.kwh))}</td>
                         <td>
                           <div style="display:flex;align-items:center;gap:8px">
                             <span class="mono" style="min-width:78px">${this._esc(fmtMoney(d.cost))}</span>
                             <div style="flex:1;height:8px;background:var(--secondary-background-color);border-radius:4px;overflow:hidden">
-                              <div style="width:${pctBar}%;height:100%;background:var(--primary-color);border-radius:4px"></div>
+                              <div style="width:${pctBar}%;height:100%;background:${barColor};border-radius:4px"></div>
                             </div>
                           </div>
                         </td>
@@ -2917,7 +2937,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.5.0-alpha.8")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.5.0-alpha.9")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       <div class="tabs">
