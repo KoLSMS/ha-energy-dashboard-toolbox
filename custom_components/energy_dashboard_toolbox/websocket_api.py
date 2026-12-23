@@ -105,6 +105,7 @@ from .modules.cost_backfill.calculator import (
     validate_price_periods,
 )
 from .modules.cost_backfill.periods import PricePeriod
+from .modules.device_costs.calculator import compute_device_costs, unit_to_kwh
 from .modules.overtracking.analyzer import find_overtracking_hours, kwh_to_unit
 from .modules.spike_cleaner.detector import detect_anomalies
 from .modules.spike_cleaner.planner import build_fix_plan
@@ -272,6 +273,7 @@ def async_register_websocket_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_cost_backfill_save)
     websocket_api.async_register_command(hass, ws_cost_backfill_delete)
     websocket_api.async_register_command(hass, ws_cost_backfill_run)
+    websocket_api.async_register_command(hass, ws_device_costs_report)
     websocket_api.async_register_command(hass, ws_overtracking_scan)
     websocket_api.async_register_command(hass, ws_overtracking_last_scan)
     websocket_api.async_register_command(hass, ws_overtracking_fix)
@@ -1898,3 +1900,138 @@ async def ws_cost_backfill_run(
     payload = result.as_dict()
     payload["backup_id"] = backup_id
     connection.send_result(msg["id"], payload)
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/device_costs_report",
+        vol.Optional("range_key", default="this_month"): vol.In(
+            ["this_month", "last_month", "last_30_days", "this_year", "last_year", "all"]
+        ),
+        vol.Optional("flat_price"): vol.Any(vol.Coerce(float), None),
+    }
+)
+@websocket_api.async_response
+async def ws_device_costs_report(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Compute read-only total cost (incl. base fee) and per-device cost breakdown (excl. base fee)."""
+    range_key = str(msg["range_key"])
+    now_local = dt_util.now()
+    start_dt: datetime | None = None
+    end_dt: datetime = dt_util.as_utc(now_local)
+
+    if range_key == "this_month":
+        start_dt = dt_util.as_utc(
+            dt_util.start_of_local_day(datetime(now_local.year, now_local.month, 1))
+        )
+    elif range_key == "last_month":
+        this_m_start = datetime(now_local.year, now_local.month, 1)
+        prev_m_end = this_m_start - timedelta(days=1)
+        prev_m_start = datetime(prev_m_end.year, prev_m_end.month, 1)
+        start_dt = dt_util.as_utc(dt_util.start_of_local_day(prev_m_start))
+        end_dt = dt_util.as_utc(dt_util.start_of_local_day(this_m_start))
+    elif range_key == "last_30_days":
+        start_dt = dt_util.as_utc(now_local - timedelta(days=30))
+    elif range_key == "this_year":
+        start_dt = dt_util.as_utc(
+            dt_util.start_of_local_day(datetime(now_local.year, 1, 1))
+        )
+    elif range_key == "last_year":
+        start_dt = dt_util.as_utc(
+            dt_util.start_of_local_day(datetime(now_local.year - 1, 1, 1))
+        )
+        end_dt = dt_util.as_utc(
+            dt_util.start_of_local_day(datetime(now_local.year, 1, 1))
+        )
+
+    ed_data = await async_get_energy_dashboard_data(hass)
+    entries = extract_source_entries(ed_data)
+    grid_entries = [e for e in entries if e["category"] == "grid_from"]
+    grid_ids = sorted({str(e["statistic_id"]) for e in grid_entries})
+    device_ids = sorted(
+        {str(e["statistic_id"]) for e in entries if e["category"] == "device_consumption"}
+    )
+
+    entry = _get_entry(hass)
+    opts = dict(entry.options) if entry else {}
+    cost_profiles = [
+        item for item in (opts.get(CONF_COST_PROFILES) or []) if isinstance(item, dict)
+    ]
+    base_fee_configs = [
+        item for item in (opts.get(CONF_BASE_FEES) or []) if isinstance(item, dict)
+    ]
+
+    # Reuse electricity price periods from Historic Costs if configured
+    price_periods: list[PricePeriod] = []
+    for prof in cost_profiles:
+        if str(prof.get("source_statistic") or "") in grid_ids:
+            try:
+                price_periods = _parse_price_periods(prof.get("periods") or [])
+                break
+            except (CostBackfillError, ValueError, KeyError, TypeError):
+                pass
+
+    # Fallback price: user-supplied flat_price, or Energy Dashboard fixed price
+    flat_price: float | None = msg.get("flat_price")
+    if flat_price is None:
+        for ge in grid_entries:
+            if ge.get("number_energy_price") is not None:
+                try:
+                    flat_price = float(ge["number_energy_price"])
+                    break
+                except (TypeError, ValueError):
+                    pass
+
+    all_ids = sorted(set(grid_ids) | set(device_ids))
+    if not all_ids:
+        connection.send_result(
+            msg["id"],
+            {
+                "range_key": range_key,
+                "currency": hass.config.currency or "EUR",
+                "uses_profile_prices": bool(price_periods),
+                "flat_price": flat_price,
+                "grid_kwh": 0.0,
+                "grid_cost": 0.0,
+                "base_fee_cost": 0.0,
+                "total_cost": 0.0,
+                "devices_total_kwh": 0.0,
+                "devices_total_cost": 0.0,
+                "devices": [],
+            },
+        )
+        return
+
+    series_map = await async_load_statistics_series(
+        hass, all_ids, start_time=start_dt, end_time=end_dt, table=TABLE_STATISTICS
+    )
+
+    grid_deltas_kwh: dict[float, float] = {}
+    if grid_ids and grid_ids[0] in series_map:
+        s = series_map[grid_ids[0]]
+        raw = _series_to_deltas(s.points)
+        grid_deltas_kwh = {ts: unit_to_kwh(val, s.unit_of_measurement) for ts, val in raw.items()}
+
+    dev_deltas_kwh: dict[str, dict[float, float]] = {}
+    for did in device_ids:
+        if did not in series_map:
+            continue
+        s = series_map[did]
+        raw = _series_to_deltas(s.points)
+        dev_deltas_kwh[did] = {ts: unit_to_kwh(val, s.unit_of_measurement) for ts, val in raw.items()}
+
+    report = compute_device_costs(
+        grid_deltas_kwh=grid_deltas_kwh,
+        device_deltas_kwh=dev_deltas_kwh,
+        price_periods=price_periods,
+        flat_price=flat_price,
+        base_fee_configs=base_fee_configs,
+        to_local=dt_util.as_local,
+        currency=hass.config.currency or "EUR",
+    )
+    report["range_key"] = range_key
+    connection.send_result(msg["id"], report)

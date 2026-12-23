@@ -10,6 +10,7 @@ const STRINGS = {
       spike_cleaner: "Statistics Cleanup",
       overtracking: "Fix Over-tracking",
       cost_backfill: "Historic Costs",
+      device_costs: "Device Costs",
       base_fee: "Base Fees",
       backups: "Backups & Undo",
       settings: "Settings",
@@ -59,6 +60,7 @@ const STRINGS = {
       spike_cleaner: "Statistics Cleanup",
       overtracking: "Fix Over-tracking",
       cost_backfill: "Historic Costs",
+      device_costs: "Device Costs",
       base_fee: "Base Fees",
     },
     actions: {
@@ -234,6 +236,34 @@ const STRINGS = {
     costGapsNone: "All dates covered",
     costBadgeBackfill: "Backfill",
     costBadgeFix: "Correction",
+    dcTitle: "Device Costs",
+    dcSubtitle: "Shows total electricity costs including base fee at the top, followed by the read-only consumption cost per individual device (excluding base fee).",
+    dcKpiTotal: "Total cost (incl. base fee)",
+    dcKpiBaseSub: "incl. {fee} base fee",
+    dcKpiDevKwh: "Device consumption",
+    dcKpiDevCost: "Device costs (excl. base fee)",
+    dcRangeLabel: "Period",
+    dcRanges: {
+      this_month: "This month",
+      last_month: "Last month",
+      last_30_days: "Last 30 days",
+      this_year: "This year",
+      last_year: "Last year",
+      all: "All history",
+    },
+    dcHideZero: "Hide 0 kWh devices",
+    dcFlatPriceLabel: "Unit price ({cur}/kWh)",
+    dcRefreshBtn: "Update",
+    dcUsingProfile: "Using your unit prices from Historic Costs.",
+    dcNoPriceHint: "No price profile found in Historic Costs — enter a unit price above to estimate costs.",
+    dcTableNote: "Consumption costs per device (excluding base fee). Read-only overview — does not change Home Assistant data.",
+    dcColDevice: "Device",
+    dcColUsage: "Usage",
+    dcColCost: "Cost",
+    dcColShare: "Share",
+    dcEmpty: "No device consumption data found for the selected period.",
+    dcLoading: "Calculating device costs...",
+    dcTipsSoon: "Planned: helpful saving tips (e.g. standby hogs & high-tariff usage) will appear here in a future update.",
     feeTitle: "Base Fees",
     feeSubtitle: "Creates sensors for fixed base fees so they can be included in your Energy Dashboard.",
     feeNativeNote: "Note: Home Assistant is introducing built-in fixed costs (once per period from setup onwards) in January. Use this tool if you want fees spread evenly across every hour (no spike on the 1st), to add past months/years, or to keep a date-range tariff history.",
@@ -294,6 +324,7 @@ const STRINGS = {
       spike_cleaner: "Statistik-Bereinigung",
       overtracking: "Übererfassung beheben",
       cost_backfill: "Historische Kosten",
+      device_costs: "Gerätekosten",
       base_fee: "Grundgebühren",
       backups: "Backups & Undo",
       settings: "Einstellungen",
@@ -343,6 +374,7 @@ const STRINGS = {
       spike_cleaner: "Statistik-Bereinigung",
       overtracking: "Übererfassung beheben",
       cost_backfill: "Historische Kosten",
+      device_costs: "Gerätekosten",
       base_fee: "Grundgebühren",
     },
     actions: {
@@ -518,6 +550,34 @@ const STRINGS = {
     costGapsNone: "Alle Tage abgedeckt",
     costBadgeBackfill: "Nachtragen",
     costBadgeFix: "Korrektur",
+    dcTitle: "Gerätekosten",
+    dcSubtitle: "Zeigt oben die Gesamtkosten inklusive Grundgebühr und darunter die einzelnen Geräte ohne Grundgebühr – rein zur Übersicht.",
+    dcKpiTotal: "Gesamtkosten (inkl. Grundgebühr)",
+    dcKpiBaseSub: "davon {fee} Grundgebühr",
+    dcKpiDevKwh: "Geräteverbrauch",
+    dcKpiDevCost: "Gerätekosten (ohne Grundgebühr)",
+    dcRangeLabel: "Zeitraum",
+    dcRanges: {
+      this_month: "Dieser Monat",
+      last_month: "Letzter Monat",
+      last_30_days: "Letzte 30 Tage",
+      this_year: "Dieses Jahr",
+      last_year: "Letztes Jahr",
+      all: "Gesamt",
+    },
+    dcHideZero: "0-kWh-Geräte ausblenden",
+    dcFlatPriceLabel: "Arbeitspreis ({cur}/kWh)",
+    dcRefreshBtn: "Aktualisieren",
+    dcUsingProfile: "Verwendet automatisch deine Arbeitspreise aus „Historische Kosten“.",
+    dcNoPriceHint: "Noch kein Profil in „Historische Kosten“ – trage oben kurz einen Arbeitspreis ein.",
+    dcTableNote: "Verbrauchskosten je Gerät (ohne Grundgebühr). Reine Übersicht – verändert keine Daten in Home Assistant.",
+    dcColDevice: "Gerät",
+    dcColUsage: "Verbrauch",
+    dcColCost: "Kosten",
+    dcColShare: "Anteil",
+    dcEmpty: "Für den gewählten Zeitraum wurden keine Verbrauchsdaten für Einzelgeräte gefunden.",
+    dcLoading: "Gerätekosten werden berechnet...",
+    dcTipsSoon: "Geplant: Hier erscheinen künftig praktische Spar-Tipps (z. B. Dauerverbraucher oder Hochtarif-Nutzung).",
     feeTitle: "Grundgebühren",
     feeSubtitle: "Legt Sensoren für feste Grundgebühren an, damit sie im Energiedashboard mitgerechnet werden können.",
     feeNativeNote: "Hinweis: Home Assistant bringt ab Januar eigene Fixkosten (Einmalbetrag ab Einrichtung) mit. Nutze dieses Werkzeug, wenn du Gebühren gleichmäßig auf jede Stunde verteilen möchtest (keine Spitze am 1. des Monats), vergangene Monate/Jahre nachtragen oder mehrere Tarifzeiträume pflegen willst.",
@@ -607,6 +667,11 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this._costPreviews = {};
     this._costExpandedMonths = new Set();
     this._costSelectedMonths = {};
+    this._dcReport = null;
+    this._dcRange = "this_month";
+    this._dcFlatPrice = "";
+    this._dcHideZero = true;
+    this._dcExpanded = new Set();
     this._busy = false;
     this._toast = null;
     this._strategy = "remove_spike";
@@ -988,6 +1053,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     if (tab === "overview") this._loadOverview();
     if (tab === "base_fee") { this._loadBaseFees(); if (!this._costProfiles.length) this._loadCostProfiles(); }
     if (tab === "cost_backfill") { this._loadCostProfiles(); if (!this._baseFees.length) this._loadBaseFees(); }
+    if (tab === "device_costs" && !this._dcReport) this._loadDeviceCosts();
     if (tab === "spike_cleaner" && !this._scanLoaded) this._loadLastScan();
     if (tab === "overtracking" && !this._otLoaded) this._loadLastOvertracking();
     this._render();
@@ -1703,6 +1769,147 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           }).join("")}
       </div>
       ${formHtml}
+    `;
+  }
+
+  async _loadDeviceCosts() {
+    this._busy = true;
+    this._render();
+    try {
+      const payload = {
+        type: "energy_dashboard_toolbox/device_costs_report",
+        range_key: this._dcRange,
+      };
+      if (String(this._dcFlatPrice).trim() !== "") {
+        const parsed = Number(String(this._dcFlatPrice).replace(",", "."));
+        if (!Number.isNaN(parsed) && parsed >= 0) payload.flat_price = parsed;
+      }
+      const res = await this._hass.callWS(payload);
+      this._dcReport = res;
+      if (!res.uses_profile_prices && res.flat_price !== null && res.flat_price !== undefined && this._dcFlatPrice === "") {
+        this._dcFlatPrice = String(res.flat_price);
+      }
+    } catch (err) {
+      this._showToast(err.message || String(err), true);
+    } finally {
+      this._busy = false;
+      this._render();
+    }
+  }
+
+  _renderDeviceCosts(t) {
+    const lang = this._hass?.language || "en";
+    const rep = this._dcReport;
+    const cur = rep?.currency || this._costCurrency || "EUR";
+    const fmtMoney = (v) => `${Number(v || 0).toLocaleString(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${cur}`;
+    const fmtKwh = (v) => `${Number(v || 0).toLocaleString(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} kWh`;
+    const allDevs = rep?.devices || [];
+    const devices = this._dcHideZero ? allDevs.filter((d) => Number(d.kwh) > 0) : allDevs;
+    const maxCost = devices.length ? Math.max(...devices.map((d) => Number(d.cost || 0)), 0.01) : 1;
+
+    return `
+      <div class="grid">
+        <div class="kpi">
+          <div class="kpi-label">${t.dcKpiTotal}</div>
+          <div class="kpi-val">${rep ? this._esc(fmtMoney(rep.total_cost)) : "—"}</div>
+          ${rep && Number(rep.base_fee_cost) > 0 ? `<div class="muted" style="font-size:12px;margin-top:4px">${this._esc(t.dcKpiBaseSub.replace("{fee}", fmtMoney(rep.base_fee_cost)))}</div>` : ""}
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">${t.dcKpiDevKwh}</div>
+          <div class="kpi-val">${rep ? this._esc(fmtKwh(rep.devices_total_kwh)) : "—"}</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">${t.dcKpiDevCost}</div>
+          <div class="kpi-val">${rep ? this._esc(fmtMoney(rep.devices_total_cost)) : "—"}</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-bottom:4px">${t.dcTitle}</h3>
+        <p class="muted" style="margin:0 0 12px;font-size:13px;max-width:780px">${this._esc(t.dcSubtitle)}</p>
+
+        <div class="toolbar">
+          <label>${t.dcRangeLabel}:
+            <select id="dc-range">
+              ${Object.keys(t.dcRanges).map((k) => `<option value="${k}" ${this._dcRange === k ? "selected" : ""}>${this._esc(t.dcRanges[k])}</option>`).join("")}
+            </select>
+          </label>
+          ${(!rep || !rep.uses_profile_prices) ? `
+            <label>${this._esc(t.dcFlatPriceLabel.replace("{cur}", cur))}:
+              <input id="dc-flat-price" type="number" step="0.0001" min="0" value="${this._esc(this._dcFlatPrice)}" style="width:110px"/>
+            </label>
+          ` : ""}
+          <label class="chk"><input id="dc-hide-zero" type="checkbox" ${this._dcHideZero ? "checked" : ""}/> ${t.dcHideZero}</label>
+          <button class="btn primary" id="btn-dc-refresh" ${this._busy ? "disabled" : ""}>${this._busy ? t.dcLoading : t.dcRefreshBtn}</button>
+        </div>
+
+        ${rep ? `<div class="muted" style="font-size:12px;margin:-4px 0 12px">${this._esc(rep.uses_profile_prices ? t.dcUsingProfile : t.dcNoPriceHint)}</div>` : ""}
+
+        ${!rep ? `<div class="muted">${this._esc(t.dcLoading)}</div>` :
+          devices.length === 0 ? `<div class="preview-box">${this._esc(t.dcEmpty)}</div>` : `
+            <div class="muted" style="font-size:12px;margin-bottom:8px">${this._esc(t.dcTableNote)}</div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th class="expand-col"></th>
+                    <th>${t.dcColDevice}</th>
+                    <th class="num-col">${t.dcColUsage}</th>
+                    <th style="width:220px">${t.dcColCost}</th>
+                    <th class="num-col">${t.dcColShare}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${devices.map((d) => {
+                    const expanded = this._dcExpanded.has(d.statistic_id);
+                    const pctBar = Math.max(2, Math.round((Number(d.cost || 0) / maxCost) * 100));
+                    return `
+                      <tr>
+                        <td class="expand-col">
+                          ${d.monthly && d.monthly.length ? `<button class="expand-btn" data-dc-toggle="${this._esc(d.statistic_id)}" aria-expanded="${expanded}" title="Details">${expanded ? "▾" : "▸"}</button>` : ""}
+                        </td>
+                        <td>${this._sensorCell(d.statistic_id)}</td>
+                        <td class="mono num-col">${this._esc(fmtKwh(d.kwh))}</td>
+                        <td>
+                          <div style="display:flex;align-items:center;gap:8px">
+                            <span class="mono" style="min-width:78px">${this._esc(fmtMoney(d.cost))}</span>
+                            <div style="flex:1;height:8px;background:var(--secondary-background-color);border-radius:4px;overflow:hidden">
+                              <div style="width:${pctBar}%;height:100%;background:var(--primary-color);border-radius:4px"></div>
+                            </div>
+                          </div>
+                        </td>
+                        <td class="mono num-col">${Number(d.share_pct || 0).toLocaleString(lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %</td>
+                      </tr>
+                      ${expanded ? `
+                        <tr class="details-row">
+                          <td colspan="5">
+                            <div class="details-box overview-details">
+                              <table class="details-table">
+                                <thead>
+                                  <tr><th>${t.costColMonth}</th><th>${t.dcColUsage}</th><th>${t.dcColCost}</th></tr>
+                                </thead>
+                                <tbody>
+                                  ${(d.monthly || []).map((m) => `
+                                    <tr>
+                                      <td class="mono">${this._esc(m.month)}</td>
+                                      <td class="mono">${this._esc(fmtKwh(m.kwh))}</td>
+                                      <td class="mono">${this._esc(fmtMoney(m.cost))}</td>
+                                    </tr>
+                                  `).join("")}
+                                </tbody>
+                              </table>
+                            </div>
+                          </td>
+                        </tr>
+                      ` : ""}
+                    `;
+                  }).join("")}
+                </tbody>
+              </table>
+            </div>
+          `}
+        <div class="muted" style="font-size:12px;margin-top:14px">${this._esc(t.dcTipsSoon)}</div>
+      </div>
     `;
   }
 
@@ -2573,6 +2780,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     else if (this._tab === "spike_cleaner") body = this._renderSpikeCleaner(t);
     else if (this._tab === "overtracking") body = this._renderOvertracking(t);
     else if (this._tab === "cost_backfill") body = this._renderCostBackfill(t);
+    else if (this._tab === "device_costs") body = this._renderDeviceCosts(t);
     else if (this._tab === "base_fee") body = this._renderBaseFees(t);
     else if (this._tab === "backups") body = this._renderBackups(t);
     else if (this._tab === "settings") body = this._renderSettings(t);
@@ -2658,7 +2866,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.4.0-alpha.6")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.5.0-alpha.1")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       <div class="tabs">
@@ -2986,6 +3194,32 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         if (!this._costSelectedMonths[cid]) this._costSelectedMonths[cid] = new Set();
         if (e.target.checked) this._costSelectedMonths[cid].add(e.target.dataset.month);
         else this._costSelectedMonths[cid].delete(e.target.dataset.month);
+        this._render();
+      });
+    });
+    const dcRange = this.shadowRoot.querySelector("#dc-range");
+    if (dcRange) dcRange.addEventListener("change", (e) => {
+      this._dcRange = e.target.value;
+      this._loadDeviceCosts();
+    });
+    const dcFlat = this.shadowRoot.querySelector("#dc-flat-price");
+    if (dcFlat) dcFlat.addEventListener("change", (e) => { this._dcFlatPrice = e.target.value; });
+    const dcHide = this.shadowRoot.querySelector("#dc-hide-zero");
+    if (dcHide) dcHide.addEventListener("change", (e) => {
+      this._dcHideZero = e.target.checked;
+      this._render();
+    });
+    const dcRefresh = this.shadowRoot.querySelector("#btn-dc-refresh");
+    if (dcRefresh) dcRefresh.addEventListener("click", () => {
+      const fp = this.shadowRoot.querySelector("#dc-flat-price");
+      if (fp) this._dcFlatPrice = fp.value;
+      this._loadDeviceCosts();
+    });
+    this.shadowRoot.querySelectorAll("[data-dc-toggle]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const sid = btn.dataset.dcToggle;
+        if (this._dcExpanded.has(sid)) this._dcExpanded.delete(sid);
+        else this._dcExpanded.add(sid);
         this._render();
       });
     });

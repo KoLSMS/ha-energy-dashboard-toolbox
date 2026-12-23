@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.5.0-alpha.1 (2026-12-23)
+
+### Added
+- **Device Costs / Gerätekosten (new read-only tab):**
+  - Top KPI cards show **total electricity cost (incl. base fee)** (with base fee sub-label), **device consumption (kWh)**, and **device costs (excl. base fee)**.
+  - Ranked table of individual devices with friendly names, inline cost bars, period selector (*This month, Last month, Last 30 days, This year, Last year, All history*), *hide 0 kWh devices* toggle, and expandable **monthly breakdown** per device.
+  - Automatically reuses your electricity price periods from **Historic Costs** (incl. HT/NT), with an optional flat `EUR/kWh` fallback input.
+  - New `modules/device_costs/calculator.py`, `device_costs_report` WebSocket command, and unit test `test_compute_device_costs_with_base_fee`.
+
 ## v0.4.0-alpha.6 (2026-12-23)
 
 ### Changed

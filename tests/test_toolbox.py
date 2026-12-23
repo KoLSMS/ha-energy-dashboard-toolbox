@@ -38,6 +38,9 @@ from custom_components.energy_dashboard_toolbox.modules.cost_backfill.calculator
     validate_price_periods,
 )
 from custom_components.energy_dashboard_toolbox.modules.cost_backfill.periods import PricePeriod
+from custom_components.energy_dashboard_toolbox.modules.device_costs.calculator import (
+    compute_device_costs,
+)
 from custom_components.energy_dashboard_toolbox.modules.overtracking.analyzer import (
     find_overtracking_hours,
 )
@@ -230,3 +233,33 @@ def test_compute_cost_backfill_ht_nt_and_selected_months() -> None:
     )
     assert round(res_fix_feb.new_cost, 2) == 2.00
     assert res_fix_feb.hours == 1
+
+
+def test_compute_device_costs_with_base_fee() -> None:
+    t0 = datetime(2026, 1, 10, 10, 0, tzinfo=timezone.utc).timestamp()
+    t1 = datetime(2026, 1, 10, 14, 0, tzinfo=timezone.utc).timestamp()
+    report = compute_device_costs(
+        grid_deltas_kwh={t0: 10.0, t1: 5.0},
+        device_deltas_kwh={
+            "sensor.dryer": {t0: 6.0},
+            "sensor.fridge": {t1: 2.0},
+        },
+        price_periods=[PricePeriod(start=date(2026, 1, 1), end=None, price=0.40)],
+        flat_price=None,
+        base_fee_configs=[
+            {
+                "energy_type": "electricity",
+                "periods": [{"start": "2026-01-01", "end": None, "fee": 31.0, "billing_cycle": "monthly"}],
+            }
+        ],
+        to_local=lambda dt: dt,
+        currency="EUR",
+    )
+    assert report["grid_kwh"] == 15.0
+    assert report["grid_cost"] == 6.0
+    assert report["base_fee_cost"] == 1.0  # 1 covered day out of 31 in Jan
+    assert report["total_cost"] == 7.0
+    assert report["devices_total_kwh"] == 8.0
+    assert report["devices_total_cost"] == 3.2
+    assert report["devices"][0]["statistic_id"] == "sensor.dryer"
+    assert report["devices"][0]["share_pct"] == 75.0
