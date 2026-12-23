@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.4.0-alpha.6 (2026-12-23)
+
+### Changed
+- **Cleaned up Historic Costs scope (matching `energy_cost_backfill`):**
+  - Source dropdown now lists **only Energy Dashboard sources with cost support** (`grid_from`, `grid_to`, `gas`, `water`) — no individual device plugs cluttering the list and no risk of double-counting.
+  - Keeps the full guided 3-step wizard, automatic start/cutoff detection, live gap hints, optional HT/NT tariff, `Valid until (empty = ongoing)`, dynamic `EUR/kWh` / `EUR/m³` labels, `Delete profile` button, bill check, and automatic backups.
+
 ## v0.4.0-alpha.5 (2026-12-23)
 
 ### Changed

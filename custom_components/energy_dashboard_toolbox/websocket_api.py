@@ -1552,6 +1552,8 @@ async def ws_cost_backfill_list(
     for s in ed_sources:
         stat_id = str(s["statistic_id"])
         cat = str(s["category"])
+        if cat not in ("grid_from", "grid_to", "gas", "water"):
+            continue
         has_cost = bool(
             s.get("cost_statistic_id")
             or s.get("entity_energy_price")
@@ -1566,7 +1568,7 @@ async def ws_cost_backfill_list(
             "statistic_id": stat_id,
             "cost_statistic_id": str(cost_id) if cost_id else "",
             "has_cost_tracking": has_cost,
-            "unit": "",
+            "unit": "m³" if cat in ("gas", "water") else "kWh",
         }
         if has_cost:
             available_sources.append(row)
@@ -1589,19 +1591,7 @@ async def ws_cost_backfill_list(
                     if entry_row["statistic_id"] == sid and unit:
                         entry_row["unit"] = unit
                 continue
-            if unit_class in ("energy", "volume") or unit in ("kWh", "Wh", "MWh", "m³", "L", "ft³"):
-                if sid not in seen_stats:
-                    all_energy_sources.append(
-                        {
-                            "category": "other",
-                            "statistic_id": sid,
-                            "cost_statistic_id": "",
-                            "has_cost_tracking": False,
-                            "unit": unit,
-                        }
-                    )
-                    seen_stats.add(sid)
-            else:
+            if unit_class not in ("energy", "volume") and unit not in ("kWh", "Wh", "MWh", "m³", "L", "ft³"):
                 all_cost_statistics.append(sid)
     except Exception:  # pragma: no cover - defensive for stripped HA envs
         pass

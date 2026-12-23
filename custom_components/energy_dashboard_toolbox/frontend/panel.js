@@ -177,7 +177,7 @@ const STRINGS = {
     costRoadmapTitle: "Historic Costs",
     costSubtitle: "Recalculates past electricity, gas, or water unit prices (consumption price only — no base fee) based on date-range prices.",
     costAddBtn: "Add price profile",
-    costEmpty: "No price profiles yet. Click 'Add price profile' to recalculate past unit prices for any energy or volume sensor.",
+    costEmpty: "No price profiles yet. Click 'Add price profile' to backfill or fix past prices for grid, return to grid, gas, or water.",
     costNoSources: "No energy or volume statistics found yet. Set up a current unit price in your Energy Dashboard settings first so Home Assistant starts tracking costs from today onwards.",
     costNoCostHint: "No current unit price is configured for this source in the Energy Dashboard yet. Add one there first so Home Assistant tracks costs from today — then backfill the past here.",
     costDeleteBtn: "Delete profile",
@@ -461,7 +461,7 @@ const STRINGS = {
     costRoadmapTitle: "Historische Kosten",
     costSubtitle: "Berechnet vergangene Strom-, Gas- oder Wasserkosten anhand von Preiszeiträumen neu (nur Arbeitspreis / Verbrauchspreis – keine Grundgebühr).",
     costAddBtn: "Preishistorie anlegen",
-    costEmpty: "Noch keine Preishistorie angelegt. Klicke auf „Preishistorie anlegen“, um vergangene Arbeitspreise für einen Energie- oder Volumensensor nachzutragen.",
+    costEmpty: "Noch keine Preishistorie angelegt. Klicke auf „Preishistorie anlegen“, um vergangene Preise für Strombezug, Einspeisung, Gas oder Wasser nachzutragen oder zu korrigieren.",
     costNoSources: "Noch keine Energie- oder Volumenstatistik gefunden. Hinterlege im Energiedashboard zuerst einen aktuellen Arbeitspreis, damit Home Assistant ab heute mitrechnet.",
     costNoCostHint: "Für diese Quelle ist im Energiedashboard noch kein aktueller Arbeitspreis hinterlegt. Richte ihn dort zuerst ein, damit Home Assistant ab heute mitrechnet – danach kannst du hier die Vergangenheit nachtragen.",
     costDeleteBtn: "Eintrag löschen",
@@ -2658,7 +2658,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.4.0-alpha.5")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.4.0-alpha.6")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       <div class="tabs">
