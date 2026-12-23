@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.5.0-alpha.3 (2026-12-23)
+
+### Fixed
+- **Historic Costs wizard bugs & clarity:**
+  - Prevented saving an empty unit price as `0.00 EUR` — now shows a clear validation message.
+  - **Correction** mode no longer prefills `From` and `Until` with the same date (`Until` defaults to empty = up to today).
+  - Step 3 status banner now honestly differentiates *missing unit price*, *date gaps*, and *all dates covered*.
+  - Hid the redundant *"No price profiles yet"* placeholder while the wizard is open.
+
 ## v0.5.0-alpha.2 (2026-12-23)
 
 ### Fixed

@@ -232,8 +232,12 @@ const STRINGS = {
     costModeFixDesc: "Recalculates only the chosen range. Everything before stays unchanged; everything after is shifted seamlessly.",
     costRangeStart: "From (inclusive)",
     costRangeCutoff: "Until (cutoff, exclusive)",
-    costGapsLabel: "Still without a price",
-    costGapsNone: "All dates covered",
+    costGapsLabel: "Missing dates without price",
+    costGapsNone: "All dates in range have a price.",
+    costMissingPriceHint: "Please enter a unit price first.",
+    costPriceRequired: "Please enter a unit price for every period before saving.",
+    costRangeCutoff: "Until (empty = up to today)",
+    costExistingSummary: "Currently saved periods",
     costBadgeBackfill: "Backfill",
     costBadgeFix: "Correction",
     dcTitle: "Device Costs",
@@ -546,8 +550,12 @@ const STRINGS = {
     costModeFixDesc: "Berechnet nur den gewählten Zeitraum neu. Alles davor bleibt unverändert; alles danach wird nahtlos verschoben.",
     costRangeStart: "Von (inklusive)",
     costRangeCutoff: "Bis (Stichtag, exklusive)",
-    costGapsLabel: "Noch ohne Preis",
-    costGapsNone: "Alle Tage abgedeckt",
+    costGapsLabel: "Tage ohne Preis",
+    costGapsNone: "Alle Tage im gewählten Zeitraum haben einen Preis.",
+    costMissingPriceHint: "Bitte noch einen Arbeitspreis eintragen.",
+    costPriceRequired: "Bitte für jeden Zeitraum einen Arbeitspreis eingeben.",
+    costRangeCutoff: "Bis (leer = bis heute)",
+    costExistingSummary: "Aktuell gespeicherte Zeiträume",
     costBadgeBackfill: "Nachtragen",
     costBadgeFix: "Korrektur",
     dcTitle: "Gerätekosten",
@@ -1292,7 +1300,9 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       this._costForm.detected = res;
       if (!this._costForm.id) {
         this._costForm.mode = res.recommended_mode || "backfill";
-        if (res.first_cost && !this._costForm.range_cutoff) {
+        if (this._costForm.mode === "fix") {
+          this._costForm.range_cutoff = "";
+        } else if (res.first_cost && !this._costForm.range_cutoff) {
           this._costForm.range_cutoff = String(res.first_cost).slice(0, 10);
         }
         if (res.first_source && !this._costForm.range_start) {
@@ -1382,6 +1392,11 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this._syncCostFormFromDom();
     const f = this._costForm;
     if (!f) return;
+    const hasEmptyPrice = f.periods.some((p) => String(p.price ?? "").trim() === "");
+    if (hasEmptyPrice) {
+      this._showToast(t.costPriceRequired, true);
+      return;
+    }
     this._busy = true;
     this._render();
     try {
@@ -1532,12 +1547,21 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     const gapEnd = this._costForm
       ? (this._costForm.range_cutoff || new Date().toISOString().slice(0, 10))
       : "";
-    const jsGaps = (this._costForm && gapStart && gapEnd)
-      ? this._computeJsDateGaps(gapStart, gapEnd, this._costForm.periods)
+    const pricedPeriods = this._costForm
+      ? this._costForm.periods.filter((p) => p.start && String(p.price ?? "").trim() !== "")
       : [];
-    const gapsText = jsGaps.length
-      ? jsGaps.map(([a, b]) => `${a} – ${b}`).join(", ")
-      : t.costGapsNone;
+    const anyEmptyPrice = this._costForm
+      ? this._costForm.periods.some((p) => String(p.price ?? "").trim() === "")
+      : false;
+    const jsGaps = (this._costForm && gapStart && gapEnd && pricedPeriods.length)
+      ? this._computeJsDateGaps(gapStart, gapEnd, pricedPeriods)
+      : [];
+    const step3Status = anyEmptyPrice
+      ? t.costMissingPriceHint
+      : jsGaps.length
+        ? `${t.costGapsLabel}: ${jsGaps.map(([a, b]) => `${a} – ${b}`).join(", ")}`
+        : t.costGapsNone;
+    const step3Warn = anyEmptyPrice || jsGaps.length > 0;
 
     const formHtml = this._costForm ? `
       <div class="card" style="margin-bottom:16px">
@@ -1604,10 +1628,10 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
             <button type="button" class="btn" id="btn-cancel-cost">${t.feeCancelBtn}</button>
           </div>
         ` : `
-          <div class="preview-box ${jsGaps.length ? "warn" : ""}" style="margin:0 0 12px">
+          <div class="preview-box ${step3Warn ? "warn" : ""}" style="margin:0 0 12px">
             <strong>${this._esc(t.costDetectedSource)}:</strong> ${this._esc(det ? fmtDateOnly(det.first_source) : "—")} ·
             <strong>${this._esc(t.costRangeCutoff)}:</strong> ${this._esc(gapEnd || "—")} ·
-            <strong>${this._esc(t.costGapsLabel)}:</strong> ${this._esc(gapsText)}
+            ${this._esc(step3Status)}
           </div>
           <h4>${t.costPricePeriods}</h4>
           <div class="muted" style="font-size:12px;margin:-6px 0 10px">${this._esc(t.feeEndHint)}</div>
@@ -1652,7 +1676,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           ${this._costForm || !allSources.length ? "" : `<button class="btn primary" id="btn-new-cost">${t.costAddBtn}</button>`}
         </div>
         ${!allSources.length ? `<div class="preview-box warn"><div>${this._esc(t.costNoSources)}</div><div class="header-actions" style="margin-top:8px"><button type="button" class="btn" data-open-energy="1">${this._esc(t.openEnergySettingsBtn)}</button></div></div>` :
-          this._costProfiles.length === 0 ? `<p class="muted">${t.costEmpty}</p>` : this._costProfiles.map((c) => {
+          this._costProfiles.length === 0 ? (this._costForm ? "" : `<p class="muted">${t.costEmpty}</p>`) : this._costProfiles.map((c) => {
             const cur = c.currency || this._costCurrency;
             const prev = this._costPreviews[c.id];
             const monthly = prev ? (prev.monthly || []) : [];
@@ -1976,6 +2000,11 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this._syncFeeFormFromDom();
     const f = this._feeForm;
     if (!f) return;
+    const hasEmptyPrice = f.periods.some((p) => String(p.price ?? "").trim() === "");
+    if (hasEmptyPrice) {
+      this._showToast(t.costPriceRequired, true);
+      return;
+    }
     this._busy = true;
     this._render();
     try {
@@ -2866,7 +2895,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.5.0-alpha.2")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.5.0-alpha.3")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       <div class="tabs">
@@ -3140,6 +3169,9 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this.shadowRoot.querySelectorAll('input[name="cost-mode"]').forEach((r) => {
       r.addEventListener("change", () => {
         this._syncCostFormFromDom();
+        if (this._costForm.mode === "fix" && this._costForm.range_cutoff === this._costForm.range_start) {
+          this._costForm.range_cutoff = "";
+        }
         this._render();
       });
     });
