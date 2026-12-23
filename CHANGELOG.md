@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.5.0-alpha.5 (2026-12-23)
+
+### Fixed
+- **Over-tracking floating-point ghost rows:** When `overtracking_min_kwh` is set to `0`, tiny IEEE-754 floating-point noise (`< 0.00005 kWh`, rounded to `0.0000`) is no longer reported as an unfixable `-0.000 kWh` error that reappears after fixing.
+
 ## v0.5.0-alpha.4 (2026-12-23)
 
 ### Changed

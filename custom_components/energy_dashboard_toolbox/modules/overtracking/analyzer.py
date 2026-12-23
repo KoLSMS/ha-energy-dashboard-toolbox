@@ -91,13 +91,14 @@ def find_overtracking_hours(
     primary_unit = grid_units_by_id.get(primary_grid_id)
     results: list[OvertrackingItem] = []
 
+    effective_threshold = max(float(threshold_kwh), 0.00005)
     for ts in sorted(dev_by_ts.keys()):
         if ts not in grid_by_ts:
             continue
         grid_kwh = grid_by_ts[ts]
         devices_kwh = dev_by_ts[ts]
         over_kwh = devices_kwh - grid_kwh
-        if over_kwh <= threshold_kwh:
+        if over_kwh <= effective_threshold:
             continue
 
         next_ts = ts + 3600.0
