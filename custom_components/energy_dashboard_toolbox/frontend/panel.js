@@ -204,6 +204,10 @@ const STRINGS = {
     costConfirmWrite: "Apply {n} selected month(s) ({diff} difference)? A statistics backup will be saved automatically first.",
     costWritten: "Updated {hours} hours ({diff} difference). Backup: {id}",
     costHtNtBadge: "HT/NT",
+    costCopyFromFeeBtn: "Copy dates from base fee",
+    feeCopyFromCostBtn: "Copy dates from price profile",
+    costCopiedToast: "Copied {n} date period(s).",
+    costBillCheck: "Bill check (incl. base fee \"{name}\"): {base} base fee · approx. {total} total",
     feeTitle: "Base Fees",
     feeSubtitle: "Creates sensors for fixed base fees so they can be included in your Energy Dashboard.",
     feeNativeNote: "Note: Home Assistant is introducing built-in fixed costs (once per period from setup onwards) in January. Use this tool if you want fees spread evenly across every hour (no spike on the 1st), to add past months/years, or to keep a date-range tariff history.",
@@ -458,6 +462,10 @@ const STRINGS = {
     costConfirmWrite: "{n} ausgewählte Monat(e) übernehmen (Differenz {diff})? Vorher wird automatisch ein Statistik-Backup abgelegt.",
     costWritten: "{hours} Stunden aktualisiert (Differenz {diff}). Backup: {id}",
     costHtNtBadge: "HT/NT",
+    costCopyFromFeeBtn: "Zeiträume von Grundgebühr übernehmen",
+    feeCopyFromCostBtn: "Zeiträume von Preishistorie übernehmen",
+    costCopiedToast: "{n} Zeitraum/Zeiträume übernommen.",
+    costBillCheck: "Rechnungs-Check (inkl. Grundgebühr „{name}“): {base} Grundgebühr · gesamt ca. {total}",
     feeTitle: "Grundgebühren",
     feeSubtitle: "Legt Sensoren für feste Grundgebühren an, damit sie im Energiedashboard mitgerechnet werden können.",
     feeNativeNote: "Hinweis: Home Assistant bringt ab Januar eigene Fixkosten (Einmalbetrag ab Einrichtung) mit. Nutze dieses Werkzeug, wenn du Gebühren gleichmäßig auf jede Stunde verteilen möchtest (keine Spitze am 1. des Monats), vergangene Monate/Jahre nachtragen oder mehrere Tarifzeiträume pflegen willst.",
@@ -924,8 +932,8 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this._tab = tab;
     if (tab === "backups") this._loadBackups();
     if (tab === "overview") this._loadOverview();
-    if (tab === "base_fee") this._loadBaseFees();
-    if (tab === "cost_backfill") this._loadCostProfiles();
+    if (tab === "base_fee") { this._loadBaseFees(); if (!this._costProfiles.length) this._loadCostProfiles(); }
+    if (tab === "cost_backfill") { this._loadCostProfiles(); if (!this._baseFees.length) this._loadBaseFees(); }
     if (tab === "spike_cleaner" && !this._scanLoaded) this._loadLastScan();
     if (tab === "overtracking" && !this._otLoaded) this._loadLastOvertracking();
     this._render();
@@ -1320,6 +1328,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         `).join("")}
         <div class="toolbar" style="margin-top:12px;margin-bottom:0">
           <button type="button" class="btn" id="btn-add-cp">+ ${t.feeAddPeriod}</button>
+          ${this._baseFees.length ? `<button type="button" class="btn" id="btn-copy-from-fee">${this._esc(t.costCopyFromFeeBtn)}</button>` : ""}
           <button type="button" class="btn primary" id="btn-save-cost" ${this._busy ? "disabled" : ""}>${t.costSaveBtn}</button>
           <button type="button" class="btn" id="btn-cancel-cost">${t.feeCancelBtn}</button>
         </div>
@@ -1381,6 +1390,32 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
                       .replace("{diff}", fmtMoney(selDiff, cur))
                     )}</div>
                     ${selMissing > 0 ? `<div style="margin-top:4px"><strong>${this._esc(t.costMissingHours.replace("{n}", String(selMissing)))}</strong></div>` : ""}
+                    ${(() => {
+                      const srcMeta = this._costSources.find((s) => s.statistic_id === c.source_statistic);
+                      const cat = srcMeta ? srcMeta.category : "";
+                      const eType = cat === "gas" ? "gas" : cat === "water" ? "water" : "electricity";
+                      const matchingFee = this._baseFees.find((bf) => bf.energy_type === eType && Array.isArray(bf.periods) && bf.periods.length);
+                      if (!matchingFee || !selRows.length) return "";
+                      let baseSum = 0;
+                      for (const m of selRows) {
+                        const [yr, mo] = String(m.month).split("-").map(Number);
+                        const mid = `${yr}-${String(mo).padStart(2, "0")}-15`;
+                        const p = matchingFee.periods.find((bp) => bp.start <= mid && (!bp.end || mid <= bp.end));
+                        if (!p) continue;
+                        const feeVal = Number(p.fee || 0);
+                        if (p.billing_cycle === "daily") baseSum += feeVal * new Date(yr, mo, 0).getDate();
+                        else if (p.billing_cycle === "yearly") baseSum += feeVal / 12;
+                        else baseSum += feeVal;
+                      }
+                      if (baseSum <= 0) return "";
+                      const newCostSum = selRows.reduce((a, m) => a + m.new_cost, 0);
+                      return `<div class="muted" style="margin-top:4px;font-size:12px">${this._esc(
+                        t.costBillCheck
+                          .replace("{name}", matchingFee.name)
+                          .replace("{base}", fmtMoney(baseSum, cur))
+                          .replace("{total}", fmtMoney(newCostSum + baseSum, cur))
+                      )}</div>`;
+                    })()}
                   </div>
                   ${monthly.length > 0 ? `
                     <div class="toolbar" style="margin-top:10px;margin-bottom:6px">
@@ -1632,6 +1667,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         `).join("")}
         <div class="toolbar" style="margin-top:12px;margin-bottom:0">
           <button type="button" class="btn" id="btn-add-period">+ ${t.feeAddPeriod}</button>
+          ${this._costProfiles.length ? `<button type="button" class="btn" id="btn-copy-from-cost">${this._esc(t.feeCopyFromCostBtn)}</button>` : ""}
           <button type="button" class="btn primary" id="btn-save-fee" ${this._busy ? "disabled" : ""}>${t.feeSaveBtn}</button>
           <button type="button" class="btn" id="btn-cancel-fee">${t.feeCancelBtn}</button>
         </div>
@@ -2380,7 +2416,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.4.0-alpha.2")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.4.0-alpha.3")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       <div class="tabs">
@@ -2560,6 +2596,45 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     });
     const newCostBtn = this.shadowRoot.querySelector("#btn-new-cost");
     if (newCostBtn) newCostBtn.addEventListener("click", () => this._openCostForm());
+    const copyFromFeeBtn = this.shadowRoot.querySelector("#btn-copy-from-fee");
+    if (copyFromFeeBtn) copyFromFeeBtn.addEventListener("click", () => {
+      this._syncCostFormFromDom();
+      const srcMeta = this._costSources.find((s) => s.statistic_id === this._costForm.source_statistic);
+      const cat = srcMeta ? srcMeta.category : "";
+      const eType = cat === "gas" ? "gas" : cat === "water" ? "water" : "electricity";
+      const bf = this._baseFees.find((b) => b.energy_type === eType && b.periods?.length) || this._baseFees[0];
+      if (!bf || !bf.periods?.length) return;
+      this._costForm.periods = bf.periods.map((p, idx) => ({
+        start: p.start,
+        end: p.end || "",
+        price: this._costForm.periods[idx]?.price ?? "",
+        use_off_peak: this._costForm.periods[idx]?.use_off_peak ?? false,
+        off_peak_price: this._costForm.periods[idx]?.off_peak_price ?? "",
+        off_peak_start: this._costForm.periods[idx]?.off_peak_start || "22:00",
+        off_peak_end: this._costForm.periods[idx]?.off_peak_end || "06:00",
+      }));
+      this._showToast(t.costCopiedToast.replace("{n}", String(this._costForm.periods.length)));
+      this._render();
+    });
+    const copyFromCostBtn = this.shadowRoot.querySelector("#btn-copy-from-cost");
+    if (copyFromCostBtn) copyFromCostBtn.addEventListener("click", () => {
+      this._syncFeeFormFromDom();
+      const cp = this._costProfiles.find((p) => {
+        const meta = this._costSources.find((s) => s.statistic_id === p.source_statistic);
+        const cat = meta ? meta.category : "";
+        const eType = cat === "gas" ? "gas" : cat === "water" ? "water" : "electricity";
+        return eType === this._feeForm.energy_type && p.periods?.length;
+      }) || this._costProfiles[0];
+      if (!cp || !cp.periods?.length) return;
+      this._feeForm.periods = cp.periods.map((p, idx) => ({
+        start: p.start,
+        end: p.end || "",
+        fee: this._feeForm.periods[idx]?.fee ?? "",
+        billing_cycle: this._feeForm.periods[idx]?.billing_cycle || "monthly",
+      }));
+      this._showToast(t.costCopiedToast.replace("{n}", String(this._feeForm.periods.length)));
+      this._render();
+    });
     const cancelCostBtn = this.shadowRoot.querySelector("#btn-cancel-cost");
     if (cancelCostBtn) cancelCostBtn.addEventListener("click", () => { this._costForm = null; this._render(); });
     const saveCostBtn = this.shadowRoot.querySelector("#btn-save-cost");

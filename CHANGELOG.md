@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.4.0-alpha.3 (2026-12-23)
+
+### Added
+- **Smart link between Historic Costs & Base Fees (Option A):**
+  - 1-click **`Copy dates from base fee`** button in the Historic Costs editor and **`Copy dates from price profile`** button in the Base Fees editor (matches energy type automatically).
+  - Informative **Bill check** line inside the Historic Costs preview showing *consumption cost + matching base fee = approx. total* for the selected months without mixing recorder statistics.
+
 ## v0.4.0-alpha.2 (2026-12-23)
 
 ### Fixed
