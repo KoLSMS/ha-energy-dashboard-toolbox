@@ -27,12 +27,12 @@
 ## Built-in Tools
 
 - **Overview** — live KPI cards (monitored sensors, statistics backups, unified **Hints** card with mood icon and direct links), plus collapsible categories for every Energy Dashboard source and individual device using your friendly names.
-- **Statistics Cleanup** — clean 2-step read-only scan across your full history, persistent last scan with 7-day stale hint, multi-select checkboxes (incl. select-all), persistent **Ignore / Show again** workflow, and safe fixes with undo backups.
+- **Statistics Cleanup** — clean 2-step read-only check across your full history, persistent last check with configurable stale-check hint, multi-select checkboxes (incl. select-all), persistent **Ignore / Show again** workflow, and safe fixes with automatic backups.
 - **Fix Over-tracking** — detects hours where total individual device consumption exceeds your main grid meter (grey negative bar in the Energy Dashboard), identifies timing offsets vs. possible duplicate plugs, and balances the difference cleanly with the next hour so **no kWh is lost**.
-- **Historic Costs** — full in-panel editor to recalculate past electricity, gas, or water costs using date-range prices (incl. optional HT/NT day/night tariffs), expandable monthly breakdown with multi-select checkboxes, live preview, auto-refresh on save, and automatic undo backups.
-- **Base Fees** — full in-panel manager for fixed daily, monthly, or yearly base fees (electricity, gas, water), hourly even distribution or recurring cycle-start booking, dynamic virtual sensors, smart dry-run preview, auto-refresh on save, and linkage reminders.
+- **Historic Costs** — full in-panel editor to recalculate past electricity, gas, or water costs using date-range prices (incl. optional HT/NT day/night tariffs), expandable monthly breakdown with multi-select checkboxes, live preview with **bill check** (incl. matching base fee), 1-click date-period copy from Base Fees, auto-refresh on save, and automatic backups.
+- **Base Fees** — full in-panel manager for fixed daily, monthly, or yearly base fees (electricity, gas, water), hourly even distribution or recurring cycle-start booking, dynamic virtual sensors, 1-click date-period copy from Historic Costs, smart dry-run preview, auto-refresh on save, and linkage reminders. *(Includes a note on Home Assistant's upcoming built-in fixed costs.)*
 - **Backups & Undo** — unified statistics backup history with expandable details, manual state snapshots, 1-click Undo, and a live list of existing Home Assistant backups (with exact sizes).
-- **Settings** — global check range and statistics backup retention (`0 = unlimited` across all fields).
+- **Settings** — 5 structured sections: check range & stale-check warning, individual cleanup checks & excluded sensors, over-tracking threshold, startup reminder & hint icon threshold, statistics backup retention (`0 = unlimited`) with live storage usage, optional sensor ID display, and one-click restore defaults.
 
 ## Interface
 
@@ -40,10 +40,24 @@
 - Native Home Assistant theme support (Light & Dark mode).
 - Automatic **English & German** UI based on your Home Assistant language.
 
+## Screenshots
+
+### Overview
+![Overview](docs/screenshots/overview.jpg)
+
+### Statistics Cleanup
+![Statistics Cleanup](docs/screenshots/statistics_cleanup.jpg)
+
+### Fix Over-tracking
+![Fix Over-tracking](docs/screenshots/fix_overtracking.jpg)
+
+### Historic Costs
+![Historic Costs](docs/screenshots/historic_costs.jpg)
+
 ## Planned Additions
 
-- Interactive **Historic Costs** period editor and monthly breakdown chart directly in the panel.
-- Additional Energy Dashboard utilities such as meter replacement assistance, CSV import, bill reconciliation, and tariff simulation.
+- Alignment with Home Assistant's upcoming built-in fixed costs (so retroactive months & even hourly distribution complement native features cleanly without double-counting).
+- Additional Energy Dashboard utilities such as meter replacement assistance, CSV import, and tariff simulation.
 
 ## Installation (HACS / Marketplace Custom Repository)
 
