@@ -13,7 +13,7 @@ import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.util import dt as dt_util
 
@@ -1189,6 +1189,10 @@ async def ws_base_fee_delete(
         unique_id = f"{DOMAIN}_base_fee_{fee_id}_{suffix}"
         if entity_id := ent_reg.async_get_entity_id("sensor", DOMAIN, unique_id):
             ent_reg.async_remove(entity_id)
+
+    dev_reg = dr.async_get(hass)
+    if device := dev_reg.async_get_device(identifiers={(DOMAIN, f"base_fee_{fee_id}")}):
+        dev_reg.async_remove_device(device.id)
 
     hass.data.get(DOMAIN, {}).get("base_fee_entity_map", {}).pop(fee_id, None)
     hass.data.get(DOMAIN, {}).get("base_fee_entities_ids", set()).discard(fee_id)

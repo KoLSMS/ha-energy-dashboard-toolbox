@@ -13,6 +13,7 @@ from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, Platform
 from homeassistant.core import Event, HomeAssistant
+from homeassistant.helpers import device_registry as dr
 
 from .const import (
     CONF_BASE_FEES,
@@ -154,6 +155,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         _LOGGER.debug("Panel %s already registered", PANEL_URL_PATH)
 
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
+    _cleanup_orphaned_base_fee_devices(hass, entry)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
     async def _on_started(_event: Event) -> None:
@@ -167,6 +169,24 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         )
 
     return True
+
+
+def _cleanup_orphaned_base_fee_devices(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Remove leftover base_fee devices whose config no longer exists."""
+    valid_ids = {
+        str(item.get("id") or "")
+        for item in (entry.options.get(CONF_BASE_FEES) or [])
+        if isinstance(item, dict) and item.get("id")
+    }
+    dev_reg = dr.async_get(hass)
+    prefix = "base_fee_"
+    for device in list(dr.async_entries_for_config_entry(dev_reg, entry.entry_id)):
+        for domain, ident in device.identifiers:
+            if domain == DOMAIN and ident.startswith(prefix):
+                fee_id = ident[len(prefix):]
+                if fee_id not in valid_ids:
+                    dev_reg.async_remove_device(device.id)
+                break
 
 
 async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:

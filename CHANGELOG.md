@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.5.0-alpha.2 (2026-12-23)
+
+### Fixed
+- **Orphaned Base Fee devices:** Deleting a base fee now also removes its device from Home Assistant's Device Registry (not only its two entities).
+- **Automatic cleanup on startup:** Leftover ghost `base_fee_*` devices from earlier deletions are removed automatically when Home Assistant starts.
+
 ## v0.5.0-alpha.1 (2026-12-23)
 
 ### Added
