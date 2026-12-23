@@ -10,7 +10,7 @@ const STRINGS = {
       spike_cleaner: "Statistics Cleanup",
       overtracking: "Fix Over-tracking",
       cost_backfill: "Historic Costs",
-      device_costs: "Device Costs",
+      device_costs: "Cost Analysis",
       base_fee: "Base Fees",
       backups: "Backups & Undo",
       settings: "Settings",
@@ -60,7 +60,7 @@ const STRINGS = {
       spike_cleaner: "Statistics Cleanup",
       overtracking: "Fix Over-tracking",
       cost_backfill: "Historic Costs",
-      device_costs: "Device Costs",
+      device_costs: "Cost Analysis",
       base_fee: "Base Fees",
     },
     actions: {
@@ -240,8 +240,8 @@ const STRINGS = {
     costExistingSummary: "Currently saved periods",
     costBadgeBackfill: "Backfill",
     costBadgeFix: "Correction",
-    dcTitle: "Device Costs",
-    dcSubtitle: "Shows total electricity costs including base fee at the top, followed by the read-only consumption cost per individual device (excluding base fee).",
+    dcTitle: "Cost Analysis",
+    dcSubtitle: "Shows total electricity costs including base fee from your Energy Dashboard at the top, followed by the read-only consumption cost per individual device (excluding base fee).",
     dcKpiTotal: "Total cost (incl. base fee)",
     dcKpiBaseSub: "incl. {fee} base fee",
     dcKpiDevKwh: "Device consumption",
@@ -259,7 +259,9 @@ const STRINGS = {
     dcFlatPriceLabel: "Unit price ({cur}/kWh)",
     dcRefreshBtn: "Update",
     dcUsingProfile: "Using your unit prices from Historic Costs.",
-    dcNoPriceHint: "No price profile found in Historic Costs — enter a unit price above to estimate costs.",
+    dcUsingEnergyDash: "Using the current unit price from your Energy Dashboard.",
+    dcUsingAverage: "Using the average unit price derived from your Energy Dashboard costs.",
+    dcNoPriceHint: "No unit price found in your Energy Dashboard or Historic Costs — enter one above to estimate device costs.",
     dcTableNote: "Consumption costs per device (excluding base fee). Read-only overview — does not change Home Assistant data.",
     dcColDevice: "Device",
     dcColUsage: "Usage",
@@ -328,7 +330,7 @@ const STRINGS = {
       spike_cleaner: "Statistik-Bereinigung",
       overtracking: "Übererfassung beheben",
       cost_backfill: "Historische Kosten",
-      device_costs: "Gerätekosten",
+      device_costs: "Kostenauswertung",
       base_fee: "Grundgebühren",
       backups: "Backups & Undo",
       settings: "Einstellungen",
@@ -378,7 +380,7 @@ const STRINGS = {
       spike_cleaner: "Statistik-Bereinigung",
       overtracking: "Übererfassung beheben",
       cost_backfill: "Historische Kosten",
-      device_costs: "Gerätekosten",
+      device_costs: "Kostenauswertung",
       base_fee: "Grundgebühren",
     },
     actions: {
@@ -558,8 +560,8 @@ const STRINGS = {
     costExistingSummary: "Aktuell gespeicherte Zeiträume",
     costBadgeBackfill: "Nachtragen",
     costBadgeFix: "Korrektur",
-    dcTitle: "Gerätekosten",
-    dcSubtitle: "Zeigt oben die Gesamtkosten inklusive Grundgebühr und darunter die einzelnen Geräte ohne Grundgebühr – rein zur Übersicht.",
+    dcTitle: "Kostenauswertung",
+    dcSubtitle: "Zeigt oben die Gesamtkosten inklusive Grundgebühr direkt auf Basis deines Energiedashboards und darunter die einzelnen Geräte ohne Grundgebühr – rein zur Übersicht.",
     dcKpiTotal: "Gesamtkosten (inkl. Grundgebühr)",
     dcKpiBaseSub: "davon {fee} Grundgebühr",
     dcKpiDevKwh: "Geräteverbrauch",
@@ -577,7 +579,9 @@ const STRINGS = {
     dcFlatPriceLabel: "Arbeitspreis ({cur}/kWh)",
     dcRefreshBtn: "Aktualisieren",
     dcUsingProfile: "Verwendet automatisch deine Arbeitspreise aus „Historische Kosten“.",
-    dcNoPriceHint: "Noch kein Profil in „Historische Kosten“ – trage oben kurz einen Arbeitspreis ein.",
+    dcUsingEnergyDash: "Verwendet automatisch deinen aktuellen Arbeitspreis aus dem Energiedashboard.",
+    dcUsingAverage: "Verwendet automatisch den Durchschnittspreis aus deinen echten Energiedashboard-Kosten.",
+    dcNoPriceHint: "Kein Arbeitspreis im Energiedashboard oder in „Historische Kosten“ gefunden – trage oben kurz einen Preis ein.",
     dcTableNote: "Verbrauchskosten je Gerät (ohne Grundgebühr). Reine Übersicht – verändert keine Daten in Home Assistant.",
     dcColDevice: "Gerät",
     dcColUsage: "Verbrauch",
@@ -1867,7 +1871,13 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           <button class="btn primary" id="btn-dc-refresh" ${this._busy ? "disabled" : ""}>${this._busy ? t.dcLoading : t.dcRefreshBtn}</button>
         </div>
 
-        ${rep ? `<div class="muted" style="font-size:12px;margin:-4px 0 12px">${this._esc(rep.uses_profile_prices ? t.dcUsingProfile : t.dcNoPriceHint)}</div>` : ""}
+        ${rep ? `<div class="muted" style="font-size:12px;margin:-4px 0 12px">${this._esc(
+          rep.price_source === "profile" ? t.dcUsingProfile
+            : rep.price_source === "energy_dashboard" ? t.dcUsingEnergyDash
+            : rep.price_source === "average" ? t.dcUsingAverage
+            : rep.uses_profile_prices ? t.dcUsingProfile
+            : t.dcNoPriceHint
+        )}</div>` : ""}
 
         ${!rep ? `<div class="muted">${this._esc(t.dcLoading)}</div>` :
           devices.length === 0 ? `<div class="preview-box">${this._esc(t.dcEmpty)}</div>` : `
@@ -2895,7 +2905,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.5.0-alpha.3")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.5.0-alpha.4")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       <div class="tabs">

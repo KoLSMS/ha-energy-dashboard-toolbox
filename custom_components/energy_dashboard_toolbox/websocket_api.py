@@ -1969,28 +1969,60 @@ async def ws_device_costs_report(
         item for item in (opts.get(CONF_BASE_FEES) or []) if isinstance(item, dict)
     ]
 
-    # Reuse electricity price periods from Historic Costs if configured
+    # Reuse electricity price periods from Historic Costs only if they contain a price > 0
     price_periods: list[PricePeriod] = []
+    price_source = "none"
     for prof in cost_profiles:
         if str(prof.get("source_statistic") or "") in grid_ids:
             try:
-                price_periods = _parse_price_periods(prof.get("periods") or [])
-                break
+                parsed = _parse_price_periods(prof.get("periods") or [])
+                if any(
+                    p.price > 0 or (p.off_peak_price is not None and p.off_peak_price > 0)
+                    for p in parsed
+                ):
+                    price_periods = parsed
+                    price_source = "profile"
+                    break
             except (CostBackfillError, ValueError, KeyError, TypeError):
                 pass
 
-    # Fallback price: user-supplied flat_price, or Energy Dashboard fixed price
-    flat_price: float | None = msg.get("flat_price")
-    if flat_price is None:
+    # Fallback price: user-supplied flat_price (> 0), or Energy Dashboard fixed/entity price
+    raw_flat = msg.get("flat_price")
+    flat_price: float | None = float(raw_flat) if raw_flat is not None and float(raw_flat) > 0 else None
+    if flat_price is not None:
+        price_source = "manual"
+    elif not price_periods:
         for ge in grid_entries:
             if ge.get("number_energy_price") is not None:
                 try:
-                    flat_price = float(ge["number_energy_price"])
-                    break
+                    val = float(ge["number_energy_price"])
+                    if val > 0:
+                        flat_price = val
+                        price_source = "energy_dashboard"
+                        break
+                except (TypeError, ValueError):
+                    pass
+            ent_price_id = ge.get("entity_energy_price")
+            if ent_price_id and (st := hass.states.get(str(ent_price_id))) is not None:
+                try:
+                    val = float(st.state)
+                    if val > 0:
+                        flat_price = val
+                        price_source = "energy_dashboard"
+                        break
                 except (TypeError, ValueError):
                     pass
 
-    all_ids = sorted(set(grid_ids) | set(device_ids))
+    grid_cost_stat_id: str | None = None
+    if grid_entries:
+        ge0 = grid_entries[0]
+        grid_cost_stat_id = ge0.get("cost_statistic_id") or (
+            f"{ge0['statistic_id']}_cost"
+            if (ge0.get("entity_energy_price") or ge0.get("number_energy_price") is not None)
+            else None
+        )
+
+    all_ids = sorted(set(grid_ids) | set(device_ids) | ({grid_cost_stat_id} if grid_cost_stat_id else set()))
     if not all_ids:
         connection.send_result(
             msg["id"],
@@ -1998,6 +2030,7 @@ async def ws_device_costs_report(
                 "range_key": range_key,
                 "currency": hass.config.currency or "EUR",
                 "uses_profile_prices": bool(price_periods),
+                "price_source": price_source,
                 "flat_price": flat_price,
                 "grid_kwh": 0.0,
                 "grid_cost": 0.0,
@@ -2020,6 +2053,13 @@ async def ws_device_costs_report(
         raw = _series_to_deltas(s.points)
         grid_deltas_kwh = {ts: unit_to_kwh(val, s.unit_of_measurement) for ts, val in raw.items()}
 
+    recorded_grid_cost: float | None = None
+    if grid_cost_stat_id and grid_cost_stat_id in series_map:
+        c_deltas = _series_to_deltas(series_map[grid_cost_stat_id].points)
+        c_sum = sum(v for v in c_deltas.values() if v > 0)
+        if c_sum > 0:
+            recorded_grid_cost = c_sum
+
     dev_deltas_kwh: dict[str, dict[float, float]] = {}
     for did in device_ids:
         if did not in series_map:
@@ -2035,6 +2075,8 @@ async def ws_device_costs_report(
         flat_price=flat_price,
         base_fee_configs=base_fee_configs,
         to_local=dt_util.as_local,
+        recorded_grid_cost=recorded_grid_cost,
+        price_source=price_source,
         currency=hass.config.currency or "EUR",
     )
     report["range_key"] = range_key

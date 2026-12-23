@@ -89,13 +89,22 @@ def compute_device_costs(
     flat_price: float | None,
     base_fee_configs: list[dict[str, Any]],
     to_local: Any,
+    recorded_grid_cost: float | None = None,
+    price_source: str = "none",
     currency: str = "EUR",
 ) -> dict[str, Any]:
     """Compute total cost (incl. base fee) and per-device cost breakdown (excl. base fee)."""
     grid_kwh = 0.0
-    grid_cost = 0.0
+    computed_grid_cost = 0.0
     min_day: date | None = None
     max_day: date | None = None
+
+    has_positive_periods = any(
+        p.price > 0 or (p.off_peak_price is not None and p.off_peak_price > 0)
+        for p in price_periods
+    )
+    eff_periods = price_periods if has_positive_periods else []
+    eff_flat = float(flat_price) if flat_price is not None and float(flat_price) > 0 else None
 
     for ts, delta in grid_deltas_kwh.items():
         if delta <= 0:
@@ -104,9 +113,24 @@ def compute_device_costs(
         d = local_dt.date()
         min_day = d if min_day is None or d < min_day else min_day
         max_day = d if max_day is None or d > max_day else max_day
-        price = _price_for_local_dt(local_dt, price_periods, flat_price)
         grid_kwh += delta
-        grid_cost += delta * price
+        computed_grid_cost += delta * _price_for_local_dt(local_dt, eff_periods, eff_flat)
+
+    # Prefer real recorded Energy Dashboard cost statistic whenever available
+    if recorded_grid_cost is not None and recorded_grid_cost > 0:
+        grid_cost = recorded_grid_cost
+    else:
+        grid_cost = computed_grid_cost
+
+    # Automatic fallback for devices: derive real average unit price from Energy Dashboard
+    resolved_source = price_source
+    if not eff_periods and eff_flat is None and recorded_grid_cost is not None and recorded_grid_cost > 0 and grid_kwh > 0:
+        eff_flat = recorded_grid_cost / grid_kwh
+        resolved_source = "average"
+    elif eff_periods and resolved_source == "none":
+        resolved_source = "profile"
+    elif eff_flat is not None and resolved_source == "none":
+        resolved_source = "energy_dashboard"
 
     devices_out: list[dict[str, Any]] = []
     devices_total_kwh = 0.0
@@ -123,7 +147,7 @@ def compute_device_costs(
             d = local_dt.date()
             min_day = d if min_day is None or d < min_day else min_day
             max_day = d if max_day is None or d > max_day else max_day
-            price = _price_for_local_dt(local_dt, price_periods, flat_price)
+            price = _price_for_local_dt(local_dt, eff_periods, eff_flat)
             c = delta * price
             dev_kwh += delta
             dev_cost += c
@@ -166,8 +190,9 @@ def compute_device_costs(
 
     return {
         "currency": currency,
-        "uses_profile_prices": bool(price_periods),
-        "flat_price": flat_price,
+        "uses_profile_prices": bool(eff_periods),
+        "price_source": resolved_source,
+        "flat_price": round(eff_flat, 4) if eff_flat is not None else None,
         "grid_kwh": round(grid_kwh, 3),
         "grid_cost": round(grid_cost, 2),
         "base_fee_cost": round(base_fee_cost, 2),

@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.5.0-alpha.4 (2026-12-23)
+
+### Changed
+- **Renamed `Device Costs / Gerätekosten` → `Cost Analysis / Kostenauswertung`** to reflect that it shows both total costs (incl. base fee) and per-device breakdowns.
+- **Energy Dashboard as true source of truth:**
+  - Total electricity cost now reads Home Assistant's real recorded `<grid>_cost` statistic directly whenever available.
+  - Broken or `0.00 EUR` Historic Costs profiles are ignored automatically; unit price falls back cleanly to your Energy Dashboard fixed/entity price or the average recorded price (`cost ÷ kWh`).
+
 ## v0.5.0-alpha.3 (2026-12-23)
 
 ### Fixed
