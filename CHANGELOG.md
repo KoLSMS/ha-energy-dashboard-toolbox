@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.5.0-alpha.8 (2026-12-23)
+
+### Added
+- **Cost Analysis untracked difference:** Shows subtle **`untracked: X kWh`** and **`untracked: X EUR`** sub-labels directly on the Device Consumption and Device Costs KPI cards so the difference to Total Cost is immediately clear.
+
 ## v0.5.0-alpha.7 (2026-12-23)
 
 ### Added

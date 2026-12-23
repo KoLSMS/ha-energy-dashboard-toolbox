@@ -248,6 +248,7 @@ const STRINGS = {
     dcAddBaseFeeLink: "Add base fee →",
     dcKpiDevKwh: "Device consumption",
     dcKpiDevCost: "Device costs (excl. base fee)",
+    dcUntrackedSub: "untracked: {val}",
     dcRangeLabel: "Period",
     dcRanges: {
       this_month: "This month",
@@ -570,6 +571,7 @@ const STRINGS = {
     dcAddBaseFeeLink: "Grundgebühr anlegen →",
     dcKpiDevKwh: "Geräteverbrauch",
     dcKpiDevCost: "Gerätekosten (ohne Grundgebühr)",
+    dcUntrackedSub: "nicht erfasst: {val}",
     dcRangeLabel: "Zeitraum",
     dcRanges: {
       this_month: "Dieser Monat",
@@ -1838,6 +1840,8 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     const allDevs = rep?.devices || [];
     const devices = this._dcHideZero ? allDevs.filter((d) => Number(d.kwh) > 0) : allDevs;
     const maxCost = devices.length ? Math.max(...devices.map((d) => Number(d.cost || 0)), 0.01) : 1;
+    const untrackedKwh = rep ? Math.max(0, Number(rep.grid_kwh || 0) - Number(rep.devices_total_kwh || 0)) : 0;
+    const untrackedCost = rep ? Math.max(0, Number(rep.grid_cost || 0) - Number(rep.devices_total_cost || 0)) : 0;
 
     return `
       <div class="grid">
@@ -1851,10 +1855,12 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         <div class="kpi">
           <div class="kpi-label">${t.dcKpiDevKwh}</div>
           <div class="kpi-val">${rep ? this._esc(fmtKwh(rep.devices_total_kwh)) : "—"}</div>
+          ${rep && untrackedKwh > 0.005 ? `<div class="muted" style="font-size:12px;margin-top:4px">${this._esc(t.dcUntrackedSub.replace("{val}", fmtKwh(untrackedKwh)))}</div>` : ""}
         </div>
         <div class="kpi">
           <div class="kpi-label">${t.dcKpiDevCost}</div>
           <div class="kpi-val">${rep ? this._esc(fmtMoney(rep.devices_total_cost)) : "—"}</div>
+          ${rep && untrackedCost > 0.005 ? `<div class="muted" style="font-size:12px;margin-top:4px">${this._esc(t.dcUntrackedSub.replace("{val}", fmtMoney(untrackedCost)))}</div>` : ""}
         </div>
       </div>
 
@@ -2911,7 +2917,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.5.0-alpha.7")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.5.0-alpha.8")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       <div class="tabs">
