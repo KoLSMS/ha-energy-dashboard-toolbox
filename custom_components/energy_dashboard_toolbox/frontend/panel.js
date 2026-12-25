@@ -798,10 +798,13 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this._mrError = null;
     this._mrErrorCanSwap = false;
     this._showWhatsNew = false;
+    this._whatsNewUnread = false;
     try {
-      this._showWhatsNew = window.localStorage.getItem(WHATS_NEW_STORAGE_KEY) !== WHATS_NEW.id;
+      this._whatsNewUnread = window.localStorage.getItem(WHATS_NEW_STORAGE_KEY) !== WHATS_NEW.id;
+      this._showWhatsNew = this._whatsNewUnread;
     } catch {
       this._showWhatsNew = false;
+      this._whatsNewUnread = false;
     }
     this._backups = [];
     this._expandedBackups = new Set();
@@ -3324,6 +3327,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         .nav-item:hover { background: var(--secondary-background-color); }
         .nav-item.active { background: rgba(3,169,244,0.12); color: var(--primary-color); border-left-color: var(--primary-color); font-weight: 500; }
         .nav-badge { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: rgba(255,152,0,0.18); color: #ff9800; flex-shrink: 0; }
+        .nav-dot { width: 8px; height: 8px; border-radius: 999px; background: var(--primary-color); flex-shrink: 0; }
         .main-content { flex: 1; min-width: 0; }
         @media (max-width: 820px) {
           .app-shell { flex-direction: column; }
@@ -3403,8 +3407,6 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         .preview-box.neutral { background: rgba(128,128,128,0.08); border: 1px solid var(--divider-color, #e0e0e0); }
         .toast { position: fixed; bottom: 20px; right: 20px; padding: 10px 16px; border-radius: 8px; background: var(--primary-color); color: #fff; font-size: 13px; box-shadow: 0 4px 12px rgba(0,0,0,0.25); }
         .toast.err { background: var(--error-color, #db4437); }
-        .whats-new-btn { margin-left: auto; background: none; border: 1px solid var(--divider-color); color: var(--secondary-text-color); border-radius: 999px; padding: 3px 10px; font-size: 12px; cursor: pointer; }
-        .whats-new-btn:hover { color: var(--primary-text-color); border-color: var(--primary-color); }
         .modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.48); display: flex; align-items: center; justify-content: center; z-index: 1000; padding: 16px; box-sizing: border-box; }
         .modal-card { background: var(--card-background-color); border: 1px solid var(--divider-color); border-radius: 16px; padding: 22px 24px; max-width: 520px; width: 100%; box-shadow: 0 12px 32px rgba(0,0,0,0.32); }
         .modal-card h2 { margin: 0 0 6px; font-size: 20px; font-weight: 500; }
@@ -3413,8 +3415,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.8.0-beta.6")}</span>
-        <button class="whats-new-btn" id="btn-whats-new-open" type="button">✨ ${this._esc(((this._hass?.language || "en").startsWith("de") ? WHATS_NEW.de : WHATS_NEW.en).reopenTitle)}</button>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.8.0-beta.7")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       ${(() => {
@@ -3442,6 +3443,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
                 <div class="nav-group-title">${this._esc(t.navGroupSystem)}</div>
                 ${navBtn("backups")}
                 ${navBtn("settings")}
+                <button class="nav-item" id="btn-whats-new-open" type="button"><span>${this._esc(((this._hass?.language || "en").startsWith("de") ? WHATS_NEW.de : WHATS_NEW.en).reopenTitle)}</span>${this._whatsNewUnread ? `<span class="nav-dot" aria-label="Unread"></span>` : ""}</button>
               </div>
             </aside>
             <main class="main-content">${body}</main>
@@ -3471,6 +3473,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
 
     const dismissWhatsNew = (targetTab = null) => {
       try { window.localStorage.setItem(WHATS_NEW_STORAGE_KEY, WHATS_NEW.id); } catch { /* ignore */ }
+      this._whatsNewUnread = false;
       this._showWhatsNew = false;
       if (targetTab) {
         this._switchTab(targetTab);
@@ -3479,7 +3482,12 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       }
     };
     const wnOpen = this.shadowRoot.querySelector("#btn-whats-new-open");
-    if (wnOpen) wnOpen.addEventListener("click", () => { this._showWhatsNew = true; this._render(); });
+    if (wnOpen) wnOpen.addEventListener("click", () => {
+      try { window.localStorage.setItem(WHATS_NEW_STORAGE_KEY, WHATS_NEW.id); } catch { /* ignore */ }
+      this._whatsNewUnread = false;
+      this._showWhatsNew = true;
+      this._render();
+    });
     const wnClose = this.shadowRoot.querySelector("#btn-whats-new-close");
     if (wnClose) wnClose.addEventListener("click", () => dismissWhatsNew());
     const wnCta = this.shadowRoot.querySelector("#btn-whats-new-cta");

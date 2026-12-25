@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.8.0-beta.7 (2026-12-25)
+
+### Improved
+- **Moved „Was ist neu“ / What's New into the left sidebar under SYSTEM:**
+  - Removed the button from the header for a cleaner top bar.
+  - Added a calm blue unread dot (`•`) next to the sidebar entry while unread — opening or dismissing the dialog marks it as read and removes the dot immediately until the next major update.
+
 ## v0.8.0-beta.6 (2026-12-25)
 
 ### Added
