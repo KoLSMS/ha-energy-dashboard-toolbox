@@ -37,23 +37,10 @@
 
 ## Interface
 
-- Built-in **Energy Toolbox** sidebar panel (zero build step, fast load).
+- Built-in **Energy Toolbox** sidebar panel with **grouped left sidebar navigation** and live issue badges (zero build step, fast load).
 - Native Home Assistant theme support (Light & Dark mode).
+- Responsive layout for desktop, tablet, and mobile.
 - Automatic **English & German** UI based on your Home Assistant language.
-
-## Screenshots
-
-### Overview
-![Overview](docs/screenshots/overview.jpg)
-
-### Statistics Cleanup
-![Statistics Cleanup](docs/screenshots/statistics_cleanup.jpg)
-
-### Fix Over-tracking
-![Fix Over-tracking](docs/screenshots/fix_overtracking.jpg)
-
-### Historic Costs
-![Historic Costs](docs/screenshots/historic_costs.jpg)
 
 ## Planned Additions
 
@@ -72,6 +59,25 @@
 [![Open your Home Assistant instance and start setting up a new integration.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=energy_dashboard_toolbox)
 
 5. Open **Energy Toolbox** in your sidebar.
+
+## Screenshots
+
+> **Note:** Screenshots show the UI as of **`v0.6.0-alpha.1`** — minor wording or layout details may evolve in newer releases.
+
+### Overview
+![Overview](docs/screenshots/overview.jpg)
+
+### Statistics Cleanup
+![Statistics Cleanup](docs/screenshots/statistics_cleanup.jpg)
+
+### Fix Over-tracking
+![Fix Over-tracking](docs/screenshots/fix_overtracking.jpg)
+
+### Cost Analysis
+![Cost Analysis](docs/screenshots/cost_analysis.jpg)
+
+### Historic Costs
+![Historic Costs](docs/screenshots/historic_costs.jpg)
 
 ## Support
 
