@@ -353,7 +353,8 @@ const STRINGS = {
     dcPatternNightStandby: "Night standby",
     dcYearlyEst: "est. {v}/yr",
     dcInsightsTitle: "Insights & Saving Tips",
-    dcInsightAlwaysOn: "Always-on base load ({n} device(s)): projected ~{v}/year.",
+    dcInsightAlwaysOnOne: "Always-on base load (1 device): projected ~{v}/year.",
+    dcInsightAlwaysOnMany: "Always-on base load ({n} devices): projected ~{v}/year.",
     dcInsightTrend: "{name} is {pct}% above its own {days}-day average (~+{delta}/month).",
     dcInsightNight: "Night-time standby detected (02:00–05:00): {list}.",
     dcInsightNone: "No unusual trends or night-time standby load detected for this period.",
@@ -750,7 +751,8 @@ const STRINGS = {
     dcPatternNightStandby: "Nacht-Standby",
     dcYearlyEst: "ca. {v}/Jahr",
     dcInsightsTitle: "Hinweise & Spar-Tipps",
-    dcInsightAlwaysOn: "Grundlast durch Dauerläufer ({n} Gerät(e)): hochgerechnet ca. {v}/Jahr.",
+    dcInsightAlwaysOnOne: "Grundlast durch Dauerläufer (1 Gerät): hochgerechnet ca. {v}/Jahr.",
+    dcInsightAlwaysOnMany: "Grundlast durch Dauerläufer ({n} Geräte): hochgerechnet ca. {v}/Jahr.",
     dcInsightTrend: "{name} liegt {pct} % über dem eigenen {days}-Tage-Schnitt (ca. +{delta}/Monat).",
     dcInsightNight: "Nacht-Standby erkannt (02:00–05:00 Uhr): {list}.",
     dcInsightNone: "Für diesen Zeitraum wurden keine auffälligen Trends oder Nacht-Standby-Verbräuche erkannt.",
@@ -2537,7 +2539,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           if (!ins) return "";
           const bullets = [];
           if (ins.always_on_count > 0 && ins.always_on_yearly_cost > 0) {
-            bullets.push(t.dcInsightAlwaysOn
+            bullets.push((ins.always_on_count === 1 ? t.dcInsightAlwaysOnOne : t.dcInsightAlwaysOnMany)
               .replace("{n}", String(ins.always_on_count))
               .replace("{v}", fmtMoney(ins.always_on_yearly_cost)));
           }
@@ -3617,7 +3619,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.9.0-beta.3")}</span>
+            <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.9.0-beta.4")}</span>
           </div>
         </div>
       </header>

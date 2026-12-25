@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.9.0-beta.4 (2026-12-25)
+
+### Fixed
+- Clean singular/plural wording in the Cost Analysis **Insights & Saving Tips** box (`1 device` / `6 devices` and `1 Gerät` / `6 Geräte` instead of `device(s)` / `Gerät(e)`).
+
 ## v0.9.0-beta.3 (2026-12-25)
 
 ### Added
