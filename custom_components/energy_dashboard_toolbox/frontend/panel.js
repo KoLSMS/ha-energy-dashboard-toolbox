@@ -3338,16 +3338,6 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         .ha-menu-btn { display: none; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 999px; border: none; background: transparent; color: var(--primary-text-color); cursor: pointer; padding: 0; flex-shrink: 0; }
         .ha-menu-btn:hover { background: var(--secondary-background-color); }
         .ha-menu-btn.show-narrow { display: inline-flex; }
-        @media (max-width: 870px) {
-          :host { padding: 0 12px 24px; }
-          header { position: sticky; top: 0; z-index: 20; margin: 0 -12px 12px; padding: calc(6px + env(safe-area-inset-top, 0px)) 12px 6px; min-height: 52px; background: var(--app-header-background-color, var(--card-background-color)); border-bottom: 1px solid var(--divider-color); flex-wrap: nowrap; gap: 6px; }
-          .ha-menu-btn { display: inline-flex; }
-          .header-icon { display: inline-flex; }
-          .header-titles { flex-direction: column; align-items: flex-start; gap: 1px; }
-          h1 { font-size: 18px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: calc(100vw - 110px); }
-          .alpha { font-size: 10px; padding: 1px 6px; background: transparent; color: var(--secondary-text-color); font-weight: 500; letter-spacing: 0.02em; padding-left: 0; }
-          .sub { display: none; }
-        }
         h1 { margin: 0; font-size: 24px; font-weight: 500; }
         .sub { color: var(--secondary-text-color); font-size: 14px; margin: 2px 0 16px; }
         .alpha { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--primary-color); color: var(--text-primary-color, #fff); font-weight: 600; letter-spacing: 0.04em; }
@@ -3371,9 +3361,6 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           .nav-group-title { display: none; }
           .nav-item { width: auto; white-space: nowrap; border-left: none; border-bottom: 2px solid transparent; padding: 7px 10px; }
           .nav-item.active { border-left-color: transparent; border-bottom-color: var(--primary-color); }
-          .overview-table { table-layout: auto; }
-          .num-col { width: auto; padding-right: 10px; }
-          .status-col { width: auto; }
           .main-content { width: 100%; }
         }
         .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 16px; }
@@ -3451,6 +3438,25 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         .modal-card h2 { margin: 0 0 6px; font-size: 20px; font-weight: 500; }
         .modal-list { margin: 14px 0 20px; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; font-size: 14px; line-height: 1.45; }
         .modal-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+        @media (max-width: 870px) {
+          :host { padding: 0 12px 24px; }
+          header { position: sticky; top: 0; z-index: 20; margin: 0 -12px 12px; padding: 6px 12px; min-height: 52px; background: var(--app-header-background-color, var(--card-background-color)); border-bottom: 1px solid var(--divider-color); flex-wrap: nowrap; gap: 6px; }
+          .ha-menu-btn { display: inline-flex; }
+          .header-icon { display: inline-flex; }
+          .header-titles { flex-direction: column; align-items: flex-start; gap: 1px; }
+          h1 { font-size: 18px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: calc(100vw - 104px); }
+          .alpha { font-size: 11px; padding: 0; background: transparent; color: var(--secondary-text-color); font-weight: 500; letter-spacing: 0.02em; border-radius: 0; }
+          .sub { display: none; }
+        }
+        @media (max-width: 820px) {
+          .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+          .grid .kpi:nth-child(3) { grid-column: 1 / -1; }
+          .overview-table { table-layout: auto; }
+          .overview-table th, .overview-table td { padding: 7px 6px; }
+          .num-col { width: auto; padding-right: 6px; white-space: nowrap; }
+          .status-col { width: auto; white-space: nowrap; }
+          .expand-col { width: 22px; padding: 4px 2px; }
+        }
       </style>
       <header>
         <button class="ha-menu-btn ${this._narrow ? "show-narrow" : ""}" id="btn-ha-menu" type="button" aria-label="${this._esc(t.openHaMenu)}" title="${this._esc(t.openHaMenu)}">
@@ -3462,7 +3468,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.8.0-beta.10")}</span>
+            <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.8.0-beta.11")}</span>
           </div>
         </div>
       </header>

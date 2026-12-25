@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.8.0-beta.11 (2026-12-25)
+
+### Fixed
+- **Mobile CSS polish after iPhone test:**
+  - Moved mobile `@media` rules to the end of the stylesheet so `.alpha`, `.overview-table`, `.num-col`, and `.status-col` properly override desktop fixed widths (fixes `KategorieSensoren` overlap and clipped `Status` pills).
+  - Removed extra `env(safe-area-inset-top)` padding inside the mobile header so there is no double gap above the title bar on iOS.
+  - Made the 3rd KPI card (`Hints` / `Hinweise`) span full width on mobile so action links stay on one clean line.
+
 ## v0.8.0-beta.10 (2026-12-25)
 
 ### Improved
