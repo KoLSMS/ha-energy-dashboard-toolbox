@@ -354,9 +354,16 @@ const STRINGS = {
     dcYearlyEst: "est. {v}/yr",
     dcInsightsTitle: "Insights & Saving Tips",
     dcInsightAlwaysOn: "Always-on base load ({n} device(s)): projected ~{v}/year.",
-    dcInsightTrend: "{name} is {pct}% above its own 90-day average (~+{delta}/month).",
+    dcInsightTrend: "{name} is {pct}% above its own {days}-day average (~+{delta}/month).",
     dcInsightNight: "Night-time standby detected (02:00–05:00): {list}.",
     dcInsightNone: "No unusual trends or night-time standby load detected for this period.",
+    dcCompareLabel: "Compare",
+    dcCompareOptions: {
+      30: "30 days",
+      90: "90 days",
+      180: "180 days",
+      365: "1 year",
+    },
     dcLoading: "Calculating device costs...",
     dcTipsSoon: "Planned: helpful saving tips (e.g. standby hogs & high-tariff usage) will appear here in a future update.",
     feeTitle: "Base Fees",
@@ -730,9 +737,16 @@ const STRINGS = {
     dcYearlyEst: "ca. {v}/Jahr",
     dcInsightsTitle: "Hinweise & Spar-Tipps",
     dcInsightAlwaysOn: "Grundlast durch Dauerläufer ({n} Gerät(e)): hochgerechnet ca. {v}/Jahr.",
-    dcInsightTrend: "{name} liegt {pct} % über dem eigenen 90-Tage-Schnitt (ca. +{delta}/Monat).",
+    dcInsightTrend: "{name} liegt {pct} % über dem eigenen {days}-Tage-Schnitt (ca. +{delta}/Monat).",
     dcInsightNight: "Nacht-Standby erkannt (02:00–05:00 Uhr): {list}.",
     dcInsightNone: "Für diesen Zeitraum wurden keine auffälligen Trends oder Nacht-Standby-Verbräuche erkannt.",
+    dcCompareLabel: "Vergleich",
+    dcCompareOptions: {
+      30: "30 Tage",
+      90: "90 Tage",
+      180: "180 Tage",
+      365: "1 Jahr",
+    },
     dcLoading: "Gerätekosten werden berechnet...",
     dcTipsSoon: "Geplant: Hier erscheinen künftig praktische Spar-Tipps (z. B. Dauerverbraucher oder Hochtarif-Nutzung).",
     feeTitle: "Grundgebühren",
@@ -847,6 +861,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this._costSelectedMonths = {};
     this._dcReport = null;
     this._dcRange = "this_month";
+    this._dcBaselineDays = 90;
     this._dcFlatPrice = "";
     this._dcHideZero = true;
     this._dcExpanded = new Set();
@@ -2272,6 +2287,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       const payload = {
         type: "energy_dashboard_toolbox/device_costs_report",
         range_key: this._dcRange,
+        baseline_days: Number(this._dcBaselineDays || 90),
       };
       if (String(this._dcFlatPrice).trim() !== "") {
         const parsed = Number(String(this._dcFlatPrice).replace(",", "."));
@@ -2346,6 +2362,13 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
               ${Object.keys(t.dcRanges).map((k) => `<option value="${k}" ${this._dcRange === k ? "selected" : ""}>${this._esc(t.dcRanges[k])}</option>`).join("")}
             </select>
           </label>
+          ${this._dcRange !== "all" ? `
+            <label>${t.dcCompareLabel}:
+              <select id="dc-baseline">
+                ${[30, 90, 180, 365].map((days) => `<option value="${days}" ${Number(this._dcBaselineDays) === days ? "selected" : ""}>${this._esc(t.dcCompareOptions[days])}</option>`).join("")}
+              </select>
+            </label>
+          ` : ""}
           ${(!rep || !rep.uses_profile_prices) ? `
             <label>${this._esc(t.dcFlatPriceLabel.replace("{cur}", cur))}:
               <input id="dc-flat-price" type="number" step="0.0001" min="0" value="${this._esc(this._dcFlatPrice)}" style="width:110px"/>
@@ -2451,6 +2474,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           for (const al of (ins.trend_alerts || [])) {
             bullets.push(t.dcInsightTrend
               .replace("{name}", this._sensorName(al.statistic_id))
+              .replace("{days}", String(rep?.baseline_days || this._dcBaselineDays || 90))
               .replace("{pct}", Number(al.trend_pct).toLocaleString(lang, { maximumFractionDigits: 0 }))
               .replace("{delta}", fmtMoney(al.monthly_delta_cost)));
           }
@@ -3523,7 +3547,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.9.0-beta.1")}</span>
+            <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.9.0-beta.2")}</span>
           </div>
         </div>
       </header>
@@ -4006,6 +4030,11 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     const dcRange = this.shadowRoot.querySelector("#dc-range");
     if (dcRange) dcRange.addEventListener("change", (e) => {
       this._dcRange = e.target.value;
+      this._loadDeviceCosts();
+    });
+    const dcBaseline = this.shadowRoot.querySelector("#dc-baseline");
+    if (dcBaseline) dcBaseline.addEventListener("change", (e) => {
+      this._dcBaselineDays = Number(e.target.value) || 90;
       this._loadDeviceCosts();
     });
     const dcFlat = this.shadowRoot.querySelector("#dc-flat-price");

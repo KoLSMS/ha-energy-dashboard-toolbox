@@ -1965,6 +1965,7 @@ async def ws_cost_backfill_run(
         vol.Optional("range_key", default="this_month"): vol.In(
             ["this_month", "last_month", "last_30_days", "this_year", "last_year", "all"]
         ),
+        vol.Optional("baseline_days", default=90): vol.In([30, 90, 180, 365]),
         vol.Optional("flat_price"): vol.Any(vol.Coerce(float), None),
     }
 )
@@ -2107,8 +2108,8 @@ async def ws_device_costs_report(
         )
         return
 
-    baseline_days = 90.0 if start_dt is not None else 0.0
-    baseline_start_dt = start_dt - timedelta(days=90) if start_dt is not None else None
+    baseline_days = float(msg.get("baseline_days", 90)) if start_dt is not None else 0.0
+    baseline_start_dt = start_dt - timedelta(days=int(msg.get("baseline_days", 90))) if start_dt is not None else None
     fetch_start = baseline_start_dt - timedelta(hours=1) if baseline_start_dt is not None else None
     min_delta_ts = start_dt.timestamp() if start_dt is not None else None
     min_base_ts = baseline_start_dt.timestamp() if baseline_start_dt is not None else None
@@ -2193,6 +2194,7 @@ async def ws_device_costs_report(
         baseline_days=baseline_days if baseline_dev_deltas_kwh else None,
     )
     report["range_key"] = range_key
+    report["baseline_days"] = int(msg.get("baseline_days", 90))
     connection.send_result(msg["id"], report)
 
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.9.0-beta.2 (2026-12-25)
+
+### Added
+- **Selectable comparison period (`Compare` / `Vergleich`) in Cost Analysis:**
+  - Dropdown right next to **Period** (`30 days`, `90 days`, `180 days`, `1 year` — default `90 days`) so seasonal devices can be compared over longer baselines without leaving the screen.
+
 ## v0.9.0-beta.1 (2026-12-25)
 
 ### Added
