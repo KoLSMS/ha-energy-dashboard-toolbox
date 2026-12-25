@@ -364,6 +364,20 @@ const STRINGS = {
       180: "180 days",
       365: "1 year",
     },
+    dcFilterLabel: "Filter",
+    dcFilterOptions: {
+      all: "All",
+      always_on: "Always-on",
+      night_standby: "Night standby",
+      trend: "Notable trend",
+    },
+    dcSortLabel: "Sort",
+    dcSortOptions: {
+      cost: "Cost",
+      kwh: "Usage",
+      trend: "Trend %",
+      name: "Name",
+    },
     dcLoading: "Calculating device costs...",
     dcTipsSoon: "Planned: helpful saving tips (e.g. standby hogs & high-tariff usage) will appear here in a future update.",
     feeTitle: "Base Fees",
@@ -747,6 +761,20 @@ const STRINGS = {
       180: "180 Tage",
       365: "1 Jahr",
     },
+    dcFilterLabel: "Filter",
+    dcFilterOptions: {
+      all: "Alle",
+      always_on: "Dauerläufer",
+      night_standby: "Nacht-Standby",
+      trend: "Auffälliger Trend",
+    },
+    dcSortLabel: "Sortieren",
+    dcSortOptions: {
+      cost: "Kosten",
+      kwh: "Verbrauch",
+      trend: "Trend %",
+      name: "Name",
+    },
     dcLoading: "Gerätekosten werden berechnet...",
     dcTipsSoon: "Geplant: Hier erscheinen künftig praktische Spar-Tipps (z. B. Dauerverbraucher oder Hochtarif-Nutzung).",
     feeTitle: "Grundgebühren",
@@ -862,6 +890,8 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this._dcReport = null;
     this._dcRange = "this_month";
     this._dcBaselineDays = 90;
+    this._dcFilter = "all";
+    this._dcSort = "cost";
     this._dcFlatPrice = "";
     this._dcHideZero = true;
     this._dcExpanded = new Set();
@@ -2314,11 +2344,25 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     const fmtKwh = (v) => `${Number(v || 0).toLocaleString(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} kWh`;
     const allDevs = rep?.devices || [];
     const baseDevices = this._dcHideZero ? allDevs.filter((d) => Number(d.kwh) > 0) : allDevs;
+    const isTrendAlert = (d) => d.trend_pct !== null && d.trend_pct !== undefined && Number(d.trend_pct) >= 25.0;
+    const filterCounts = {
+      all: baseDevices.length,
+      always_on: baseDevices.filter((d) => d.pattern === "always_on").length,
+      night_standby: baseDevices.filter((d) => d.pattern === "night_standby").length,
+      trend: baseDevices.filter(isTrendAlert).length,
+    };
+    const filteredDevices = this._dcFilter === "always_on"
+      ? baseDevices.filter((d) => d.pattern === "always_on")
+      : this._dcFilter === "night_standby"
+        ? baseDevices.filter((d) => d.pattern === "night_standby")
+        : this._dcFilter === "trend"
+          ? baseDevices.filter(isTrendAlert)
+          : baseDevices;
     const untrackedKwh = rep ? Math.max(0, Number(rep.grid_kwh || 0) - Number(rep.devices_total_kwh || 0)) : 0;
     const untrackedCost = rep ? Math.max(0, Number(rep.grid_cost || 0) - Number(rep.devices_total_cost || 0)) : 0;
     const totalGridCost = rep ? Math.max(Number(rep.grid_cost || 0), Number(rep.devices_total_cost || 0)) : 0;
-    const tableRows = baseDevices.map((d) => ({ ...d, is_untracked: false }));
-    if (rep && (untrackedKwh > 0.005 || untrackedCost > 0.005)) {
+    const tableRows = filteredDevices.map((d) => ({ ...d, is_untracked: false }));
+    if (this._dcFilter === "all" && rep && (untrackedKwh > 0.005 || untrackedCost > 0.005)) {
       tableRows.push({
         statistic_id: "__untracked__",
         kwh: untrackedKwh,
@@ -2328,7 +2372,23 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         is_untracked: true,
       });
     }
-    tableRows.sort((a, b) => (Number(b.cost || 0) - Number(a.cost || 0)) || (Number(b.kwh || 0) - Number(a.kwh || 0)));
+    if (this._dcSort === "kwh") {
+      tableRows.sort((a, b) => Number(b.kwh || 0) - Number(a.kwh || 0));
+    } else if (this._dcSort === "trend") {
+      tableRows.sort((a, b) => {
+        const av = a.trend_pct === null || a.trend_pct === undefined ? -999999 : Number(a.trend_pct);
+        const bv = b.trend_pct === null || b.trend_pct === undefined ? -999999 : Number(b.trend_pct);
+        return (bv - av) || (Number(b.cost || 0) - Number(a.cost || 0));
+      });
+    } else if (this._dcSort === "name") {
+      tableRows.sort((a, b) => {
+        const an = a.is_untracked ? t.dcUntrackedRow : this._sensorName(a.statistic_id);
+        const bn = b.is_untracked ? t.dcUntrackedRow : this._sensorName(b.statistic_id);
+        return String(an).localeCompare(String(bn));
+      });
+    } else {
+      tableRows.sort((a, b) => (Number(b.cost || 0) - Number(a.cost || 0)) || (Number(b.kwh || 0) - Number(a.kwh || 0)));
+    }
     const maxCost = tableRows.length ? Math.max(...tableRows.map((d) => Number(d.cost || 0)), 0.01) : 1;
 
     return `
@@ -2369,6 +2429,16 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
               </select>
             </label>
           ` : ""}
+          <label>${t.dcFilterLabel}:
+            <select id="dc-filter">
+              ${["all", "always_on", "night_standby", "trend"].map((fk) => `<option value="${fk}" ${this._dcFilter === fk ? "selected" : ""}>${this._esc(t.dcFilterOptions[fk])} (${filterCounts[fk]})</option>`).join("")}
+            </select>
+          </label>
+          <label>${t.dcSortLabel}:
+            <select id="dc-sort">
+              ${["cost", "kwh", "trend", "name"].map((sk) => `<option value="${sk}" ${this._dcSort === sk ? "selected" : ""}>${this._esc(t.dcSortOptions[sk])}</option>`).join("")}
+            </select>
+          </label>
           ${(!rep || !rep.uses_profile_prices) ? `
             <label>${this._esc(t.dcFlatPriceLabel.replace("{cur}", cur))}:
               <input id="dc-flat-price" type="number" step="0.0001" min="0" value="${this._esc(this._dcFlatPrice)}" style="width:110px"/>
@@ -3547,7 +3617,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.9.0-beta.2")}</span>
+            <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.9.0-beta.3")}</span>
           </div>
         </div>
       </header>
@@ -4036,6 +4106,16 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     if (dcBaseline) dcBaseline.addEventListener("change", (e) => {
       this._dcBaselineDays = Number(e.target.value) || 90;
       this._loadDeviceCosts();
+    });
+    const dcFilter = this.shadowRoot.querySelector("#dc-filter");
+    if (dcFilter) dcFilter.addEventListener("change", (e) => {
+      this._dcFilter = e.target.value;
+      this._render();
+    });
+    const dcSort = this.shadowRoot.querySelector("#dc-sort");
+    if (dcSort) dcSort.addEventListener("change", (e) => {
+      this._dcSort = e.target.value;
+      this._render();
     });
     const dcFlat = this.shadowRoot.querySelector("#dc-flat-price");
     if (dcFlat) dcFlat.addEventListener("change", (e) => { this._dcFlatPrice = e.target.value; });

@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.9.0-beta.3 (2026-12-25)
+
+### Added
+- **Filter & Sort dropdowns in Cost Analysis:**
+  - **Filter:** `All`, `Always-on / Dauerläufer`, `Night standby / Nacht-Standby`, `Notable trend / Auffälliger Trend` — each with live counts (hides the `Untracked consumption` summary row when filtered to a specific pattern).
+  - **Sort:** `Cost`, `Usage`, `Trend %`, `Name`.
+
+### Fixed
+- Removed the duplicate `hacs-post-release` job from `release.yml` to avoid spurious intermittent GitHub API errors (`hacs/action` already validates on `main` in `validate.yml`).
+
 ## v0.9.0-beta.2 (2026-12-25)
 
 ### Added

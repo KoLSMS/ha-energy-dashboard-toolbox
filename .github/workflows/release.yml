@@ -22,12 +22,3 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release upload "${{ github.event.release.tag_name }}" energy_dashboard_toolbox.zip --clobber
-
-  hacs-post-release:
-    name: Marketplace / HACS validation (post-release)
-    needs: build-zip
-    runs-on: ubuntu-latest
-    steps:
-      - uses: hacs/action@main
-        with:
-          category: integration
