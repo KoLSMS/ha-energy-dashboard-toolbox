@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.6.0-alpha.3 (2026-12-25)
+
+### Added
+- **Filter dropdown in Fix Over-tracking:** Filter results by note type (*All*, *Likely timing offset*, *Check duplicate plug* — with live counts), automatically selecting only matching rows so harmless timing offsets can be balanced without accidentally modifying suspected duplicate-plug entries.
+
 ## v0.6.0-alpha.2 (2026-12-25)
 
 ### Added

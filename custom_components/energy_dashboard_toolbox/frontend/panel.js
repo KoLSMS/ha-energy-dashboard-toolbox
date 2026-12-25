@@ -681,6 +681,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this._otLoaded = false;
     this._otExpandedInOverview = false;
     this._otSelected = new Set();
+    this._otFilter = "all";
     this._backups = [];
     this._expandedBackups = new Set();
     this._expandedCategories = new Set();
@@ -1168,6 +1169,16 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       `;
     }
     const items = this._otScan.items || [];
+    const shiftCount = items.filter((i) => Boolean(i.likely_timing_shift)).length;
+    const dupCount = items.length - shiftCount;
+    if (this._otFilter === "shift" && shiftCount === 0) this._otFilter = "all";
+    if (this._otFilter === "check" && dupCount === 0) this._otFilter = "all";
+    const visItems = this._otFilter === "shift"
+      ? items.filter((i) => Boolean(i.likely_timing_shift))
+      : this._otFilter === "check"
+        ? items.filter((i) => !i.likely_timing_shift)
+        : items;
+    const visSelCount = visItems.filter((i) => this._otSelected.has(String(i.start_ts))).length;
     const scannedAt = this._otScan.scanned_at
       ? new Date(this._otScan.scanned_at).toLocaleString(this._hass?.language || "en")
       : null;
@@ -1185,13 +1196,20 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         ` : `
           <div class="toolbar">
             <button class="btn" id="btn-ot-scan" ${this._busy ? "disabled" : ""}>${this._busy ? t.scanning : t.rescanBtn}</button>
+            <label>${t.otColHint}:
+              <select id="ot-filter-select">
+                <option value="all" ${this._otFilter === "all" ? "selected" : ""}>${this._esc(t.typeFilterAll)} (${items.length})</option>
+                ${shiftCount > 0 ? `<option value="shift" ${this._otFilter === "shift" ? "selected" : ""}>${this._esc(t.otShiftLikely)} (${shiftCount})</option>` : ""}
+                ${dupCount > 0 ? `<option value="check" ${this._otFilter === "check" ? "selected" : ""}>${this._esc(t.otCheckDouble)} (${dupCount})</option>` : ""}
+              </select>
+            </label>
             <button class="btn primary" id="btn-ot-fix" ${this._busy || !this._otSelected.size ? "disabled" : ""}>${t.otApplyBtn} (${this._otSelected.size})</button>
           </div>
           <div class="table-wrap">
             <table>
               <thead>
                 <tr>
-                  <th><input type="checkbox" id="chk-all-ot" ${items.length > 0 && this._otSelected.size === items.length ? "checked" : ""} title="${t.selectAllTitle}"/></th>
+                  <th><input type="checkbox" id="chk-all-ot" ${visItems.length > 0 && visSelCount === visItems.length ? "checked" : ""} title="${t.selectAllTitle}"/></th>
                   <th>${t.colTime}</th>
                   <th>${t.otColGrid}</th>
                   <th>${t.otColDevices}</th>
@@ -1201,7 +1219,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
                 </tr>
               </thead>
               <tbody>
-                ${items.map((it) => {
+                ${visItems.map((it) => {
                   const key = String(it.start_ts);
                   const checked = this._otSelected.has(key) ? "checked" : "";
                   return `
@@ -2987,7 +3005,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.6.0-alpha.2")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.6.0-alpha.3")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       ${(() => {
@@ -3125,12 +3143,30 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     });
     const otScanBtn = this.shadowRoot.querySelector("#btn-ot-scan");
     if (otScanBtn) otScanBtn.addEventListener("click", () => this._runOvertrackingScan());
+    const otFilter = this.shadowRoot.querySelector("#ot-filter-select");
+    if (otFilter) otFilter.addEventListener("change", (e) => {
+      this._otFilter = e.target.value;
+      const allItems = this._otScan?.items || [];
+      const vis = this._otFilter === "shift"
+        ? allItems.filter((i) => Boolean(i.likely_timing_shift))
+        : this._otFilter === "check"
+          ? allItems.filter((i) => !i.likely_timing_shift)
+          : allItems;
+      this._otSelected = new Set(vis.map((i) => String(i.start_ts)));
+      this._render();
+    });
     const otFixBtn = this.shadowRoot.querySelector("#btn-ot-fix");
     if (otFixBtn) otFixBtn.addEventListener("click", () => this._applyOvertrackingFix());
     const chkAllOt = this.shadowRoot.querySelector("#chk-all-ot");
     if (chkAllOt) {
-      const items = this._otScan?.items || [];
-      chkAllOt.indeterminate = this._otSelected.size > 0 && this._otSelected.size < items.length;
+      const allItems = this._otScan?.items || [];
+      const items = this._otFilter === "shift"
+        ? allItems.filter((i) => Boolean(i.likely_timing_shift))
+        : this._otFilter === "check"
+          ? allItems.filter((i) => !i.likely_timing_shift)
+          : allItems;
+      const visSel = items.filter((i) => this._otSelected.has(String(i.start_ts))).length;
+      chkAllOt.indeterminate = visSel > 0 && visSel < items.length;
       chkAllOt.addEventListener("change", (e) => {
         if (e.target.checked) this._otSelected = new Set(items.map((i) => String(i.start_ts)));
         else this._otSelected = new Set();
