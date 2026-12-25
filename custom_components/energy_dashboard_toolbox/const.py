@@ -6,7 +6,7 @@ from typing import Final
 
 DOMAIN: Final = "energy_dashboard_toolbox"
 NAME: Final = "Energy Dashboard Toolbox"
-VERSION: Final = "0.6.0-alpha.3"
+VERSION: Final = "0.6.0-alpha.4"
 
 PANEL_URL_PATH: Final = "energy-toolbox"
 PANEL_TITLE: Final = "Energy Toolbox"
@@ -60,7 +60,7 @@ DEFAULT_DETECT_NEGATIVE_JUMPS: Final = True
 DEFAULT_DETECT_ZERO_DROPS: Final = True
 DEFAULT_OUTLIER_ENABLED: Final = True
 DEFAULT_OUTLIER_MIN_ABS_DELTA: Final = 1.0
-DEFAULT_OVERTRACKING_MIN_KWH: Final = 0.005
+DEFAULT_OVERTRACKING_MIN_KWH: Final = 0.0
 DEFAULT_STARTUP_REMINDER_ENABLED: Final = True
 DEFAULT_MOOD_RED_THRESHOLD: Final = 11
 DEFAULT_SHOW_SENSOR_IDS: Final = False

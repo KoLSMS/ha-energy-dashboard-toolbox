@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.6.0-alpha.4 (2026-12-25)
+
+### Changed
+- **Clearer excluded-sensors toggle in Settings:** Reworded to active **`Exclude sensors from checks` / `Sensoren von der Prüfung ausschließen`** inside a bordered clickable row with a clear status badge (`none selected` / `X excluded`).
+- **Over-tracking default set to `0` (`0 = all`):** Matches the `0 = unlimited/all` convention across all Settings fields (safe since `v0.5.0-alpha.5` float-noise filtering).
+- **Fixed mood icon thresholds:** Removed the manual **`Turn hint icon red at`** input from Settings; icon now uses clean built-in thresholds (**green** at `0`, **amber** at `1–10`, **red** at `11+`).
+
 ## v0.6.0-alpha.3 (2026-12-25)
 
 ### Added

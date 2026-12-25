@@ -172,8 +172,10 @@ const STRINGS = {
     setDetectNeg: "Check for backwards drops",
     setDetectZero: "Check for brief drops to 0",
     setDetectOutlier: "Check for unusually high values",
-    setExcluded: "Excluded sensors (always skipped during check)",
-    setOtMin: "Report over-tracking from (kWh)",
+    setExcluded: "Exclude sensors from checks",
+    setExcludedNone: "none selected",
+    setExcludedCount: "{n} excluded",
+    setOtMin: "Report over-tracking from (kWh, 0 = all)",
     setStartupRem: "Show restart reminder when a base fee is not linked yet",
     setMoodRed: "Turn hint icon red at (hints)",
     setShowIds: "Show technical sensor IDs below friendly names",
@@ -502,8 +504,10 @@ const STRINGS = {
     setDetectNeg: "Auf Rückwärtssprünge prüfen",
     setDetectZero: "Auf kurzes Zurückfallen auf 0 prüfen",
     setDetectOutlier: "Auf ungewöhnlich hohe Werte prüfen",
-    setExcluded: "Ausgeschlossene Sensoren (bei jeder Prüfung überspringen)",
-    setOtMin: "Mindestabweichung melden ab (kWh)",
+    setExcluded: "Sensoren von der Prüfung ausschließen",
+    setExcludedNone: "keine ausgewählt",
+    setExcludedCount: "{n} ausgeschlossen",
+    setOtMin: "Mindestabweichung melden ab (kWh, 0 = alle)",
     setStartupRem: "Beim Neustart erinnern, falls eine Grundgebühr nicht verknüpft ist",
     setMoodRed: "Rotes Symbol ab (Hinweise)",
     setShowIds: "Technische Sensor-IDs klein unter dem Klarnamen anzeigen",
@@ -1040,7 +1044,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       excluded_statistics,
       overtracking_min_kwh: Number(String(formEl.querySelector("#opt-ot-min").value).replace(",", ".")),
       startup_reminder_enabled: Boolean(formEl.querySelector("#opt-rem").checked),
-      mood_red_threshold: Number(formEl.querySelector("#opt-mood-red").value),
+      mood_red_threshold: 11,
       backup_retention_count: Number(formEl.querySelector("#opt-ret-count").value),
       backup_retention_days: Number(formEl.querySelector("#opt-ret-days").value),
       show_sensor_ids: Boolean(formEl.querySelector("#opt-show-ids").checked),
@@ -1067,7 +1071,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         outlier_enabled: true,
         outlier_min_abs_delta: 1.0,
         excluded_statistics: [],
-        overtracking_min_kwh: 0.005,
+        overtracking_min_kwh: 0,
         startup_reminder_enabled: true,
         mood_red_threshold: 11,
         backup_retention_count: 25,
@@ -1153,7 +1157,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
   }
 
   _renderOvertracking(t) {
-    const otMin = Number(this._overview?.options?.overtracking_min_kwh ?? 0.005).toLocaleString(
+    const otMin = Number(this._overview?.options?.overtracking_min_kwh ?? 0).toLocaleString(
       this._hass?.language || "en",
       { minimumFractionDigits: 3, maximumFractionDigits: 3 }
     );
@@ -2323,11 +2327,10 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       : [];
     const overCount = Number(this._overview?.overtracking_summary?.count || 0);
     const totalHints = issues.length + anomalyCount + unlinkedFees.length + overCount;
-    const redThreshold = Math.max(1, Number(this._overview?.options?.mood_red_threshold ?? 11));
-    const moodColor = totalHints === 0 ? "#4caf50" : totalHints < redThreshold ? "#ff9800" : "#db4437";
+    const moodColor = totalHints === 0 ? "#4caf50" : totalHints <= 10 ? "#ff9800" : "#db4437";
     const moodMouth = totalHints === 0
       ? `<path d="M8 14s1.5 2 4 2 4-2 4-2" />`
-      : totalHints < redThreshold
+      : totalHints <= 10
         ? `<line x1="8" y1="15" x2="16" y2="15" />`
         : `<path d="M8 16s1.5-2 4-2 4 2 4 2" />`;
     const moodSvg = `<svg class="mood-icon" viewBox="0 0 24 24" fill="none" stroke="${moodColor}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /><circle cx="9" cy="9.5" r="0.8" fill="${moodColor}" stroke="none" /><circle cx="15" cy="9.5" r="0.8" fill="${moodColor}" stroke="none" />${moodMouth}</svg>`;
@@ -2815,7 +2818,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       outlier_enabled: true,
       outlier_min_abs_delta: 1.0,
       excluded_statistics: [],
-      overtracking_min_kwh: 0.005,
+      overtracking_min_kwh: 0,
       startup_reminder_enabled: true,
       mood_red_threshold: 11,
       backup_retention_count: 25,
@@ -2846,8 +2849,11 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           <label class="chk block"><input id="opt-det-zero" type="checkbox" ${opts.detect_zero_drops ? "checked" : ""}/> ${t.setDetectZero}</label>
           <label class="chk block"><input id="opt-det-out" type="checkbox" ${opts.outlier_enabled ? "checked" : ""}/> ${t.setDetectOutlier}</label>
           ${allSources.length ? `
-            <details style="margin-top:10px">
-              <summary class="muted" style="cursor:pointer;font-size:13px">${t.setExcluded} (${excluded.size})</summary>
+            <details style="margin-top:12px">
+              <summary style="cursor:pointer;font-size:13px;font-weight:500;display:flex;align-items:center;justify-content:space-between;padding:8px 12px;border:1px solid var(--divider-color);border-radius:8px;background:var(--secondary-background-color);list-style:none">
+                <span>▸ ${this._esc(t.setExcluded)}</span>
+                <span class="badge ${excluded.size > 0 ? "warn" : "muted-b"}">${this._esc(excluded.size > 0 ? t.setExcludedCount.replace("{n}", String(excluded.size)) : t.setExcludedNone)}</span>
+              </summary>
               <div class="details-box overview-details" style="margin:8px 0 0;max-height:240px">
                 ${allSources.map((s) => `
                   <label class="chk block"><input type="checkbox" name="excl_stat" value="${this._esc(s.statistic_id)}" ${excluded.has(s.statistic_id) ? "checked" : ""}/> ${this._esc(this._sensorName(s.statistic_id))}</label>
@@ -2866,10 +2872,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
 
         <div class="card" style="margin-bottom:16px">
           <h3>${t.setSecHints}</h3>
-          <label class="chk block"><input id="opt-rem" type="checkbox" ${opts.startup_reminder_enabled ? "checked" : ""}/> ${t.setStartupRem}</label>
-          <div class="form-grid" style="margin-bottom:0">
-            <label>${t.setMoodRed}<input id="opt-mood-red" type="number" min="1" max="1000" value="${opts.mood_red_threshold}"/></label>
-          </div>
+          <label class="chk block" style="margin-bottom:0"><input id="opt-rem" type="checkbox" ${opts.startup_reminder_enabled ? "checked" : ""}/> ${t.setStartupRem}</label>
         </div>
 
         <div class="card" style="margin-bottom:16px">
@@ -3005,7 +3008,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.6.0-alpha.3")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.6.0-alpha.4")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       ${(() => {
