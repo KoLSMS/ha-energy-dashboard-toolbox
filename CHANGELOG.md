@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.8.0-beta.2 (2026-12-25)
+
+### Improved
+- **Meter Replacement / Zählerwechsel safety & clarity:**
+  - Both sensor dropdowns now start empty (`— Please select —` / `— Bitte auswählen —`) instead of pre-selecting two unrelated live sensors; **Check & preview** stays disabled until two different sensors are chosen.
+  - Added a confirmation checkbox guard whenever overlap exceeds **24 hours**, preventing accidental merges of two parallel devices.
+  - Disambiguated duplicate or generic sensor names (such as `Energie` / `Energy`) by appending the `statistic_id` in the dropdown and preview summary.
+  - Formatted all hour counts with locale thousands separators (`10.544`, `6.071`, `6.068`) and clarified the offset hint as `(for X h of the new sensor)` / `(bei X Std. des neuen Sensors)`.
+  - Calmer visual hierarchy: neutral summary box for preview stats, single amber box only for actual warnings (overlap and/or Energy Dashboard link reminder).
+
 ## v0.8.0-beta.1 (2026-12-25)
 
 ### Added

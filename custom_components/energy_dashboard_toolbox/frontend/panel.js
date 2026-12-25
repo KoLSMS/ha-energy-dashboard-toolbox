@@ -99,6 +99,7 @@ const STRINGS = {
     mrSubtitle: "Copies the complete history of an old or broken meter/plug seamlessly into its replacement sensor — so your Energy Dashboard keeps a continuous timeline without a gap or jump.",
     mrOldLabel: "Old sensor (source)",
     mrNewLabel: "New sensor (target)",
+    mrSelectPlaceholder: "— Please select —",
     mrEnergyTag: "Energy Dashboard",
     mrPreviewBtn: "Check & preview",
     mrApplyBtn: "Merge history (with backup)",
@@ -106,8 +107,11 @@ const STRINGS = {
     mrNewRange: "New sensor",
     mrCopyLabel: "Hours to copy",
     mrShiftLabel: "Seamless offset applied",
+    mrShiftHours: "({n} h of the new sensor)",
     mrGapNote: "Gap between old and new sensor: {h} h",
     mrOverlapNote: "Overlap detected: {h} h of the old sensor after the new sensor started will be skipped.",
+    mrLargeOverlapWarn: "Warning: Both sensors ran in parallel for {h} h. This usually means they are different devices, not a meter replacement.",
+    mrLargeOverlapConfirm: "I have verified both sensors and confirm this is a real meter replacement.",
     mrNoOverlap: "Clean handoff — no overlap detected.",
     mrOldStillLinked: "Note: The old sensor is still configured in your Energy Dashboard. After merging, replace it with the new sensor in your Energy Dashboard settings.",
     mrSameError: "Old and new sensor must be different.",
@@ -456,6 +460,7 @@ const STRINGS = {
     mrSubtitle: "Überträgt den kompletten Verlauf eines alten oder defekten Zählers / einer Steckdose nahtlos in den neuen Sensor – ohne Abriss oder Sprung im Energiedashboard.",
     mrOldLabel: "Alter Sensor (Quelle)",
     mrNewLabel: "Neuer Sensor (Ziel)",
+    mrSelectPlaceholder: "— Bitte auswählen —",
     mrEnergyTag: "Energiedashboard",
     mrPreviewBtn: "Prüfen & Vorschau",
     mrApplyBtn: "Verlauf übernehmen (mit Backup)",
@@ -463,8 +468,11 @@ const STRINGS = {
     mrNewRange: "Neuer Sensor",
     mrCopyLabel: "Stunden zum Kopieren",
     mrShiftLabel: "Nahtloser Offset",
+    mrShiftHours: "(bei {n} Std. des neuen Sensors)",
     mrGapNote: "Lücke zwischen altem und neuem Sensor: {h} Std.",
     mrOverlapNote: "Überschneidung erkannt: {h} Std. des alten Sensors nach dem Start des neuen werden übersprungen.",
+    mrLargeOverlapWarn: "Achtung: Beide Sensoren liefen {h} Std. parallel. Das deutet meist auf zwei verschiedene Geräte hin – nicht auf einen Zählerwechsel.",
+    mrLargeOverlapConfirm: "Ich habe beide Sensoren geprüft und bestätige, dass es sich um einen echten Zählerwechsel handelt.",
     mrNoOverlap: "Saubere Übergabe – keine Überschneidung.",
     mrOldStillLinked: "Hinweis: Der alte Sensor ist noch im Energiedashboard eingetragen. Ersetze ihn nach der Übernahme in den Energiedashboard-Einstellungen durch den neuen Sensor.",
     mrSameError: "Alter und neuer Sensor müssen unterschiedlich sein.",
@@ -742,6 +750,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this._mrNewId = "";
     this._mrPreview = null;
     this._mrDoneInfo = null;
+    this._mrOverlapAck = false;
     this._backups = [];
     this._expandedBackups = new Set();
     this._expandedCategories = new Set();
@@ -1160,8 +1169,6 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     try {
       const res = await this._hass.callWS({ type: "energy_dashboard_toolbox/meter_replace_sources" });
       this._mrSources = res.sources || [];
-      if (!this._mrOldId && this._mrSources.length >= 1) this._mrOldId = this._mrSources[0].statistic_id;
-      if (!this._mrNewId && this._mrSources.length >= 2) this._mrNewId = this._mrSources[1].statistic_id;
     } catch (err) {
       this._showToast(err.message || String(err), true);
     }
@@ -1183,6 +1190,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     }
     this._busy = true;
     this._mrDoneInfo = null;
+    this._mrOverlapAck = false;
     this._render();
     try {
       this._mrPreview = await this._hass.callWS({
@@ -1201,12 +1209,14 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
 
   async _executeMeterReplace() {
     const t = this._t();
+    const lang = this._hass?.language || "en";
     const p = this._mrPreview;
     if (!p) return;
+    if (Number(p.overlap_hours || 0) > 24 && !this._mrOverlapAck) return;
     const msg = t.mrConfirm
-      .replace("{copied}", String(p.copied_count))
-      .replace("{shifted}", String(p.shifted_count))
-      .replace("{offset}", String(Number(p.offset).toLocaleString(this._hass?.language || "en", { maximumFractionDigits: 3 })))
+      .replace("{copied}", Number(p.copied_count || 0).toLocaleString(lang))
+      .replace("{shifted}", Number(p.shifted_count || 0).toLocaleString(lang))
+      .replace("{offset}", String(Number(p.offset).toLocaleString(lang, { maximumFractionDigits: 3 })))
       .replace("{unit}", p.new_unit || "");
     if (!window.confirm(msg)) return;
     this._busy = true;
@@ -1219,11 +1229,12 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       });
       this._mrDoneInfo = res;
       this._mrPreview = null;
+      this._mrOverlapAck = false;
       this._showToast(
         t.mrDone
-          .replace("{copied}", String(res.copied_count))
-          .replace("{shifted}", String(res.shifted_count))
-          .replace("{offset}", String(Number(res.offset).toLocaleString(this._hass?.language || "en", { maximumFractionDigits: 3 })))
+          .replace("{copied}", Number(res.copied_count || 0).toLocaleString(lang))
+          .replace("{shifted}", Number(res.shifted_count || 0).toLocaleString(lang))
+          .replace("{offset}", String(Number(res.offset).toLocaleString(lang, { maximumFractionDigits: 3 })))
           .replace("{unit}", res.new_unit || "")
           .replace("{id}", res.backup_id || "")
       );
@@ -1239,10 +1250,27 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
   _renderMeterReplace(t) {
     const lang = this._hass?.language || "en";
     const fmtVal = (v, unit) => `${Number(v || 0).toLocaleString(lang, { maximumFractionDigits: 3 })}${unit ? " " + unit : ""}`;
+    const fmtInt = (v) => Number(v || 0).toLocaleString(lang);
     const p = this._mrPreview;
     const done = this._mrDoneInfo;
+    const largeOverlap = Boolean(p && Number(p.overlap_hours || 0) > 24);
+    const hasWarn = Boolean(p && (Number(p.overlap_hours || 0) > 0 || p.old_in_energy_dashboard));
+    const canPreview = !this._busy && Boolean(this._mrOldId) && Boolean(this._mrNewId) && this._mrOldId !== this._mrNewId;
+    const canApply = !this._busy && Boolean(p) && (!largeOverlap || this._mrOverlapAck);
 
-    const optionLabel = (s) => `${this._sensorName(s.statistic_id)} (${s.unit}${s.in_energy_dashboard ? ` · ${t.mrEnergyTag}` : ""})`;
+    const genericNames = new Set(["energie", "energy", "strom", "power", "gas", "wasser", "water"]);
+    const nameCounts = {};
+    for (const s of this._mrSources) {
+      const n = this._sensorName(s.statistic_id);
+      nameCounts[n] = (nameCounts[n] || 0) + 1;
+    }
+    const optionLabel = (s) => {
+      const name = this._sensorName(s.statistic_id);
+      const needsId = nameCounts[name] > 1 || genericNames.has(name.trim().toLowerCase());
+      const tag = s.in_energy_dashboard ? ` · ${t.mrEnergyTag}` : "";
+      const idHint = needsId && name !== s.statistic_id ? ` · ${s.statistic_id}` : "";
+      return `${name} (${s.unit}${tag}${idHint})`;
+    };
 
     return `
       <div class="card">
@@ -1254,42 +1282,58 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
             <div class="form-grid" style="margin-top:0">
               <label>${t.mrOldLabel}
                 <select id="mr-old">
+                  <option value="" ${!this._mrOldId ? "selected" : ""}>${this._esc(t.mrSelectPlaceholder)}</option>
                   ${this._mrSources.map((s) => `<option value="${this._esc(s.statistic_id)}" ${this._mrOldId === s.statistic_id ? "selected" : ""}>${this._esc(optionLabel(s))}</option>`).join("")}
                 </select>
               </label>
               <label>${t.mrNewLabel}
                 <select id="mr-new">
+                  <option value="" ${!this._mrNewId ? "selected" : ""}>${this._esc(t.mrSelectPlaceholder)}</option>
                   ${this._mrSources.map((s) => `<option value="${this._esc(s.statistic_id)}" ${this._mrNewId === s.statistic_id ? "selected" : ""}>${this._esc(optionLabel(s))}</option>`).join("")}
                 </select>
               </label>
             </div>
             <div class="toolbar">
-              <button class="btn primary" id="btn-mr-preview" ${this._busy ? "disabled" : ""}>${t.mrPreviewBtn}</button>
-              ${p ? `<button class="btn danger" id="btn-mr-apply" ${this._busy ? "disabled" : ""}>${t.mrApplyBtn}</button>` : ""}
+              <button class="btn primary" id="btn-mr-preview" ${canPreview ? "" : "disabled"}>${t.mrPreviewBtn}</button>
+              ${p ? `<button class="btn danger" id="btn-mr-apply" ${canApply ? "" : "disabled"}>${t.mrApplyBtn}</button>` : ""}
             </div>
 
             ${p ? `
-              <div class="preview-box ${p.overlap_hours > 0 ? "warn" : ""}" style="margin-top:8px">
-                <div><strong>${this._esc(t.mrOldRange)}:</strong> ${this._esc(this._fmtTs(p.old_first_ts))} – ${this._esc(this._fmtTs(p.old_last_ts))} · ${this._esc(fmtVal(p.old_end_sum, p.new_unit))}</div>
-                <div style="margin-top:4px"><strong>${this._esc(t.mrNewRange)}:</strong> ${this._esc(this._fmtTs(p.new_first_ts))} – ${this._esc(this._fmtTs(p.new_last_ts))} · ${this._esc(fmtVal(p.new_start_sum, p.new_unit))}</div>
+              <div class="preview-box neutral" style="margin-top:8px">
+                <div><strong>${this._esc(t.mrOldRange)}:</strong> ${this._esc(this._fmtTs(p.old_first_ts))} – ${this._esc(this._fmtTs(p.old_last_ts))} · ${this._esc(fmtVal(p.old_end_sum, p.new_unit))} <span class="muted mono" style="font-size:11px">(${this._esc(p.old_statistic_id)})</span></div>
+                <div style="margin-top:4px"><strong>${this._esc(t.mrNewRange)}:</strong> ${this._esc(this._fmtTs(p.new_first_ts))} – ${this._esc(this._fmtTs(p.new_last_ts))} · ${this._esc(fmtVal(p.new_start_sum, p.new_unit))} <span class="muted mono" style="font-size:11px">(${this._esc(p.new_statistic_id)})</span></div>
                 <div style="margin-top:6px">
-                  <strong>${this._esc(t.mrCopyLabel)}:</strong> ${p.copied_count} ·
-                  <strong>${this._esc(t.mrShiftLabel)}:</strong> +${this._esc(fmtVal(p.offset, p.new_unit))} (${p.shifted_count})
+                  <strong>${this._esc(t.mrCopyLabel)}:</strong> ${this._esc(fmtInt(p.copied_count))} ·
+                  <strong>${this._esc(t.mrShiftLabel)}:</strong> +${this._esc(fmtVal(p.offset, p.new_unit))} <span class="muted">${this._esc(t.mrShiftHours.replace("{n}", fmtInt(p.shifted_count)))}</span>
                 </div>
-                <div style="margin-top:6px">${this._esc(
-                  p.overlap_hours > 0
-                    ? t.mrOverlapNote.replace("{h}", String(p.overlap_hours))
-                    : p.gap_hours > 0
-                      ? t.mrGapNote.replace("{h}", String(p.gap_hours))
+                ${Number(p.overlap_hours || 0) === 0 ? `
+                  <div style="margin-top:6px" class="muted">${this._esc(
+                    Number(p.gap_hours || 0) > 0
+                      ? t.mrGapNote.replace("{h}", fmtInt(p.gap_hours))
                       : t.mrNoOverlap
-                )}</div>
+                  )}</div>
+                ` : ""}
               </div>
-              ${p.old_in_energy_dashboard ? `
+              ${hasWarn ? `
                 <div class="preview-box warn" style="margin-top:10px">
-                  <div>${this._esc(t.mrOldStillLinked)}</div>
-                  <div class="header-actions" style="margin-top:8px">
-                    <button class="btn" data-open-energy="1">${this._esc(t.openEnergySettingsBtn)}</button>
-                  </div>
+                  ${Number(p.overlap_hours || 0) > 0 ? `
+                    <div>${this._esc(t.mrOverlapNote.replace("{h}", fmtInt(p.overlap_hours)))}</div>
+                    ${largeOverlap ? `
+                      <div style="margin-top:6px"><strong>${this._esc(t.mrLargeOverlapWarn.replace("{h}", fmtInt(p.overlap_hours)))}</strong></div>
+                      <label class="chk block" style="margin-top:8px">
+                        <input type="checkbox" id="chk-mr-overlap-ack" ${this._mrOverlapAck ? "checked" : ""} />
+                        <span>${this._esc(t.mrLargeOverlapConfirm)}</span>
+                      </label>
+                    ` : ""}
+                  ` : ""}
+                  ${p.old_in_energy_dashboard ? `
+                    <div style="${Number(p.overlap_hours || 0) > 0 ? "margin-top:10px;padding-top:10px;border-top:1px solid rgba(0,0,0,0.12)" : ""}">
+                      <div>${this._esc(t.mrOldStillLinked)}</div>
+                      <div class="header-actions" style="margin-top:8px">
+                        <button class="btn" data-open-energy="1">${this._esc(t.openEnergySettingsBtn)}</button>
+                      </div>
+                    </div>
+                  ` : ""}
                 </div>
               ` : ""}
             ` : ""}
@@ -1297,8 +1341,8 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
             ${done ? `
               <div class="preview-box" style="margin-top:10px">
                 <div>${this._esc(t.mrDone
-                  .replace("{copied}", String(done.copied_count))
-                  .replace("{shifted}", String(done.shifted_count))
+                  .replace("{copied}", fmtInt(done.copied_count))
+                  .replace("{shifted}", fmtInt(done.shifted_count))
                   .replace("{offset}", String(Number(done.offset).toLocaleString(lang, { maximumFractionDigits: 3 })))
                   .replace("{unit}", done.new_unit || "")
                   .replace("{id}", done.backup_id || "")
@@ -3226,12 +3270,13 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         .fee-period-header { font-size: 12px; color: var(--secondary-text-color); margin-bottom: 4px; }
         .preview-box { margin-top: 10px; padding: 8px 12px; border-radius: 8px; background: rgba(76,175,80,0.12); font-size: 13px; }
         .preview-box.warn { background: rgba(255,152,0,0.16); }
+        .preview-box.neutral { background: rgba(128,128,128,0.08); border: 1px solid var(--divider-color, #e0e0e0); }
         .toast { position: fixed; bottom: 20px; right: 20px; padding: 10px 16px; border-radius: 8px; background: var(--primary-color); color: #fff; font-size: 13px; box-shadow: 0 4px 12px rgba(0,0,0,0.25); }
         .toast.err { background: var(--error-color, #db4437); }
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.8.0-beta.1")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.8.0-beta.2")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       ${(() => {
@@ -3373,6 +3418,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       this._mrOldId = e.target.value;
       this._mrPreview = null;
       this._mrDoneInfo = null;
+      this._mrOverlapAck = false;
       this._render();
     });
     const mrNew = this.shadowRoot.querySelector("#mr-new");
@@ -3380,6 +3426,12 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       this._mrNewId = e.target.value;
       this._mrPreview = null;
       this._mrDoneInfo = null;
+      this._mrOverlapAck = false;
+      this._render();
+    });
+    const mrOverlapAck = this.shadowRoot.querySelector("#chk-mr-overlap-ack");
+    if (mrOverlapAck) mrOverlapAck.addEventListener("change", (e) => {
+      this._mrOverlapAck = Boolean(e.target.checked);
       this._render();
     });
     const mrPreviewBtn = this.shadowRoot.querySelector("#btn-mr-preview");
