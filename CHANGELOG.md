@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.7.0-beta.1 (2026-12-25)
+
+### First Beta Release!
+All core tools are now complete, polished, and grouped in the new sidebar navigation.
+
+### Fixed & Added
+- **External `Energy Base Fee` compatibility:**
+  - **Cost Analysis** and **Fix Over-tracking** now automatically separate virtual `0-consumption` base fee sensors from real grid meters (never misreporting `0.00 kWh` as untracked consumption again).
+  - External base fee costs recorded in the Energy Dashboard are summed directly into **`base_fee_cost`** (so total cost and untracked consumption are 100% exact).
+  - **Base Fees** tab now shows a clear note when an externally managed base fee (e.g. from `Energy Base Fee`) is already linked in the Energy Dashboard.
+- **Multi-meter grid support:** Sums multiple real `grid_from` meters cleanly in Cost Analysis.
+- Switched header badge and status from **ALPHA** to **BETA**.
+
 ## v0.6.0-alpha.4 (2026-12-25)
 
 ### Changed

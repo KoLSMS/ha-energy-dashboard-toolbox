@@ -90,6 +90,7 @@ def compute_device_costs(
     base_fee_configs: list[dict[str, Any]],
     to_local: Any,
     recorded_grid_cost: float | None = None,
+    recorded_base_fee_cost: float | None = None,
     price_source: str = "none",
     currency: str = "EUR",
 ) -> dict[str, Any]:
@@ -183,9 +184,13 @@ def compute_device_costs(
         )
 
     base_fee_cost = (
-        _estimate_base_fee_for_dates(min_day, max_day, base_fee_configs)
-        if min_day and max_day
-        else 0.0
+        recorded_base_fee_cost
+        if recorded_base_fee_cost is not None and recorded_base_fee_cost > 0
+        else (
+            _estimate_base_fee_for_dates(min_day, max_day, base_fee_configs)
+            if min_day and max_day
+            else 0.0
+        )
     )
 
     return {

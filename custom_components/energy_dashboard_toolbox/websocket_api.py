@@ -243,6 +243,15 @@ def _backup_storage_bytes(backup_dir: Path) -> int:
     return total
 
 
+def _is_base_fee_source(stat_id: str | None, cost_id: str | None = None) -> bool:
+    """Return True if a statistic looks like a virtual 0-consumption base fee sensor."""
+    combined = f"{stat_id or ''} {cost_id or ''}".lower()
+    return any(
+        tok in combined
+        for tok in ("base_fee", "grundgeb", "0_verbrauch", "0_consumption", "energy_base_fee")
+    )
+
+
 def _format_local_time(ts: float) -> str:
     return dt_util.as_local(datetime.fromtimestamp(ts, tz=timezone.utc)).strftime(
         "%Y-%m-%d %H:%M"
@@ -1075,7 +1084,27 @@ async def ws_base_fee_list(
             }
         )
 
-    connection.send_result(msg["id"], {"currency": currency, "items": items})
+    managed_eids = {
+        str(i.get("energy_entity_id") or "")
+        for i in items
+        if i.get("energy_entity_id")
+    }
+    external_base_fees: list[dict[str, str]] = []
+    for s in ed_sources:
+        sid = str(s.get("statistic_id") or "")
+        cid = str(s.get("cost_statistic_id") or "")
+        if sid and sid not in managed_eids and _is_base_fee_source(sid, cid):
+            external_base_fees.append(
+                {
+                    "statistic_id": sid,
+                    "cost_statistic_id": cid,
+                }
+            )
+
+    connection.send_result(
+        msg["id"],
+        {"currency": currency, "items": items, "external_base_fees": external_base_fees},
+    )
 
 
 @websocket_api.require_admin
@@ -1326,7 +1355,14 @@ async def ws_overtracking_scan(
 
     ed_data = await async_get_energy_dashboard_data(hass)
     entries = extract_source_entries(ed_data)
-    grid_ids = sorted({e["statistic_id"] for e in entries if e["category"] == "grid_from"})
+    grid_ids = sorted(
+        {
+            e["statistic_id"]
+            for e in entries
+            if e["category"] == "grid_from"
+            and not _is_base_fee_source(e.get("statistic_id"), e.get("cost_statistic_id"))
+        }
+    )
     device_ids = sorted(
         {e["statistic_id"] for e in entries if e["category"] == "device_consumption"}
     )
@@ -1954,7 +1990,15 @@ async def ws_device_costs_report(
 
     ed_data = await async_get_energy_dashboard_data(hass)
     entries = extract_source_entries(ed_data)
-    grid_entries = [e for e in entries if e["category"] == "grid_from"]
+    all_grid_entries = [e for e in entries if e["category"] == "grid_from"]
+    base_fee_grid_entries = [
+        e for e in all_grid_entries if _is_base_fee_source(e.get("statistic_id"), e.get("cost_statistic_id"))
+    ]
+    grid_entries = [
+        e for e in all_grid_entries if not _is_base_fee_source(e.get("statistic_id"), e.get("cost_statistic_id"))
+    ]
+    if not grid_entries:
+        grid_entries = all_grid_entries
     grid_ids = sorted({str(e["statistic_id"]) for e in grid_entries})
     device_ids = sorted(
         {str(e["statistic_id"]) for e in entries if e["category"] == "device_consumption"}
@@ -2013,16 +2057,20 @@ async def ws_device_costs_report(
                 except (TypeError, ValueError):
                     pass
 
-    grid_cost_stat_id: str | None = None
-    if grid_entries:
-        ge0 = grid_entries[0]
-        grid_cost_stat_id = ge0.get("cost_statistic_id") or (
-            f"{ge0['statistic_id']}_cost"
-            if (ge0.get("entity_energy_price") or ge0.get("number_energy_price") is not None)
+    grid_cost_stat_ids: list[str] = []
+    for ge in grid_entries:
+        cid = ge.get("cost_statistic_id") or (
+            f"{ge['statistic_id']}_cost"
+            if (ge.get("entity_energy_price") or ge.get("number_energy_price") is not None)
             else None
         )
+        if cid:
+            grid_cost_stat_ids.append(str(cid))
+    ext_fee_cost_ids: list[str] = [
+        str(fe["cost_statistic_id"]) for fe in base_fee_grid_entries if fe.get("cost_statistic_id")
+    ]
 
-    all_ids = sorted(set(grid_ids) | set(device_ids) | ({grid_cost_stat_id} if grid_cost_stat_id else set()))
+    all_ids = sorted(set(grid_ids) | set(device_ids) | set(grid_cost_stat_ids) | set(ext_fee_cost_ids))
     if not all_ids:
         connection.send_result(
             msg["id"],
@@ -2059,17 +2107,31 @@ async def ws_device_costs_report(
         }
 
     grid_deltas_kwh: dict[float, float] = {}
-    if grid_ids and grid_ids[0] in series_map:
-        s = series_map[grid_ids[0]]
+    for gid in grid_ids:
+        if gid not in series_map:
+            continue
+        s = series_map[gid]
         raw = _filtered_deltas(s.points)
-        grid_deltas_kwh = {ts: unit_to_kwh(val, s.unit_of_measurement) for ts, val in raw.items()}
+        for ts, val in raw.items():
+            grid_deltas_kwh[ts] = grid_deltas_kwh.get(ts, 0.0) + unit_to_kwh(val, s.unit_of_measurement)
 
     recorded_grid_cost: float | None = None
-    if grid_cost_stat_id and grid_cost_stat_id in series_map:
-        c_deltas = _filtered_deltas(series_map[grid_cost_stat_id].points)
-        c_sum = sum(v for v in c_deltas.values() if v > 0)
-        if c_sum > 0:
-            recorded_grid_cost = c_sum
+    c_total = 0.0
+    for cid in sorted(set(grid_cost_stat_ids)):
+        if cid in series_map:
+            c_deltas = _filtered_deltas(series_map[cid].points)
+            c_total += sum(v for v in c_deltas.values() if v > 0)
+    if c_total > 0:
+        recorded_grid_cost = c_total
+
+    recorded_base_fee_cost: float | None = None
+    bf_total = 0.0
+    for fid in sorted(set(ext_fee_cost_ids)):
+        if fid in series_map:
+            bf_deltas = _filtered_deltas(series_map[fid].points)
+            bf_total += sum(v for v in bf_deltas.values() if v > 0)
+    if bf_total > 0:
+        recorded_base_fee_cost = bf_total
 
     dev_deltas_kwh: dict[str, dict[float, float]] = {}
     for did in device_ids:
@@ -2087,6 +2149,7 @@ async def ws_device_costs_report(
         base_fee_configs=base_fee_configs,
         to_local=dt_util.as_local,
         recorded_grid_cost=recorded_grid_cost,
+        recorded_base_fee_cost=recorded_base_fee_cost,
         price_source=price_source,
         currency=hass.config.currency or "EUR",
     )

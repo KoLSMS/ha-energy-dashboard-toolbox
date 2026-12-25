@@ -4,7 +4,7 @@ const STRINGS = {
   en: {
     title: "Energy Dashboard Toolbox",
     subtitle: "All-in-one toolkit for the Home Assistant Energy Dashboard & Long-Term Statistics",
-    alphaBadge: "ALPHA",
+    alphaBadge: "BETA",
     tabs: {
       overview: "Overview",
       spike_cleaner: "Statistics Cleanup",
@@ -285,6 +285,7 @@ const STRINGS = {
     feeTitle: "Base Fees",
     feeSubtitle: "Creates sensors for fixed base fees so they can be included in your Energy Dashboard.",
     feeNativeNote: "Note: Home Assistant is introducing built-in fixed costs (once per period from setup onwards) in January. Use this tool if you want fees spread evenly across every hour (no spike on the 1st), to add past months/years, or to keep a date-range tariff history.",
+    feeExternalNote: "Already detected in your Energy Dashboard (managed externally, e.g. by Energy Base Fee): {names}. You do not need to recreate it here.",
     feeAddBtn: "Add base fee",
     feeEmpty: "No base fees configured yet. Click 'Add base fee' to track fixed daily, monthly, or yearly charges for electricity, gas, or water.",
     feeName: "Name",
@@ -336,7 +337,7 @@ const STRINGS = {
   de: {
     title: "Energy Dashboard Toolbox",
     subtitle: "Zentraler Werkzeugkasten für das Home-Assistant-Energiedashboard & Langzeitstatistiken",
-    alphaBadge: "ALPHA",
+    alphaBadge: "BETA",
     tabs: {
       overview: "Übersicht",
       spike_cleaner: "Statistik-Bereinigung",
@@ -617,6 +618,7 @@ const STRINGS = {
     feeTitle: "Grundgebühren",
     feeSubtitle: "Legt Sensoren für feste Grundgebühren an, damit sie im Energiedashboard mitgerechnet werden können.",
     feeNativeNote: "Hinweis: Home Assistant bringt ab Januar eigene Fixkosten (Einmalbetrag ab Einrichtung) mit. Nutze dieses Werkzeug, wenn du Gebühren gleichmäßig auf jede Stunde verteilen möchtest (keine Spitze am 1. des Monats), vergangene Monate/Jahre nachtragen oder mehrere Tarifzeiträume pflegen willst.",
+    feeExternalNote: "Bereits im Energiedashboard erkannt (extern verwaltet, z. B. über Energy Base Fee): {names}. Du musst sie hier nicht noch einmal anlegen.",
     feeAddBtn: "Grundgebühr anlegen",
     feeEmpty: "Noch keine Grundgebühren eingerichtet. Klicke auf „Grundgebühr anlegen“, um feste Tages-, Monats- oder Jahresgebühren für Strom, Gas oder Wasser zu erfassen.",
     feeName: "Name",
@@ -692,6 +694,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this._backupDetails = {};
     this._haBackups = [];
     this._baseFees = [];
+    this._externalBaseFees = [];
     this._baseFeeCurrency = "EUR";
     this._feeForm = null;
     this._feePreviews = {};
@@ -2016,6 +2019,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     try {
       const res = await this._hass.callWS({ type: "energy_dashboard_toolbox/base_fee_list" });
       this._baseFees = res.items || [];
+      this._externalBaseFees = res.external_base_fees || [];
       this._baseFeeCurrency = res.currency || "EUR";
     } catch (err) {
       this._showToast(err.message || String(err), true);
@@ -2229,6 +2233,9 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
 
     return `
       <div class="note-box">${this._esc(t.feeNativeNote)}</div>
+      ${this._externalBaseFees && this._externalBaseFees.length ? `
+        <div class="preview-box" style="margin:0 0 16px">${this._esc(t.feeExternalNote.replace("{names}", this._externalBaseFees.map((e) => this._sensorName(e.cost_statistic_id || e.statistic_id)).join(", ")))}</div>
+      ` : ""}
       <div class="card" style="margin-bottom:16px">
         <div class="card-header">
           <div>
@@ -3008,7 +3015,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.6.0-alpha.4")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.7.0-beta.1")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       ${(() => {
