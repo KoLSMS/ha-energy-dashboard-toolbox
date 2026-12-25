@@ -15,6 +15,9 @@ const STRINGS = {
       backups: "Backups & Undo",
       settings: "Settings",
     },
+    navGroupRepair: "Repair",
+    navGroupCosts: "Costs",
+    navGroupSystem: "System",
     kpiSources: "Monitored Sensors",
     kpiBackups: "Statistics Backups",
     kpiIssues: "Hints",
@@ -340,6 +343,9 @@ const STRINGS = {
       backups: "Backups & Undo",
       settings: "Einstellungen",
     },
+    navGroupRepair: "Reparatur",
+    navGroupCosts: "Kosten",
+    navGroupSystem: "System",
     kpiSources: "Überwachte Sensoren",
     kpiBackups: "Statistik-Backups",
     kpiIssues: "Hinweise",
@@ -2866,6 +2872,23 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         .tabs { display: flex; flex-wrap: wrap; gap: 6px; border-bottom: 1px solid var(--divider-color); margin-bottom: 18px; }
         .tab { background: none; border: none; color: var(--secondary-text-color); padding: 10px 14px; cursor: pointer; font-size: 14px; border-bottom: 2px solid transparent; }
         .tab.active { color: var(--primary-color); border-bottom-color: var(--primary-color); font-weight: 500; }
+        .app-shell { display: flex; align-items: flex-start; gap: 18px; }
+        .sidebar { width: 224px; flex-shrink: 0; background: var(--card-background-color); border: 1px solid var(--divider-color); border-radius: 12px; padding: 10px; box-sizing: border-box; display: flex; flex-direction: column; gap: 12px; position: sticky; top: 16px; }
+        .nav-group { display: flex; flex-direction: column; gap: 2px; }
+        .nav-group-title { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--secondary-text-color); padding: 2px 10px 4px; font-weight: 500; }
+        .nav-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; background: none; border: none; border-left: 3px solid transparent; border-radius: 8px; padding: 8px 10px; cursor: pointer; font-size: 13px; color: var(--primary-text-color); text-align: left; box-sizing: border-box; transition: background 0.12s ease; }
+        .nav-item:hover { background: var(--secondary-background-color); }
+        .nav-item.active { background: rgba(3,169,244,0.12); color: var(--primary-color); border-left-color: var(--primary-color); font-weight: 500; }
+        .nav-badge { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: rgba(255,152,0,0.18); color: #ff9800; flex-shrink: 0; }
+        .main-content { flex: 1; min-width: 0; }
+        @media (max-width: 820px) {
+          .app-shell { flex-direction: column; }
+          .sidebar { position: static; width: 100%; flex-direction: row; flex-wrap: nowrap; overflow-x: auto; gap: 6px; padding: 8px; }
+          .nav-group { flex-direction: row; flex-shrink: 0; gap: 4px; }
+          .nav-group-title { display: none; }
+          .nav-item { width: auto; white-space: nowrap; border-left: none; border-bottom: 2px solid transparent; padding: 7px 10px; }
+          .nav-item.active { border-left-color: transparent; border-bottom-color: var(--primary-color); }
+        }
         .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 16px; }
         .kpi, .card { background: var(--card-background-color); border: 1px solid var(--divider-color); border-radius: 12px; padding: 16px; }
         .kpi-label { font-size: 12px; color: var(--secondary-text-color); text-transform: uppercase; letter-spacing: 0.04em; }
@@ -2937,13 +2960,39 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.5.0-alpha.9")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.6.0-alpha.1")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
-      <div class="tabs">
-        ${Object.keys(t.tabs).map((k) => `<button class="tab ${this._tab === k ? "active" : ""}" data-tab="${k}">${t.tabs[k]}</button>`).join("")}
-      </div>
-      ${body}
+      ${(() => {
+        const anomalyCount = Number(this._overview?.last_scan_summary?.anomaly_count || 0);
+        const otCount = Number(this._overview?.overtracking_summary?.count || 0);
+        const feeWarnCount = Array.isArray(this._overview?.unlinked_base_fees) ? this._overview.unlinked_base_fees.length : 0;
+        const navBtn = (key, badge = 0) => `<button class="nav-item ${this._tab === key ? "active" : ""}" data-tab="${key}"><span>${this._esc(t.tabs[key])}</span>${badge > 0 ? `<span class="nav-badge">${badge}</span>` : ""}</button>`;
+        return `
+          <div class="app-shell">
+            <aside class="sidebar">
+              <div class="nav-group">${navBtn("overview")}</div>
+              <div class="nav-group">
+                <div class="nav-group-title">${this._esc(t.navGroupRepair)}</div>
+                ${navBtn("spike_cleaner", anomalyCount)}
+                ${navBtn("overtracking", otCount)}
+              </div>
+              <div class="nav-group">
+                <div class="nav-group-title">${this._esc(t.navGroupCosts)}</div>
+                ${navBtn("device_costs")}
+                ${navBtn("cost_backfill")}
+                ${navBtn("base_fee", feeWarnCount)}
+              </div>
+              <div class="nav-group">
+                <div class="nav-group-title">${this._esc(t.navGroupSystem)}</div>
+                ${navBtn("backups")}
+                ${navBtn("settings")}
+              </div>
+            </aside>
+            <main class="main-content">${body}</main>
+          </div>
+        `;
+      })()}
       ${this._toast ? `<div class="toast ${this._toast.isError ? "err" : ""}">${this._esc(this._toast.message)}</div>` : ""}
     `;
 

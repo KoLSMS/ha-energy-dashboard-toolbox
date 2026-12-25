@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.6.0-alpha.1 (2026-12-25)
+
+### Changed
+- **Grouped sidebar navigation (Option B):** Replaced the horizontal tab strip with a clean, sticky left sidebar grouped into **Overview**, **Repair** (*Statistics Cleanup*, *Fix Over-tracking*), **Costs** (*Cost Analysis*, *Historic Costs*, *Base Fees*), and **System** (*Backups & Undo*, *Settings*).
+- **Live issue badges** directly in the sidebar for Statistics Cleanup, Fix Over-tracking, and unlinked Base Fees.
+- **Responsive mobile layout:** Automatically switches to a horizontally scrollable top bar on narrow screens (`<= 820px`).
+
 ## v0.5.0-alpha.9 (2026-12-23)
 
 ### Fixed & Improved
