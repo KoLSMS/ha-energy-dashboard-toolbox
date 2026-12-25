@@ -144,6 +144,7 @@ const STRINGS = {
     unignoreSelected: "Show selected again",
     ignoredToast: "Ignored {n} item(s). They will no longer count as issues.",
     unignoredToast: "Restored {n} item(s) — list updated.",
+    fixAppliedToast: "{n} item(s) fixed (Backup: {id}) — refreshing list...",
     updateStateLabel: "Also fix the wrong meter reading",
     foundAnomalies: "issues found in",
     selectAllTitle: "Select all / none",
@@ -509,6 +510,7 @@ const STRINGS = {
     unignoreSelected: "Ausgewählte wieder anzeigen",
     ignoredToast: "{n} Eintrag/Einträge ignoriert. Sie zählen nicht mehr als Hinweis.",
     unignoredToast: "{n} Eintrag/Einträge wieder freigegeben – Liste wurde aktualisiert.",
+    fixAppliedToast: "{n} Eintrag/Einträge korrigiert (Backup: {id}) – Liste wird aktualisiert...",
     updateStateLabel: "Falschen Zählerstand ebenfalls korrigieren",
     foundAnomalies: "Auffälligkeiten gefunden in",
     selectAllTitle: "Alle auswählen / abwählen",
@@ -897,6 +899,19 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this._render();
   }
 
+  _selectVisibleScanItems() {
+    const allPlan = (this._scanResult && this._scanResult.plan) || [];
+    const vis = this._scanTypeFilter === "all"
+      ? allPlan
+      : allPlan.filter((p) => (p.anomaly_type || "unknown") === this._scanTypeFilter);
+    if (this._scanTypeFilter !== "all" && vis.length === 0) {
+      this._scanTypeFilter = "all";
+      this._selected = new Set(allPlan.map((p) => `${p.statistic_id}|${p.start_ts}`));
+      return;
+    }
+    this._selected = new Set(vis.map((p) => `${p.statistic_id}|${p.start_ts}`));
+  }
+
   async _runScan() {
     this._busy = true;
     this._render();
@@ -905,9 +920,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         type: "energy_dashboard_toolbox/spike_scan",
         strategy: this._strategy,
       });
-      this._selected = new Set(
-        (this._scanResult.plan || []).map((p) => `${p.statistic_id}|${p.start_ts}`)
-      );
+      this._selectVisibleScanItems();
     } catch (err) {
       this._showToast(err.message || String(err), true);
     } finally {
@@ -932,9 +945,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       });
       this._scanResult = res.scan || this._scanResult;
       this._ignored = res.ignored || [];
-      this._selected = new Set(
-        ((this._scanResult && this._scanResult.plan) || []).map((p) => `${p.statistic_id}|${p.start_ts}`)
-      );
+      this._selectVisibleScanItems();
       this._showToast(t.ignoredToast.replace("{n}", String(res.added ?? targets.length)));
       await this._loadOverview();
     } catch (err) {
@@ -965,9 +976,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         type: "energy_dashboard_toolbox/spike_scan",
         strategy: this._strategy,
       });
-      this._selected = new Set(
-        ((this._scanResult && this._scanResult.plan) || []).map((p) => `${p.statistic_id}|${p.start_ts}`)
-      );
+      this._selectVisibleScanItems();
       await this._loadOverview();
       this._showToast(t.unignoredToast.replace("{n}", String(targets.length)));
     } catch (err) {
@@ -991,7 +1000,8 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       : t.confirmFix.replace("{n}", String(this._selected.size));
     if (!window.confirm(msg)) return;
 
-    const targets = Array.from(this._selected).map((key) => {
+    const fixedKeys = new Set(this._selected);
+    const targets = Array.from(fixedKeys).map((key) => {
       const [statistic_id, start_ts] = key.split("|");
       return { statistic_id, start_ts: Number(start_ts) };
     });
@@ -1006,7 +1016,21 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         update_state: this._updateState,
         dry_run: false,
       });
-      this._showToast(`Applied ${res.applied} fix(es). Backup: ${res.backup_id}`);
+      if (this._scanResult && Array.isArray(this._scanResult.plan)) {
+        const remaining = this._scanResult.plan.filter(
+          (p) => !fixedKeys.has(`${p.statistic_id}|${p.start_ts}`)
+        );
+        this._scanResult = {
+          ...this._scanResult,
+          plan: remaining,
+          anomaly_count: remaining.length,
+        };
+        this._selectVisibleScanItems();
+        this._render();
+      }
+      this._showToast(
+        t.fixAppliedToast.replace("{n}", String(res.applied)).replace("{id}", res.backup_id || "")
+      );
       await this._loadOverview();
       await this._runScan();
     } catch (err) {
@@ -3342,7 +3366,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.8.0-beta.4")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.8.0-beta.5")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       ${(() => {

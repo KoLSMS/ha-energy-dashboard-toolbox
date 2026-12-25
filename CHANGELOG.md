@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.8.0-beta.5 (2026-12-25)
+
+### Fixed
+- **Statistics Cleanup immediate refresh & filter-safe selection:**
+  - Fixed rows now disappear from the table **immediately** after `spike_fix` succeeds while the background rescan updates the sidebar badge and final state (no more frozen-looking screen).
+  - Localized the fix confirmation toast in EN/DE (`fixAppliedToast`).
+  - `_runScan()`, `_ignoreSelected()`, `_unignoreSelected()`, and `_applyFix()` now respect the active **Type** filter via `_selectVisibleScanItems()` so hidden items from other categories are never accidentally selected or modified.
+
 ## v0.8.0-beta.4 (2026-12-25)
 
 ### Improved
