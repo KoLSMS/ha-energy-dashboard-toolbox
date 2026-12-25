@@ -1,5 +1,39 @@
 /* Energy Dashboard Toolbox - Sidebar Panel */
 
+const WHATS_NEW_STORAGE_KEY = "energy_dashboard_toolbox_seen_whats_new";
+// Only bump `id` for major feature updates (not small bugfixes) so users aren't spammed.
+const WHATS_NEW = {
+  id: "0.8.0",
+  en: {
+    title: "What's new in v0.8.0",
+    subtitle: "The biggest improvements since the last update:",
+    items: [
+      "New Meter Replacement tool: seamlessly carry over history from an old or broken meter/plug to its replacement (with backup, overlap guard, and swap button).",
+      "Grouped left sidebar navigation with live badges for open hints.",
+      "Cost Analysis now matches the Energy Dashboard on resets/corrections and recognizes external Energy Base Fee sensors.",
+      "Statistics Cleanup refreshes immediately after fixing and respects the active Type filter.",
+    ],
+    ctaTab: "meter_replace",
+    ctaLabel: "Open Meter Replacement →",
+    closeLabel: "Got it",
+    reopenTitle: "What's new",
+  },
+  de: {
+    title: "Was ist neu in v0.8.0",
+    subtitle: "Die wichtigsten Neuerungen seit dem letzten Update:",
+    items: [
+      "Neuer Zählerwechsel: Überträgt den Verlauf eines alten oder defekten Zählers / einer Steckdose nahtlos in den neuen Sensor (mit Backup, Überschneidungsschutz und Tauschen-Button).",
+      "Neue, gruppierte Seitenleiste mit Live-Badges für offene Hinweise.",
+      "Kostenauswertung rechnet bei Korrekturen/Resets exakt wie das Energiedashboard und erkennt externe Grundgebühr-Sensoren.",
+      "Statistik-Bereinigung aktualisiert sich sofort nach der Korrektur und beachtet den gewählten Typ-Filter.",
+    ],
+    ctaTab: "meter_replace",
+    ctaLabel: "Zählerwechsel öffnen →",
+    closeLabel: "Verstanden",
+    reopenTitle: "Was ist neu",
+  },
+};
+
 const STRINGS = {
   en: {
     title: "Energy Dashboard Toolbox",
@@ -763,6 +797,12 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this._mrOverlapAck = false;
     this._mrError = null;
     this._mrErrorCanSwap = false;
+    this._showWhatsNew = false;
+    try {
+      this._showWhatsNew = window.localStorage.getItem(WHATS_NEW_STORAGE_KEY) !== WHATS_NEW.id;
+    } catch {
+      this._showWhatsNew = false;
+    }
     this._backups = [];
     this._expandedBackups = new Set();
     this._expandedCategories = new Set();
@@ -3363,10 +3403,18 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         .preview-box.neutral { background: rgba(128,128,128,0.08); border: 1px solid var(--divider-color, #e0e0e0); }
         .toast { position: fixed; bottom: 20px; right: 20px; padding: 10px 16px; border-radius: 8px; background: var(--primary-color); color: #fff; font-size: 13px; box-shadow: 0 4px 12px rgba(0,0,0,0.25); }
         .toast.err { background: var(--error-color, #db4437); }
+        .whats-new-btn { margin-left: auto; background: none; border: 1px solid var(--divider-color); color: var(--secondary-text-color); border-radius: 999px; padding: 3px 10px; font-size: 12px; cursor: pointer; }
+        .whats-new-btn:hover { color: var(--primary-text-color); border-color: var(--primary-color); }
+        .modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.48); display: flex; align-items: center; justify-content: center; z-index: 1000; padding: 16px; box-sizing: border-box; }
+        .modal-card { background: var(--card-background-color); border: 1px solid var(--divider-color); border-radius: 16px; padding: 22px 24px; max-width: 520px; width: 100%; box-shadow: 0 12px 32px rgba(0,0,0,0.32); }
+        .modal-card h2 { margin: 0 0 6px; font-size: 20px; font-weight: 500; }
+        .modal-list { margin: 14px 0 20px; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; font-size: 14px; line-height: 1.45; }
+        .modal-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.8.0-beta.5")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.8.0-beta.6")}</span>
+        <button class="whats-new-btn" id="btn-whats-new-open" type="button">✨ ${this._esc(((this._hass?.language || "en").startsWith("de") ? WHATS_NEW.de : WHATS_NEW.en).reopenTitle)}</button>
       </header>
       <div class="sub">${t.subtitle}</div>
       ${(() => {
@@ -3400,8 +3448,49 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </div>
         `;
       })()}
+      ${this._showWhatsNew ? (() => {
+        const wn = (this._hass?.language || "en").startsWith("de") ? WHATS_NEW.de : WHATS_NEW.en;
+        return `
+          <div class="modal-backdrop" id="whats-new-backdrop">
+            <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="whats-new-title">
+              <h2 id="whats-new-title">✨ ${this._esc(wn.title)}</h2>
+              <div class="muted">${this._esc(wn.subtitle)}</div>
+              <ul class="modal-list">
+                ${wn.items.map((item) => `<li>${this._esc(item)}</li>`).join("")}
+              </ul>
+              <div class="modal-actions">
+                ${wn.ctaTab ? `<button class="btn" id="btn-whats-new-cta" type="button">${this._esc(wn.ctaLabel)}</button>` : ""}
+                <button class="btn primary" id="btn-whats-new-close" type="button">${this._esc(wn.closeLabel)}</button>
+              </div>
+            </div>
+          </div>
+        `;
+      })() : ""}
       ${this._toast ? `<div class="toast ${this._toast.isError ? "err" : ""}">${this._esc(this._toast.message)}</div>` : ""}
     `;
+
+    const dismissWhatsNew = (targetTab = null) => {
+      try { window.localStorage.setItem(WHATS_NEW_STORAGE_KEY, WHATS_NEW.id); } catch { /* ignore */ }
+      this._showWhatsNew = false;
+      if (targetTab) {
+        this._switchTab(targetTab);
+      } else {
+        this._render();
+      }
+    };
+    const wnOpen = this.shadowRoot.querySelector("#btn-whats-new-open");
+    if (wnOpen) wnOpen.addEventListener("click", () => { this._showWhatsNew = true; this._render(); });
+    const wnClose = this.shadowRoot.querySelector("#btn-whats-new-close");
+    if (wnClose) wnClose.addEventListener("click", () => dismissWhatsNew());
+    const wnCta = this.shadowRoot.querySelector("#btn-whats-new-cta");
+    if (wnCta) {
+      const wn = (this._hass?.language || "en").startsWith("de") ? WHATS_NEW.de : WHATS_NEW.en;
+      wnCta.addEventListener("click", () => dismissWhatsNew(wn.ctaTab));
+    }
+    const wnBackdrop = this.shadowRoot.querySelector("#whats-new-backdrop");
+    if (wnBackdrop) wnBackdrop.addEventListener("click", (e) => {
+      if (e.target === wnBackdrop) dismissWhatsNew();
+    });
 
     this.shadowRoot.querySelectorAll("[data-tab]").forEach((btn) => {
       btn.addEventListener("click", () => this._switchTab(btn.dataset.tab));

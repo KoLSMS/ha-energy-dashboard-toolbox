@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.8.0-beta.6 (2026-12-25)
+
+### Added
+- **„Was ist neu“ / What's New splash dialog after major updates:**
+  - Shows a calm, one-time modal summarizing major changes (bilingual EN/DE) on the first visit after a feature update — stored via `localStorage` so small bugfix releases never spam users.
+  - Includes a direct shortcut button (`Open Meter Replacement →` / `Zählerwechsel öffnen →`) and a subtle header button (`✨ What's new` / `✨ Was ist neu`) to reopen it anytime.
+  - Activated for **`v0.8.0`** so it can be tested immediately after updating.
+
 ## v0.8.0-beta.5 (2026-12-25)
 
 ### Fixed
