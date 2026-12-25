@@ -19,6 +19,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: hacs/action@main
+        id: hacs_try1
+        continue-on-error: true
+        with:
+          category: integration
+      - name: Wait before retry (transient API/release propagation)
+        if: steps.hacs_try1.outcome == 'failure'
+        run: sleep 20
+      - uses: hacs/action@main
+        if: steps.hacs_try1.outcome == 'failure'
         with:
           category: integration
 
