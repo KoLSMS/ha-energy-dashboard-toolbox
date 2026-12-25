@@ -41,6 +41,9 @@ from custom_components.energy_dashboard_toolbox.modules.cost_backfill.periods im
 from custom_components.energy_dashboard_toolbox.modules.device_costs.calculator import (
     compute_device_costs,
 )
+from custom_components.energy_dashboard_toolbox.modules.meter_replace.merger import (
+    plan_meter_merge,
+)
 from custom_components.energy_dashboard_toolbox.modules.overtracking.analyzer import (
     find_overtracking_hours,
 )
@@ -263,3 +266,28 @@ def test_compute_device_costs_with_base_fee() -> None:
     assert report["devices_total_cost"] == 3.2
     assert report["devices"][0]["statistic_id"] == "sensor.dryer"
     assert report["devices"][0]["share_pct"] == 75.0
+
+
+def test_plan_meter_merge_gap_and_unit_conversion() -> None:
+    t0 = 1700000000.0
+    plan = plan_meter_merge(
+        old_statistic_id="sensor.old_plug",
+        new_statistic_id="sensor.new_plug",
+        old_unit="Wh",
+        new_unit="kWh",
+        old_points=[
+            StatPoint(t0, 1000.0, 1000.0),
+            StatPoint(t0 + 3600.0, 2500.0, 2500.0),
+        ],
+        new_points=[
+            StatPoint(t0 + 3 * 3600.0, 0.0, 0.0),
+            StatPoint(t0 + 4 * 3600.0, 1.2, 1.2),
+        ],
+    )
+    assert len(plan.copied_rows) == 2
+    assert plan.copied_rows[-1][1] == 2.5
+    assert plan.gap_hours == 1.0
+    assert plan.overlap_hours == 0
+    assert plan.offset == 2.5
+    assert plan.shifted_rows[0][1] == 2.5
+    assert plan.shifted_rows[1][1] == 3.7

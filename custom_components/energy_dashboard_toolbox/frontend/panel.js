@@ -9,6 +9,7 @@ const STRINGS = {
       overview: "Overview",
       spike_cleaner: "Statistics Cleanup",
       overtracking: "Fix Over-tracking",
+      meter_replace: "Meter Replacement",
       cost_backfill: "Historic Costs",
       device_costs: "Cost Analysis",
       base_fee: "Base Fees",
@@ -62,6 +63,7 @@ const STRINGS = {
       manual: "Manual",
       spike_cleaner: "Statistics Cleanup",
       overtracking: "Fix Over-tracking",
+      meter_replace: "Meter Replacement",
       cost_backfill: "Historic Costs",
       device_costs: "Cost Analysis",
       base_fee: "Base Fees",
@@ -73,6 +75,7 @@ const STRINGS = {
       accept_reset: "Reset accepted",
       shift_next_hour: "Shifted to balance hour",
       cost_backfill: "Historic costs updated",
+      merge_history: "Merged meter history",
     },
     otTitle: "Fix Over-tracking",
     otScope: "Compares your main grid meter with the sum of all individual devices for every hour (differences from {min} kWh).",
@@ -92,6 +95,27 @@ const STRINGS = {
     otCheckDouble: "Check duplicate plug",
     otOverviewRow: "Over-tracking (balance)",
     otNotScanned: "Not checked yet",
+    mrTitle: "Meter Replacement",
+    mrSubtitle: "Copies the complete history of an old or broken meter/plug seamlessly into its replacement sensor — so your Energy Dashboard keeps a continuous timeline without a gap or jump.",
+    mrOldLabel: "Old sensor (source)",
+    mrNewLabel: "New sensor (target)",
+    mrEnergyTag: "Energy Dashboard",
+    mrPreviewBtn: "Check & preview",
+    mrApplyBtn: "Merge history (with backup)",
+    mrOldRange: "Old sensor",
+    mrNewRange: "New sensor",
+    mrCopyLabel: "Hours to copy",
+    mrShiftLabel: "Seamless offset applied",
+    mrGapNote: "Gap between old and new sensor: {h} h",
+    mrOverlapNote: "Overlap detected: {h} h of the old sensor after the new sensor started will be skipped.",
+    mrNoOverlap: "Clean handoff — no overlap detected.",
+    mrOldStillLinked: "Note: The old sensor is still configured in your Energy Dashboard. After merging, replace it with the new sensor in your Energy Dashboard settings.",
+    mrSameError: "Old and new sensor must be different.",
+    mrUnitError: "Incompatible units ({u1} vs. {u2}). Choose two energy or two volume sensors.",
+    mrConfirm: "Copy {copied} hour(s) from the old sensor into the new sensor and shift {shifted} existing hour(s) by +{offset} {unit}? A statistics backup will be saved first. The old sensor itself stays untouched.",
+    mrDone: "Merged {copied} hour(s) and shifted {shifted} hour(s) (+{offset} {unit}). Backup: {id}",
+    mrNoSources: "No energy or volume statistics found yet.",
+    mrLoading: "Loading sensors...",
     noIssues: "No issues detected.",
     scanTitle: "Statistics Cleanup",
     scanSubtitle: "Checks all sensors configured in your Energy Dashboard (grid, solar, battery, gas, water & individual devices).",
@@ -342,6 +366,7 @@ const STRINGS = {
       overview: "Übersicht",
       spike_cleaner: "Statistik-Bereinigung",
       overtracking: "Übererfassung beheben",
+      meter_replace: "Zählerwechsel",
       cost_backfill: "Historische Kosten",
       device_costs: "Kostenauswertung",
       base_fee: "Grundgebühren",
@@ -395,6 +420,7 @@ const STRINGS = {
       manual: "Manuell",
       spike_cleaner: "Statistik-Bereinigung",
       overtracking: "Übererfassung beheben",
+      meter_replace: "Zählerwechsel",
       cost_backfill: "Historische Kosten",
       device_costs: "Kostenauswertung",
       base_fee: "Grundgebühren",
@@ -406,6 +432,7 @@ const STRINGS = {
       accept_reset: "Reset akzeptiert",
       shift_next_hour: "Mit Folgestunde ausgeglichen",
       cost_backfill: "Historische Kosten aktualisiert",
+      merge_history: "Zählerverlauf übernommen",
     },
     otTitle: "Übererfassung beheben",
     otScope: "Vergleicht jede Stunde deinen Hauptzähler (Strombezug) mit der Summe aller Einzelgeräte (Abweichungen ab {min} kWh).",
@@ -425,6 +452,27 @@ const STRINGS = {
     otCheckDouble: "Steckdose prüfen",
     otOverviewRow: "Übererfassung (Abgleich)",
     otNotScanned: "Noch nicht geprüft",
+    mrTitle: "Zählerwechsel",
+    mrSubtitle: "Überträgt den kompletten Verlauf eines alten oder defekten Zählers / einer Steckdose nahtlos in den neuen Sensor – ohne Abriss oder Sprung im Energiedashboard.",
+    mrOldLabel: "Alter Sensor (Quelle)",
+    mrNewLabel: "Neuer Sensor (Ziel)",
+    mrEnergyTag: "Energiedashboard",
+    mrPreviewBtn: "Prüfen & Vorschau",
+    mrApplyBtn: "Verlauf übernehmen (mit Backup)",
+    mrOldRange: "Alter Sensor",
+    mrNewRange: "Neuer Sensor",
+    mrCopyLabel: "Stunden zum Kopieren",
+    mrShiftLabel: "Nahtloser Offset",
+    mrGapNote: "Lücke zwischen altem und neuem Sensor: {h} Std.",
+    mrOverlapNote: "Überschneidung erkannt: {h} Std. des alten Sensors nach dem Start des neuen werden übersprungen.",
+    mrNoOverlap: "Saubere Übergabe – keine Überschneidung.",
+    mrOldStillLinked: "Hinweis: Der alte Sensor ist noch im Energiedashboard eingetragen. Ersetze ihn nach der Übernahme in den Energiedashboard-Einstellungen durch den neuen Sensor.",
+    mrSameError: "Alter und neuer Sensor müssen unterschiedlich sein.",
+    mrUnitError: "Unvereinbare Einheiten ({u1} vs. {u2}). Bitte zwei Energie- oder zwei Volumensensoren wählen.",
+    mrConfirm: "{copied} Stunde(n) vom alten in den neuen Sensor kopieren und {shifted} vorhandene Stunde(n) um +{offset} {unit} anheben? Vorher wird automatisch ein Statistik-Backup abgelegt. Der alte Sensor selbst bleibt unverändert.",
+    mrDone: "{copied} Stunde(n) übernommen und {shifted} Stunde(n) verschoben (+{offset} {unit}). Backup: {id}",
+    mrNoSources: "Noch keine Energie- oder Volumenstatistiken gefunden.",
+    mrLoading: "Sensoren werden geladen...",
     noIssues: "Keine Auffälligkeiten gefunden.",
     scanTitle: "Statistik-Bereinigung",
     scanSubtitle: "Geprüft werden alle Sensoren aus deinem Energiedashboard (Strombezug, Einspeisung, Solar, Batterie, Gas, Wasser & Einzelgeräte).",
@@ -688,6 +736,12 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this._otExpandedInOverview = false;
     this._otSelected = new Set();
     this._otFilter = "all";
+    this._mrSources = [];
+    this._mrLoaded = false;
+    this._mrOldId = "";
+    this._mrNewId = "";
+    this._mrPreview = null;
+    this._mrDoneInfo = null;
     this._backups = [];
     this._expandedBackups = new Set();
     this._expandedCategories = new Set();
@@ -1097,7 +1151,168 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     if (tab === "device_costs" && !this._dcReport) this._loadDeviceCosts();
     if (tab === "spike_cleaner" && !this._scanLoaded) this._loadLastScan();
     if (tab === "overtracking" && !this._otLoaded) this._loadLastOvertracking();
+    if (tab === "meter_replace" && !this._mrLoaded) this._loadMeterReplaceSources();
     this._render();
+  }
+
+  async _loadMeterReplaceSources() {
+    this._mrLoaded = true;
+    try {
+      const res = await this._hass.callWS({ type: "energy_dashboard_toolbox/meter_replace_sources" });
+      this._mrSources = res.sources || [];
+      if (!this._mrOldId && this._mrSources.length >= 1) this._mrOldId = this._mrSources[0].statistic_id;
+      if (!this._mrNewId && this._mrSources.length >= 2) this._mrNewId = this._mrSources[1].statistic_id;
+    } catch (err) {
+      this._showToast(err.message || String(err), true);
+    }
+    this._render();
+  }
+
+  async _runMeterReplacePreview() {
+    const t = this._t();
+    if (!this._mrOldId || !this._mrNewId) return;
+    if (this._mrOldId === this._mrNewId) {
+      this._showToast(t.mrSameError, true);
+      return;
+    }
+    const oldMeta = this._mrSources.find((s) => s.statistic_id === this._mrOldId);
+    const newMeta = this._mrSources.find((s) => s.statistic_id === this._mrNewId);
+    if (oldMeta && newMeta && oldMeta.family !== newMeta.family) {
+      this._showToast(t.mrUnitError.replace("{u1}", oldMeta.unit).replace("{u2}", newMeta.unit), true);
+      return;
+    }
+    this._busy = true;
+    this._mrDoneInfo = null;
+    this._render();
+    try {
+      this._mrPreview = await this._hass.callWS({
+        type: "energy_dashboard_toolbox/meter_replace_preview",
+        old_statistic_id: this._mrOldId,
+        new_statistic_id: this._mrNewId,
+      });
+    } catch (err) {
+      this._mrPreview = null;
+      this._showToast(err.message || String(err), true);
+    } finally {
+      this._busy = false;
+      this._render();
+    }
+  }
+
+  async _executeMeterReplace() {
+    const t = this._t();
+    const p = this._mrPreview;
+    if (!p) return;
+    const msg = t.mrConfirm
+      .replace("{copied}", String(p.copied_count))
+      .replace("{shifted}", String(p.shifted_count))
+      .replace("{offset}", String(Number(p.offset).toLocaleString(this._hass?.language || "en", { maximumFractionDigits: 3 })))
+      .replace("{unit}", p.new_unit || "");
+    if (!window.confirm(msg)) return;
+    this._busy = true;
+    this._render();
+    try {
+      const res = await this._hass.callWS({
+        type: "energy_dashboard_toolbox/meter_replace_execute",
+        old_statistic_id: p.old_statistic_id,
+        new_statistic_id: p.new_statistic_id,
+      });
+      this._mrDoneInfo = res;
+      this._mrPreview = null;
+      this._showToast(
+        t.mrDone
+          .replace("{copied}", String(res.copied_count))
+          .replace("{shifted}", String(res.shifted_count))
+          .replace("{offset}", String(Number(res.offset).toLocaleString(this._hass?.language || "en", { maximumFractionDigits: 3 })))
+          .replace("{unit}", res.new_unit || "")
+          .replace("{id}", res.backup_id || "")
+      );
+      await this._loadOverview();
+    } catch (err) {
+      this._showToast(err.message || String(err), true);
+    } finally {
+      this._busy = false;
+      this._render();
+    }
+  }
+
+  _renderMeterReplace(t) {
+    const lang = this._hass?.language || "en";
+    const fmtVal = (v, unit) => `${Number(v || 0).toLocaleString(lang, { maximumFractionDigits: 3 })}${unit ? " " + unit : ""}`;
+    const p = this._mrPreview;
+    const done = this._mrDoneInfo;
+
+    const optionLabel = (s) => `${this._sensorName(s.statistic_id)} (${s.unit}${s.in_energy_dashboard ? ` · ${t.mrEnergyTag}` : ""})`;
+
+    return `
+      <div class="card">
+        <h3 style="margin-bottom:4px">${t.mrTitle}</h3>
+        <p class="muted" style="margin:0 0 14px;font-size:13px;max-width:760px">${this._esc(t.mrSubtitle)}</p>
+
+        ${!this._mrLoaded ? `<div class="muted">${this._esc(t.mrLoading)}</div>` :
+          !this._mrSources.length ? `<div class="preview-box warn">${this._esc(t.mrNoSources)}</div>` : `
+            <div class="form-grid" style="margin-top:0">
+              <label>${t.mrOldLabel}
+                <select id="mr-old">
+                  ${this._mrSources.map((s) => `<option value="${this._esc(s.statistic_id)}" ${this._mrOldId === s.statistic_id ? "selected" : ""}>${this._esc(optionLabel(s))}</option>`).join("")}
+                </select>
+              </label>
+              <label>${t.mrNewLabel}
+                <select id="mr-new">
+                  ${this._mrSources.map((s) => `<option value="${this._esc(s.statistic_id)}" ${this._mrNewId === s.statistic_id ? "selected" : ""}>${this._esc(optionLabel(s))}</option>`).join("")}
+                </select>
+              </label>
+            </div>
+            <div class="toolbar">
+              <button class="btn primary" id="btn-mr-preview" ${this._busy ? "disabled" : ""}>${t.mrPreviewBtn}</button>
+              ${p ? `<button class="btn danger" id="btn-mr-apply" ${this._busy ? "disabled" : ""}>${t.mrApplyBtn}</button>` : ""}
+            </div>
+
+            ${p ? `
+              <div class="preview-box ${p.overlap_hours > 0 ? "warn" : ""}" style="margin-top:8px">
+                <div><strong>${this._esc(t.mrOldRange)}:</strong> ${this._esc(this._fmtTs(p.old_first_ts))} – ${this._esc(this._fmtTs(p.old_last_ts))} · ${this._esc(fmtVal(p.old_end_sum, p.new_unit))}</div>
+                <div style="margin-top:4px"><strong>${this._esc(t.mrNewRange)}:</strong> ${this._esc(this._fmtTs(p.new_first_ts))} – ${this._esc(this._fmtTs(p.new_last_ts))} · ${this._esc(fmtVal(p.new_start_sum, p.new_unit))}</div>
+                <div style="margin-top:6px">
+                  <strong>${this._esc(t.mrCopyLabel)}:</strong> ${p.copied_count} ·
+                  <strong>${this._esc(t.mrShiftLabel)}:</strong> +${this._esc(fmtVal(p.offset, p.new_unit))} (${p.shifted_count})
+                </div>
+                <div style="margin-top:6px">${this._esc(
+                  p.overlap_hours > 0
+                    ? t.mrOverlapNote.replace("{h}", String(p.overlap_hours))
+                    : p.gap_hours > 0
+                      ? t.mrGapNote.replace("{h}", String(p.gap_hours))
+                      : t.mrNoOverlap
+                )}</div>
+              </div>
+              ${p.old_in_energy_dashboard ? `
+                <div class="preview-box warn" style="margin-top:10px">
+                  <div>${this._esc(t.mrOldStillLinked)}</div>
+                  <div class="header-actions" style="margin-top:8px">
+                    <button class="btn" data-open-energy="1">${this._esc(t.openEnergySettingsBtn)}</button>
+                  </div>
+                </div>
+              ` : ""}
+            ` : ""}
+
+            ${done ? `
+              <div class="preview-box" style="margin-top:10px">
+                <div>${this._esc(t.mrDone
+                  .replace("{copied}", String(done.copied_count))
+                  .replace("{shifted}", String(done.shifted_count))
+                  .replace("{offset}", String(Number(done.offset).toLocaleString(lang, { maximumFractionDigits: 3 })))
+                  .replace("{unit}", done.new_unit || "")
+                  .replace("{id}", done.backup_id || "")
+                )}</div>
+                ${done.old_in_energy_dashboard ? `
+                  <div class="header-actions" style="margin-top:8px">
+                    <button class="btn" data-open-energy="1">${this._esc(t.openEnergySettingsBtn)}</button>
+                  </div>
+                ` : ""}
+              </div>
+            ` : ""}
+          `}
+      </div>
+    `;
   }
 
   async _loadLastOvertracking() {
@@ -2911,6 +3126,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     if (this._tab === "overview") body = this._renderOverview(t);
     else if (this._tab === "spike_cleaner") body = this._renderSpikeCleaner(t);
     else if (this._tab === "overtracking") body = this._renderOvertracking(t);
+    else if (this._tab === "meter_replace") body = this._renderMeterReplace(t);
     else if (this._tab === "cost_backfill") body = this._renderCostBackfill(t);
     else if (this._tab === "device_costs") body = this._renderDeviceCosts(t);
     else if (this._tab === "base_fee") body = this._renderBaseFees(t);
@@ -3015,7 +3231,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.7.0-beta.1")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.8.0-beta.1")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       ${(() => {
@@ -3031,6 +3247,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
                 <div class="nav-group-title">${this._esc(t.navGroupRepair)}</div>
                 ${navBtn("spike_cleaner", anomalyCount)}
                 ${navBtn("overtracking", otCount)}
+                ${navBtn("meter_replace")}
               </div>
               <div class="nav-group">
                 <div class="nav-group-title">${this._esc(t.navGroupCosts)}</div>
@@ -3151,6 +3368,24 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         this._render();
       }
     });
+    const mrOld = this.shadowRoot.querySelector("#mr-old");
+    if (mrOld) mrOld.addEventListener("change", (e) => {
+      this._mrOldId = e.target.value;
+      this._mrPreview = null;
+      this._mrDoneInfo = null;
+      this._render();
+    });
+    const mrNew = this.shadowRoot.querySelector("#mr-new");
+    if (mrNew) mrNew.addEventListener("change", (e) => {
+      this._mrNewId = e.target.value;
+      this._mrPreview = null;
+      this._mrDoneInfo = null;
+      this._render();
+    });
+    const mrPreviewBtn = this.shadowRoot.querySelector("#btn-mr-preview");
+    if (mrPreviewBtn) mrPreviewBtn.addEventListener("click", () => this._runMeterReplacePreview());
+    const mrApplyBtn = this.shadowRoot.querySelector("#btn-mr-apply");
+    if (mrApplyBtn) mrApplyBtn.addEventListener("click", () => this._executeMeterReplace());
     const otScanBtn = this.shadowRoot.querySelector("#btn-ot-scan");
     if (otScanBtn) otScanBtn.addEventListener("click", () => this._runOvertrackingScan());
     const otFilter = this.shadowRoot.querySelector("#ot-filter-select");

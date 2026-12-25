@@ -61,6 +61,7 @@ from .const import (
     ENERGY_TYPES,
     MODULE_BASE_FEE,
     MODULE_COST_BACKFILL,
+    MODULE_METER_REPLACE,
     MODULE_OVERTRACKING,
     MODULE_SPIKE_CLEANER,
     REPAIR_STRATEGIES,
@@ -106,6 +107,7 @@ from .modules.cost_backfill.calculator import (
 )
 from .modules.cost_backfill.periods import PricePeriod
 from .modules.device_costs.calculator import compute_device_costs, unit_to_kwh
+from .modules.meter_replace.merger import plan_meter_merge, unit_family
 from .modules.overtracking.analyzer import find_overtracking_hours, kwh_to_unit
 from .modules.spike_cleaner.detector import detect_anomalies
 from .modules.spike_cleaner.planner import build_fix_plan
@@ -283,6 +285,9 @@ def async_register_websocket_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_cost_backfill_delete)
     websocket_api.async_register_command(hass, ws_cost_backfill_run)
     websocket_api.async_register_command(hass, ws_device_costs_report)
+    websocket_api.async_register_command(hass, ws_meter_replace_sources)
+    websocket_api.async_register_command(hass, ws_meter_replace_preview)
+    websocket_api.async_register_command(hass, ws_meter_replace_execute)
     websocket_api.async_register_command(hass, ws_overtracking_scan)
     websocket_api.async_register_command(hass, ws_overtracking_last_scan)
     websocket_api.async_register_command(hass, ws_overtracking_fix)
@@ -2155,3 +2160,226 @@ async def ws_device_costs_report(
     )
     report["range_key"] = range_key
     connection.send_result(msg["id"], report)
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/meter_replace_sources",
+    }
+)
+@websocket_api.async_response
+async def ws_meter_replace_sources(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """List all energy/volume statistics in Recorder (incl. unavailable/replaced ones)."""
+    ed_data = await async_get_energy_dashboard_data(hass)
+    ed_ids = {str(e["statistic_id"]) for e in extract_source_entries(ed_data)}
+    sources: list[dict[str, Any]] = []
+    try:
+        from homeassistant.components.recorder.statistics import async_list_statistic_ids
+
+        sum_stats = await async_list_statistic_ids(hass, statistic_type="sum")
+        for st in sum_stats:
+            sid = str(st.get("statistic_id") or "")
+            if not sid or _is_base_fee_source(sid):
+                continue
+            unit = str(st.get("statistics_unit_of_measurement") or "")
+            fam = unit_family(unit)
+            if fam is None:
+                continue
+            sources.append(
+                {
+                    "statistic_id": sid,
+                    "name": str(st.get("name") or sid),
+                    "unit": unit,
+                    "family": fam,
+                    "in_energy_dashboard": sid in ed_ids,
+                }
+            )
+    except Exception:  # pragma: no cover - defensive for stripped HA envs
+        pass
+    sources.sort(key=lambda r: r["name"].lower())
+    connection.send_result(msg["id"], {"sources": sources})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/meter_replace_preview",
+        vol.Required("old_statistic_id"): str,
+        vol.Required("new_statistic_id"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_meter_replace_preview(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Compute a dry-run merge plan from an old sensor to its replacement."""
+    old_id = str(msg["old_statistic_id"]).strip()
+    new_id = str(msg["new_statistic_id"]).strip()
+    series_map = await async_load_statistics_series(
+        hass, [old_id, new_id], start_time=None, table=TABLE_STATISTICS
+    )
+    if old_id not in series_map:
+        connection.send_error(msg["id"], "not_found", f"No statistics found for '{old_id}'.")
+        return
+    if new_id not in series_map:
+        connection.send_error(msg["id"], "not_found", f"No statistics found for '{new_id}'.")
+        return
+
+    old_s = series_map[old_id]
+    new_s = series_map[new_id]
+    try:
+        plan = plan_meter_merge(
+            old_statistic_id=old_id,
+            new_statistic_id=new_id,
+            old_unit=old_s.unit_of_measurement,
+            new_unit=new_s.unit_of_measurement,
+            old_points=old_s.points,
+            new_points=new_s.points,
+        )
+    except ValueError as err:
+        connection.send_error(msg["id"], "invalid_merge", str(err))
+        return
+
+    ed_data = await async_get_energy_dashboard_data(hass)
+    ed_ids = {str(e["statistic_id"]) for e in extract_source_entries(ed_data)}
+    summary = plan.summary_dict()
+    summary["old_in_energy_dashboard"] = old_id in ed_ids
+    connection.send_result(msg["id"], summary)
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/meter_replace_execute",
+        vol.Required("old_statistic_id"): str,
+        vol.Required("new_statistic_id"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_meter_replace_execute(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Copy old sensor history into the new sensor and shift new sums seamlessly (with backup)."""
+    from functools import partial
+
+    from homeassistant.components.recorder import get_instance
+    from homeassistant.components.recorder.models import StatisticData, StatisticMetaData
+    from homeassistant.components.recorder.statistics import (
+        async_add_external_statistics,
+        async_import_statistics,
+        get_metadata,
+    )
+
+    old_id = str(msg["old_statistic_id"]).strip()
+    new_id = str(msg["new_statistic_id"]).strip()
+    series_map = await async_load_statistics_series(
+        hass, [old_id, new_id], start_time=None, table=TABLE_STATISTICS
+    )
+    if old_id not in series_map or new_id not in series_map:
+        connection.send_error(msg["id"], "not_found", "Both sensors must have long-term statistics.")
+        return
+
+    old_s = series_map[old_id]
+    new_s = series_map[new_id]
+    try:
+        plan = plan_meter_merge(
+            old_statistic_id=old_id,
+            new_statistic_id=new_id,
+            old_unit=old_s.unit_of_measurement,
+            new_unit=new_s.unit_of_measurement,
+            old_points=old_s.points,
+            new_points=new_s.points,
+        )
+    except ValueError as err:
+        connection.send_error(msg["id"], "invalid_merge", str(err))
+        return
+
+    opts = _current_options(hass)
+    backup_dir = _backup_dir(hass)
+    record = await hass.async_add_executor_job(
+        lambda: create_backup(
+            backup_dir,
+            module=MODULE_METER_REPLACE,
+            strategy="merge_history",
+            update_state=False,
+            entries=[
+                BackupEntry(
+                    statistic_id=new_id,
+                    table=TABLE_STATISTICS,
+                    unit_of_measurement=new_s.unit_of_measurement,
+                    start_ts=plan.cutoff_ts,
+                    old_state=plan.new_start_sum,
+                    new_state=plan.new_start_sum + plan.offset,
+                    old_sum=plan.new_start_sum,
+                    applied_adjustment=plan.offset,
+                    state_updated=False,
+                )
+            ],
+        )
+    )
+
+    instance = get_instance(hass)
+    meta_map = await instance.async_add_executor_job(
+        partial(get_metadata, hass, statistic_ids={new_id})
+    )
+    new_meta = dict(meta_map[new_id][1]) if new_id in meta_map else {}
+    is_external = ":" in new_id
+    metadata = StatisticMetaData(
+        has_mean=bool(new_meta.get("has_mean", False)),
+        has_sum=True,
+        name=new_meta.get("name"),
+        source=str(
+            new_meta.get("source")
+            or (new_id.split(":", 1)[0] if is_external else "recorder")
+        ),
+        statistic_id=new_id,
+        unit_of_measurement=new_s.unit_of_measurement,
+        mean_type=new_meta.get("mean_type", 0),
+    )
+
+    stat_rows: list[StatisticData] = []
+    for ts, s_val, st_val in plan.copied_rows:
+        stat_rows.append(
+            StatisticData(
+                start=datetime.fromtimestamp(ts, tz=timezone.utc),
+                sum=s_val,
+                state=st_val if st_val is not None else s_val,
+            )
+        )
+    for ts, s_val, st_val in plan.shifted_rows:
+        stat_rows.append(
+            StatisticData(
+                start=datetime.fromtimestamp(ts, tz=timezone.utc),
+                sum=s_val,
+                state=st_val if st_val is not None else s_val,
+            )
+        )
+
+    if is_external:
+        async_add_external_statistics(hass, metadata, stat_rows)
+    else:
+        async_import_statistics(hass, metadata, stat_rows)
+
+    await hass.async_add_executor_job(
+        lambda: prune_backups(
+            backup_dir,
+            max_count=opts[CONF_BACKUP_RETENTION_COUNT],
+            max_age_days=opts[CONF_BACKUP_RETENTION_DAYS],
+        )
+    )
+
+    ed_data = await async_get_energy_dashboard_data(hass)
+    ed_ids = {str(e["statistic_id"]) for e in extract_source_entries(ed_data)}
+    summary = plan.summary_dict()
+    summary["backup_id"] = record.backup_id
+    summary["old_in_energy_dashboard"] = old_id in ed_ids
+    connection.send_result(msg["id"], summary)

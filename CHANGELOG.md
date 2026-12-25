@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.8.0-beta.1 (2026-12-25)
+
+### Added
+- **Meter Replacement / Zählerwechsel (new full feature under Repair):**
+  - Lists **all** energy and volume statistics from Home Assistant's recorder (including unavailable/replaced meters and smart plugs).
+  - Dry-run preview showing old/new date ranges, hours to copy, seamless offset, and gap/overlap detection.
+  - Automatic unit conversion (`Wh ↔ kWh ↔ MWh`, `L ↔ m³`), lossless history copy + offset shift, automatic backup (`Backups & Undo`, 1-click Undo), and reminder + button if the old sensor is still linked in the Energy Dashboard.
+  - New `modules/meter_replace/merger.py`, WebSocket commands (`meter_replace_sources`, `meter_replace_preview`, `meter_replace_execute`), and unit test `test_plan_meter_merge_gap_and_unit_conversion`.
+- Updated `README.md` moving Meter Replacement from *Planned Additions* into *Built-in Tools*.
+
 ## v0.7.0-beta.1 (2026-12-25)
 
 ### First Beta Release!
