@@ -104,6 +104,8 @@ const STRINGS = {
     rescanBtn: "Check again",
     scanning: "Checking...",
     strategyLabel: "How to fix",
+    typeFilterLabel: "Type",
+    typeFilterAll: "All",
     applySelected: "Fix selected (with backup)",
     ignoreSelected: "Ignore selected",
     ignoredTitle: "Ignored items",
@@ -432,6 +434,8 @@ const STRINGS = {
     rescanBtn: "Erneut prüfen",
     scanning: "Wird geprüft...",
     strategyLabel: "Korrektur",
+    typeFilterLabel: "Typ",
+    typeFilterAll: "Alle",
     applySelected: "Ausgewählte korrigieren (mit Backup)",
     ignoreSelected: "Ausgewählte ignorieren",
     ignoredTitle: "Ignorierte Einträge",
@@ -703,6 +707,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this._busy = false;
     this._toast = null;
     this._strategy = "remove_spike";
+    this._scanTypeFilter = "all";
     this._updateState = false;
   }
 
@@ -2534,6 +2539,18 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       `;
     }
     const plan = this._scanResult.plan || [];
+    const typeCounts = {};
+    for (const p of plan) {
+      const tp = p.anomaly_type || "unknown";
+      typeCounts[tp] = (typeCounts[tp] || 0) + 1;
+    }
+    if (this._scanTypeFilter !== "all" && !typeCounts[this._scanTypeFilter]) {
+      this._scanTypeFilter = "all";
+    }
+    const visiblePlan = this._scanTypeFilter === "all"
+      ? plan
+      : plan.filter((p) => (p.anomaly_type || "unknown") === this._scanTypeFilter);
+    const visibleSelectedCount = visiblePlan.filter((p) => this._selected.has(`${p.statistic_id}|${p.start_ts}`)).length;
     const staleDays = Number(this._overview?.options?.stale_scan_days ?? 7);
     const scannedAtMs = this._scanResult.scanned_at
       ? new Date(this._scanResult.scanned_at).getTime()
@@ -2556,6 +2573,14 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         ` : `
           <div class="toolbar">
             <button class="btn" id="btn-scan" ${this._busy ? "disabled" : ""}>${this._busy ? t.scanning : t.rescanBtn}</button>
+            <label>${t.typeFilterLabel}:
+              <select id="type-filter-select">
+                <option value="all" ${this._scanTypeFilter === "all" ? "selected" : ""}>${this._esc(t.typeFilterAll)} (${plan.length})</option>
+                ${Object.keys(typeCounts).sort().map((tp) => `
+                  <option value="${this._esc(tp)}" ${this._scanTypeFilter === tp ? "selected" : ""}>${this._esc(t.anomalyTypes[tp] || tp)} (${typeCounts[tp]})</option>
+                `).join("")}
+              </select>
+            </label>
             <label>${t.strategyLabel}:
               <select id="strategy-select">
                 <option value="remove_spike" ${this._strategy === "remove_spike" ? "selected" : ""}>${t.strategies.remove_spike}</option>
@@ -2564,6 +2589,8 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
               </select>
             </label>
             <label class="chk"><input type="checkbox" id="chk-state" ${this._updateState ? "checked" : ""}/> ${t.updateStateLabel}</label>
+          </div>
+          <div class="toolbar" style="margin-top:-4px">
             <button class="btn" id="btn-ignore" ${this._busy || !this._selected.size ? "disabled" : ""}>${t.ignoreSelected} (${this._selected.size})</button>
             <button class="btn danger" id="btn-fix" ${this._busy || !this._selected.size ? "disabled" : ""}>${t.applySelected} (${this._selected.size})</button>
           </div>
@@ -2571,12 +2598,12 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
             <table>
               <thead>
                 <tr>
-                  <th><input type="checkbox" id="chk-all" ${plan.length > 0 && this._selected.size === plan.length ? "checked" : ""} title="${t.selectAllTitle}"/></th>
+                  <th><input type="checkbox" id="chk-all" ${visiblePlan.length > 0 && visibleSelectedCount === visiblePlan.length ? "checked" : ""} title="${t.selectAllTitle}"/></th>
                   <th>${t.colTime}</th><th>${t.colStatistic}</th><th>${t.colModule}</th><th>${t.colDelta}</th><th>${t.colAdjustment}</th>
                 </tr>
               </thead>
               <tbody>
-                ${plan.map((p) => {
+                ${visiblePlan.map((p) => {
                   const key = `${p.statistic_id}|${p.start_ts}`;
                   const checked = this._selected.has(key) ? "checked" : "";
                   return `
@@ -2960,7 +2987,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.6.0-alpha.1")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.6.0-alpha.2")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       ${(() => {
@@ -3031,14 +3058,28 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     });
     const fixBtn = this.shadowRoot.querySelector("#btn-fix");
     if (fixBtn) fixBtn.addEventListener("click", () => this._applyFix());
+    const typeFilter = this.shadowRoot.querySelector("#type-filter-select");
+    if (typeFilter) typeFilter.addEventListener("change", (e) => {
+      this._scanTypeFilter = e.target.value;
+      const allPlan = this._scanResult?.plan || [];
+      const vis = this._scanTypeFilter === "all"
+        ? allPlan
+        : allPlan.filter((p) => (p.anomaly_type || "unknown") === this._scanTypeFilter);
+      this._selected = new Set(vis.map((p) => `${p.statistic_id}|${p.start_ts}`));
+      this._render();
+    });
     const strat = this.shadowRoot.querySelector("#strategy-select");
     if (strat) strat.addEventListener("change", (e) => { this._strategy = e.target.value; });
     const chkState = this.shadowRoot.querySelector("#chk-state");
     if (chkState) chkState.addEventListener("change", (e) => { this._updateState = e.target.checked; });
     const chkAll = this.shadowRoot.querySelector("#chk-all");
     if (chkAll) {
-      const plan = this._scanResult?.plan || [];
-      chkAll.indeterminate = this._selected.size > 0 && this._selected.size < plan.length;
+      const allPlan = this._scanResult?.plan || [];
+      const plan = this._scanTypeFilter === "all"
+        ? allPlan
+        : allPlan.filter((p) => (p.anomaly_type || "unknown") === this._scanTypeFilter);
+      const visSel = plan.filter((p) => this._selected.has(`${p.statistic_id}|${p.start_ts}`)).length;
+      chkAll.indeterminate = visSel > 0 && visSel < plan.length;
       chkAll.addEventListener("change", (e) => {
         if (e.target.checked) {
           this._selected = new Set(plan.map((p) => `${p.statistic_id}|${p.start_ts}`));

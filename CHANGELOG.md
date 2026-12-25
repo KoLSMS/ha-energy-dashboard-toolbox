@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.6.0-alpha.2 (2026-12-25)
+
+### Added
+- **Issue-type filter dropdown in Statistics Cleanup:** Filter scan results by issue type (*All*, *Dropped backwards*, *Brief drop to 0*, *Unusually high value* — with live counts). Selecting a type filters the table and automatically selects **only** those matching rows so different fix strategies can be applied cleanly without manually unchecking rows.
+- Split action buttons onto their own clean row below the filter/strategy toolbar for better readability alongside the new left sidebar.
+
 ## v0.6.0-alpha.1 (2026-12-25)
 
 ### Changed
