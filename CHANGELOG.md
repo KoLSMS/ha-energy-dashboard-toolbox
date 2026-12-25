@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.8.0-beta.10 (2026-12-25)
+
+### Improved
+- **Native-style mobile header & scroll container:**
+  - Replaced `:host { min-height: 100vh; }` with a proper flex scroll container (`height: 100%; overflow-y: auto; overflow-x: hidden;`) matching native Home Assistant panels so the iOS sidebar footer (`Settings`, `Notifications`, profile) isn't affected.
+  - Added a compact 52px sticky mobile header bar (borderless `☰` menu button, Toolbox icon, title, and subtle version line; hides the long desktop subtitle on narrow screens).
+  - Switched the Overview table to `table-layout: auto` with compact column padding on mobile so all 4 columns stay cleanly readable.
+
 ## v0.8.0-beta.9 (2026-12-25)
 
 ### Fixed

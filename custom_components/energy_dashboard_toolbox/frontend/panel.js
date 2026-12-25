@@ -3330,12 +3330,24 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
 
     this.shadowRoot.innerHTML = `
       <style>
-        :host { display: block; padding: 20px; color: var(--primary-text-color); background: var(--primary-background-color); min-height: 100vh; box-sizing: border-box; font-family: var(--paper-font-body1_-_font-family, Roboto, sans-serif); }
+        :host { display: flex; flex-direction: column; height: 100%; padding: 20px; color: var(--primary-text-color); background: var(--primary-background-color); box-sizing: border-box; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; font-family: var(--paper-font-body1_-_font-family, Roboto, sans-serif); }
         header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 16px; }
-        .ha-menu-btn { display: none; align-items: center; justify-content: center; width: 38px; height: 38px; border-radius: 999px; border: 1px solid var(--divider-color); background: var(--card-background-color); color: var(--primary-text-color); cursor: pointer; padding: 0; flex-shrink: 0; }
+        .header-brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+        .header-icon { display: none; width: 28px; height: 28px; border-radius: 7px; background: var(--primary-color); color: var(--text-primary-color, #fff); align-items: center; justify-content: center; flex-shrink: 0; }
+        .header-titles { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-width: 0; }
+        .ha-menu-btn { display: none; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 999px; border: none; background: transparent; color: var(--primary-text-color); cursor: pointer; padding: 0; flex-shrink: 0; }
         .ha-menu-btn:hover { background: var(--secondary-background-color); }
         .ha-menu-btn.show-narrow { display: inline-flex; }
-        @media (max-width: 870px) { .ha-menu-btn { display: inline-flex; } }
+        @media (max-width: 870px) {
+          :host { padding: 0 12px 24px; }
+          header { position: sticky; top: 0; z-index: 20; margin: 0 -12px 12px; padding: calc(6px + env(safe-area-inset-top, 0px)) 12px 6px; min-height: 52px; background: var(--app-header-background-color, var(--card-background-color)); border-bottom: 1px solid var(--divider-color); flex-wrap: nowrap; gap: 6px; }
+          .ha-menu-btn { display: inline-flex; }
+          .header-icon { display: inline-flex; }
+          .header-titles { flex-direction: column; align-items: flex-start; gap: 1px; }
+          h1 { font-size: 18px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: calc(100vw - 110px); }
+          .alpha { font-size: 10px; padding: 1px 6px; background: transparent; color: var(--secondary-text-color); font-weight: 500; letter-spacing: 0.02em; padding-left: 0; }
+          .sub { display: none; }
+        }
         h1 { margin: 0; font-size: 24px; font-weight: 500; }
         .sub { color: var(--secondary-text-color); font-size: 14px; margin: 2px 0 16px; }
         .alpha { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--primary-color); color: var(--text-primary-color, #fff); font-weight: 600; letter-spacing: 0.04em; }
@@ -3353,12 +3365,16 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         .nav-dot { width: 8px; height: 8px; border-radius: 999px; background: var(--primary-color); flex-shrink: 0; }
         .main-content { flex: 1; min-width: 0; }
         @media (max-width: 820px) {
-          .app-shell { flex-direction: column; }
-          .sidebar { position: static; width: 100%; flex-direction: row; flex-wrap: nowrap; overflow-x: auto; gap: 6px; padding: 8px; }
+          .app-shell { flex-direction: column; gap: 12px; }
+          .sidebar { position: static; width: 100%; flex-direction: row; flex-wrap: nowrap; overflow-x: auto; gap: 6px; padding: 6px 8px; }
           .nav-group { flex-direction: row; flex-shrink: 0; gap: 4px; }
           .nav-group-title { display: none; }
           .nav-item { width: auto; white-space: nowrap; border-left: none; border-bottom: 2px solid transparent; padding: 7px 10px; }
           .nav-item.active { border-left-color: transparent; border-bottom-color: var(--primary-color); }
+          .overview-table { table-layout: auto; }
+          .num-col { width: auto; padding-right: 10px; }
+          .status-col { width: auto; }
+          .main-content { width: 100%; }
         }
         .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 16px; }
         .kpi, .card { background: var(--card-background-color); border: 1px solid var(--divider-color); border-radius: 12px; padding: 16px; }
@@ -3440,8 +3456,15 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         <button class="ha-menu-btn ${this._narrow ? "show-narrow" : ""}" id="btn-ha-menu" type="button" aria-label="${this._esc(t.openHaMenu)}" title="${this._esc(t.openHaMenu)}">
           <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M3 6h18v2H3V6zm0 5h18v2H3v-2zm0 5h18v2H3v-2z"/></svg>
         </button>
-        <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.8.0-beta.9")}</span>
+        <div class="header-brand">
+          <span class="header-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M11 21h-1l1-7H7.5c-.58 0-.57-.32-.38-.66l.1-.16L12.92 3h1l-1 7h3.5c.49 0 .56.33.47.51l-.07.15L11 21z"/></svg>
+          </span>
+          <div class="header-titles">
+            <h1>${t.title}</h1>
+            <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.8.0-beta.10")}</span>
+          </div>
+        </div>
       </header>
       <div class="sub">${t.subtitle}</div>
       ${(() => {
