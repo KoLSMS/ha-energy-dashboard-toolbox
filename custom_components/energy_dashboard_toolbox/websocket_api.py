@@ -106,7 +106,11 @@ from .modules.cost_backfill.calculator import (
     validate_price_periods,
 )
 from .modules.cost_backfill.periods import PricePeriod
-from .modules.device_costs.calculator import compute_device_costs, unit_to_kwh
+from .modules.device_costs.calculator import (
+    compute_device_costs,
+    sum_net_deltas,
+    unit_to_kwh,
+)
 from .modules.meter_replace.merger import plan_meter_merge, unit_family
 from .modules.overtracking.analyzer import find_overtracking_hours, kwh_to_unit
 from .modules.spike_cleaner.detector import detect_anomalies
@@ -2125,7 +2129,7 @@ async def ws_device_costs_report(
     for cid in sorted(set(grid_cost_stat_ids)):
         if cid in series_map:
             c_deltas = _filtered_deltas(series_map[cid].points)
-            c_total += sum(v for v in c_deltas.values() if v > 0)
+            c_total += sum_net_deltas(c_deltas)
     if c_total > 0:
         recorded_grid_cost = c_total
 
@@ -2134,7 +2138,7 @@ async def ws_device_costs_report(
     for fid in sorted(set(ext_fee_cost_ids)):
         if fid in series_map:
             bf_deltas = _filtered_deltas(series_map[fid].points)
-            bf_total += sum(v for v in bf_deltas.values() if v > 0)
+            bf_total += sum_net_deltas(bf_deltas)
     if bf_total > 0:
         recorded_base_fee_cost = bf_total
 

@@ -40,6 +40,7 @@ from custom_components.energy_dashboard_toolbox.modules.cost_backfill.calculator
 from custom_components.energy_dashboard_toolbox.modules.cost_backfill.periods import PricePeriod
 from custom_components.energy_dashboard_toolbox.modules.device_costs.calculator import (
     compute_device_costs,
+    sum_net_deltas,
 )
 from custom_components.energy_dashboard_toolbox.modules.meter_replace.merger import (
     plan_meter_merge,
@@ -291,3 +292,10 @@ def test_plan_meter_merge_gap_and_unit_conversion() -> None:
     assert plan.offset == 2.5
     assert plan.shifted_rows[0][1] == 2.5
     assert plan.shifted_rows[1][1] == 3.7
+
+
+def test_sum_net_deltas_handles_drop_and_correction() -> None:
+    # Series: 100 -> 102 -> 0 -> 103 -> 105 (deltas: +2, -102, +103, +2)
+    assert sum_net_deltas({1.0: 2.0, 2.0: -102.0, 3.0: 103.0, 4.0: 2.0}) == 5.0
+    # Series: 100 -> 7102 -> 103 -> 105 (spike + downward correction)
+    assert sum_net_deltas({1.0: 7002.0, 2.0: -6999.0, 3.0: 2.0}) == 5.0

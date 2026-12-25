@@ -20,6 +20,16 @@ def unit_to_kwh(value: float, unit: str | None) -> float:
     return value
 
 
+def sum_net_deltas(deltas: dict[float, float]) -> float:
+    """Return the net change across hourly deltas (including negative corrections/resets).
+
+    Matches Home Assistant's Energy Dashboard (`last_sum - first_sum`) instead of
+    dropping negative deltas, which inflates totals whenever a statistic dips to 0
+    or is corrected downward.
+    """
+    return float(sum(deltas.values()))
+
+
 def _price_for_local_dt(
     local_dt: datetime, periods: list[PricePeriod], flat_price: float | None
 ) -> float:

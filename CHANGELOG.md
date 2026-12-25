@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.8.0-beta.3 (2026-12-25)
+
+### Fixed
+- **Cost Analysis total cost inflation on cost statistics with resets/corrections:**
+  - `ws_device_costs_report` previously summed only positive hourly deltas (`if v > 0`) for recorded grid and base-fee cost statistics. Any brief dip to 0 or downward correction caused totals to jump far above the real Home Assistant Energy Dashboard figure (e.g. `7.586 EUR` instead of `~836 EUR`).
+  - Replaced with `sum_net_deltas()` so negative corrections and resets cancel out cleanly, matching Home Assistant's own `last_sum - first_sum` calculation.
+  - Added unit test `test_sum_net_deltas_handles_drop_and_correction`.
+
 ## v0.8.0-beta.2 (2026-12-25)
 
 ### Improved
