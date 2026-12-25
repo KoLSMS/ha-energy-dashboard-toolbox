@@ -103,6 +103,9 @@ def compute_device_costs(
     recorded_base_fee_cost: float | None = None,
     price_source: str = "none",
     currency: str = "EUR",
+    baseline_device_deltas_kwh: dict[str, dict[float, float]] | None = None,
+    period_days: float | None = None,
+    baseline_days: float | None = None,
 ) -> dict[str, Any]:
     """Compute total cost (incl. base fee) and per-device cost breakdown (excl. base fee)."""
     grid_kwh = 0.0
@@ -146,15 +149,36 @@ def compute_device_costs(
     devices_out: list[dict[str, Any]] = []
     devices_total_kwh = 0.0
     devices_total_cost = 0.0
+    baseline_map = baseline_device_deltas_kwh or {}
+    eff_base_days = float(baseline_days) if baseline_days is not None and baseline_days > 0 else 0.0
+    eff_period_days_hint = float(period_days) if period_days is not None and period_days > 0 else 0.0
 
     for stat_id, deltas in device_deltas_kwh.items():
         dev_kwh = 0.0
         dev_cost = 0.0
+        total_hours = 0
+        active_hours = 0
+        night_hours = 0
+        night_active_hours = 0
+        night_kwh_sum = 0.0
+        peak_kwh = 0.0
         monthly_map: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0])
         for ts, delta in deltas.items():
-            if delta <= 0:
+            if delta < 0:
                 continue
             local_dt = to_local(datetime.fromtimestamp(ts, tz=timezone.utc))
+            total_hours += 1
+            if delta > 0.0005:
+                active_hours += 1
+            if delta > peak_kwh:
+                peak_kwh = delta
+            if 2 <= local_dt.hour < 5:
+                night_hours += 1
+                night_kwh_sum += delta
+                if delta > 0.0005:
+                    night_active_hours += 1
+            if delta <= 0:
+                continue
             d = local_dt.date()
             min_day = d if min_day is None or d < min_day else min_day
             max_day = d if max_day is None or d > max_day else max_day
@@ -168,6 +192,45 @@ def compute_device_costs(
 
         devices_total_kwh += dev_kwh
         devices_total_cost += dev_cost
+        avg_unit_price = (dev_cost / dev_kwh) if dev_kwh > 0 else (eff_flat or 0.0)
+
+        # Determine effective number of days for trend & yearly projection
+        eff_days = eff_period_days_hint
+        if eff_days <= 0 and min_day and max_day:
+            eff_days = float((max_day - min_day).days + 1)
+
+        yearly_est_cost = round((dev_cost / eff_days) * 365.0, 2) if eff_days >= 3 and dev_cost > 0 else None
+
+        # Level 1: Trend vs. previous 90-day baseline (self-comparison, no device label needed)
+        trend_pct: float | None = None
+        trend_monthly_delta_cost: float | None = None
+        if eff_base_days >= 14 and eff_days >= 3 and stat_id in baseline_map:
+            base_kwh = sum(v for v in baseline_map[stat_id].values() if v > 0)
+            if base_kwh >= 0.05:
+                cur_daily = dev_kwh / eff_days
+                base_daily = base_kwh / eff_base_days
+                if base_daily > 0:
+                    trend_pct = round(((cur_daily - base_daily) / base_daily) * 100.0, 1)
+                    trend_monthly_delta_cost = round((cur_daily - base_daily) * 30.0 * avg_unit_price, 2)
+
+        # Level 2: Behavior pattern from hourly load profile (no guessing from names)
+        pattern: str | None = None
+        night_standby_yearly_cost: float | None = None
+        if total_hours >= 24 and dev_kwh >= 0.05:
+            active_ratio = active_hours / total_hours
+            if active_ratio >= 0.90:
+                pattern = "always_on"
+            elif night_hours >= 12:
+                avg_night_kwh = night_kwh_sum / night_hours
+                night_active_ratio = night_active_hours / night_hours
+                if (
+                    night_active_ratio >= 0.70
+                    and 0.001 <= avg_night_kwh <= 0.025
+                    and peak_kwh >= 0.03
+                ):
+                    pattern = "night_standby"
+                    night_standby_yearly_cost = round(avg_night_kwh * 24.0 * 365.0 * avg_unit_price, 2)
+
         monthly_rows = [
             {
                 "month": m_key,
@@ -181,6 +244,11 @@ def compute_device_costs(
                 "statistic_id": stat_id,
                 "kwh": round(dev_kwh, 3),
                 "cost": round(dev_cost, 2),
+                "yearly_est_cost": yearly_est_cost,
+                "trend_pct": trend_pct,
+                "trend_monthly_delta_cost": trend_monthly_delta_cost,
+                "pattern": pattern,
+                "night_standby_yearly_cost": night_standby_yearly_cost,
                 "monthly": monthly_rows,
             }
         )
@@ -192,6 +260,39 @@ def compute_device_costs(
             if devices_total_cost > 0
             else 0.0
         )
+
+    always_on_rows = [r for r in devices_out if r.get("pattern") == "always_on"]
+    always_on_yearly_cost = round(
+        sum(float(r.get("yearly_est_cost") or 0.0) for r in always_on_rows), 2
+    )
+    night_standby_devices = sorted(
+        [
+            {
+                "statistic_id": r["statistic_id"],
+                "yearly_cost": float(r.get("night_standby_yearly_cost") or 0.0),
+            }
+            for r in devices_out
+            if r.get("pattern") == "night_standby" and (r.get("night_standby_yearly_cost") or 0.0) >= 1.0
+        ],
+        key=lambda x: x["yearly_cost"],
+        reverse=True,
+    )[:5]
+    trend_alerts = sorted(
+        [
+            {
+                "statistic_id": r["statistic_id"],
+                "trend_pct": float(r["trend_pct"]),
+                "monthly_delta_cost": float(r["trend_monthly_delta_cost"]),
+            }
+            for r in devices_out
+            if r.get("trend_pct") is not None
+            and r.get("trend_monthly_delta_cost") is not None
+            and float(r["trend_pct"]) >= 25.0
+            and float(r["trend_monthly_delta_cost"]) >= 1.0
+        ],
+        key=lambda x: x["monthly_delta_cost"],
+        reverse=True,
+    )[:5]
 
     base_fee_cost = (
         recorded_base_fee_cost
@@ -215,4 +316,10 @@ def compute_device_costs(
         "devices_total_kwh": round(devices_total_kwh, 3),
         "devices_total_cost": round(devices_total_cost, 2),
         "devices": devices_out,
+        "insights": {
+            "always_on_count": len(always_on_rows),
+            "always_on_yearly_cost": always_on_yearly_cost,
+            "night_standby_devices": night_standby_devices,
+            "trend_alerts": trend_alerts,
+        },
     }

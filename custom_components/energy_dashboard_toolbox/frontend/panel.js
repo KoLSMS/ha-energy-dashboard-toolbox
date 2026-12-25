@@ -3,32 +3,32 @@
 const WHATS_NEW_STORAGE_KEY = "energy_dashboard_toolbox_seen_whats_new";
 // Only bump `id` for major feature updates (not small bugfixes) so users aren't spammed.
 const WHATS_NEW = {
-  id: "0.8.0",
+  id: "0.9.0",
   en: {
-    title: "What's new in v0.8.0",
-    subtitle: "The biggest improvements since the last update:",
+    title: "What's new in v0.9.0",
+    subtitle: "Smart trends & saving tips in Cost Analysis:",
     items: [
-      "New Meter Replacement tool: seamlessly carry over history from an old or broken meter/plug to its replacement (with backup, overlap guard, and swap button).",
-      "Grouped left sidebar navigation with live badges for open hints.",
-      "Cost Analysis now matches the Energy Dashboard on resets/corrections and recognizes external Energy Base Fee sensors.",
-      "Statistics Cleanup refreshes immediately after fixing and respects the active Type filter.",
+      "Automatic trend comparison against each device's own 90-day average (no manual device labels required).",
+      "Automatic pattern detection: spots always-on devices and night-time standby load purely from hourly usage.",
+      "New Insights & Saving Tips box with projected yearly base-load cost and standout alerts.",
+      "Native-style mobile header with Home Assistant menu button and clean responsive layout.",
     ],
-    ctaTab: "meter_replace",
-    ctaLabel: "Open Meter Replacement →",
+    ctaTab: "device_costs",
+    ctaLabel: "Open Cost Analysis →",
     closeLabel: "Got it",
     reopenTitle: "What's new",
   },
   de: {
-    title: "Was ist neu in v0.8.0",
-    subtitle: "Die wichtigsten Neuerungen seit dem letzten Update:",
+    title: "Was ist neu in v0.9.0",
+    subtitle: "Schlaue Trends & Spar-Tipps in der Kostenauswertung:",
     items: [
-      "Neuer Zählerwechsel: Überträgt den Verlauf eines alten oder defekten Zählers / einer Steckdose nahtlos in den neuen Sensor (mit Backup, Überschneidungsschutz und Tauschen-Button).",
-      "Neue, gruppierte Seitenleiste mit Live-Badges für offene Hinweise.",
-      "Kostenauswertung rechnet bei Korrekturen/Resets exakt wie das Energiedashboard und erkennt externe Grundgebühr-Sensoren.",
-      "Statistik-Bereinigung aktualisiert sich sofort nach der Korrektur und beachtet den gewählten Typ-Filter.",
+      "Automatischer Trendvergleich gegen den eigenen 90-Tage-Schnitt jedes Geräts – ganz ohne manuelle Kategorisierung.",
+      "Automatische Mustererkennung: erkennt Dauerläufer und Nacht-Standby rein am Stundenverlauf.",
+      "Neue Box „Hinweise & Spar-Tipps“ mit Jahreshochrechnung für deine Grundlast und echten Auffälligkeiten.",
+      "Nativer mobiler Header mit Home-Assistant-Menübutton und optimierter Smartphone-Ansicht.",
     ],
-    ctaTab: "meter_replace",
-    ctaLabel: "Zählerwechsel öffnen →",
+    ctaTab: "device_costs",
+    ctaLabel: "Kostenauswertung öffnen →",
     closeLabel: "Verstanden",
     reopenTitle: "Was ist neu",
   },
@@ -349,6 +349,14 @@ const STRINGS = {
     dcColCost: "Cost",
     dcColShare: "Share",
     dcEmpty: "No device consumption data found for the selected period.",
+    dcPatternAlwaysOn: "Always-on",
+    dcPatternNightStandby: "Night standby",
+    dcYearlyEst: "est. {v}/yr",
+    dcInsightsTitle: "Insights & Saving Tips",
+    dcInsightAlwaysOn: "Always-on base load ({n} device(s)): projected ~{v}/year.",
+    dcInsightTrend: "{name} is {pct}% above its own 90-day average (~+{delta}/month).",
+    dcInsightNight: "Night-time standby detected (02:00–05:00): {list}.",
+    dcInsightNone: "No unusual trends or night-time standby load detected for this period.",
     dcLoading: "Calculating device costs...",
     dcTipsSoon: "Planned: helpful saving tips (e.g. standby hogs & high-tariff usage) will appear here in a future update.",
     feeTitle: "Base Fees",
@@ -717,6 +725,14 @@ const STRINGS = {
     dcColCost: "Kosten",
     dcColShare: "Anteil",
     dcEmpty: "Für den gewählten Zeitraum wurden keine Verbrauchsdaten für Einzelgeräte gefunden.",
+    dcPatternAlwaysOn: "Dauerläufer",
+    dcPatternNightStandby: "Nacht-Standby",
+    dcYearlyEst: "ca. {v}/Jahr",
+    dcInsightsTitle: "Hinweise & Spar-Tipps",
+    dcInsightAlwaysOn: "Grundlast durch Dauerläufer ({n} Gerät(e)): hochgerechnet ca. {v}/Jahr.",
+    dcInsightTrend: "{name} liegt {pct} % über dem eigenen 90-Tage-Schnitt (ca. +{delta}/Monat).",
+    dcInsightNight: "Nacht-Standby erkannt (02:00–05:00 Uhr): {list}.",
+    dcInsightNone: "Für diesen Zeitraum wurden keine auffälligen Trends oder Nacht-Standby-Verbräuche erkannt.",
     dcLoading: "Gerätekosten werden berechnet...",
     dcTipsSoon: "Geplant: Hier erscheinen künftig praktische Spar-Tipps (z. B. Dauerverbraucher oder Hochtarif-Nutzung).",
     feeTitle: "Grundgebühren",
@@ -2373,7 +2389,17 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
                         <td class="expand-col">
                           ${canExpand ? `<button class="expand-btn" data-dc-toggle="${this._esc(d.statistic_id)}" aria-expanded="${expanded}" title="Details">${expanded ? "▾" : "▸"}</button>` : ""}
                         </td>
-                        <td>${d.is_untracked ? `<em>${this._esc(t.dcUntrackedRow)}</em>` : this._sensorCell(d.statistic_id)}</td>
+                        <td>${d.is_untracked
+                          ? `<em>${this._esc(t.dcUntrackedRow)}</em>`
+                          : `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px">
+                              ${this._sensorCell(d.statistic_id)}
+                              ${d.pattern === "always_on" ? `<span class="badge info" style="font-size:10px">${this._esc(t.dcPatternAlwaysOn)}</span>` : ""}
+                              ${d.pattern === "night_standby" ? `<span class="badge warn" style="font-size:10px">${this._esc(t.dcPatternNightStandby)}</span>` : ""}
+                              ${d.trend_pct !== null && d.trend_pct !== undefined && Math.abs(Number(d.trend_pct)) >= 15
+                                ? `<span class="badge ${Number(d.trend_pct) >= 25 ? "warn" : Number(d.trend_pct) <= -15 ? "ok" : "muted-b"}" style="font-size:10px">${Number(d.trend_pct) > 0 ? "+" : ""}${Number(d.trend_pct).toLocaleString(lang, { maximumFractionDigits: 0 })} %</span>`
+                                : ""}
+                              ${d.yearly_est_cost ? `<span class="muted" style="font-size:11px">${this._esc(t.dcYearlyEst.replace("{v}", fmtMoney(d.yearly_est_cost)))}</span>` : ""}
+                            </div>`}</td>
                         <td class="mono num-col">${this._esc(fmtKwh(d.kwh))}</td>
                         <td>
                           <div style="display:flex;align-items:center;gap:8px">
@@ -2413,7 +2439,36 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
               </table>
             </div>
           `}
-        <div class="muted" style="font-size:12px;margin-top:14px">${this._esc(t.dcTipsSoon)}</div>
+        ${(() => {
+          const ins = rep?.insights;
+          if (!ins) return "";
+          const bullets = [];
+          if (ins.always_on_count > 0 && ins.always_on_yearly_cost > 0) {
+            bullets.push(t.dcInsightAlwaysOn
+              .replace("{n}", String(ins.always_on_count))
+              .replace("{v}", fmtMoney(ins.always_on_yearly_cost)));
+          }
+          for (const al of (ins.trend_alerts || [])) {
+            bullets.push(t.dcInsightTrend
+              .replace("{name}", this._sensorName(al.statistic_id))
+              .replace("{pct}", Number(al.trend_pct).toLocaleString(lang, { maximumFractionDigits: 0 }))
+              .replace("{delta}", fmtMoney(al.monthly_delta_cost)));
+          }
+          if ((ins.night_standby_devices || []).length > 0) {
+            const listStr = ins.night_standby_devices
+              .map((x) => `${this._sensorName(x.statistic_id)} (~${fmtMoney(x.yearly_cost)}/${lang.startsWith("de") ? "Jahr" : "yr"})`)
+              .join(", ");
+            bullets.push(t.dcInsightNight.replace("{list}", listStr));
+          }
+          return `
+            <div class="note-box" style="margin:16px 0 0">
+              <div style="font-weight:500;margin-bottom:6px">${this._esc(t.dcInsightsTitle)}</div>
+              ${bullets.length
+                ? `<ul style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px">${bullets.map((b) => `<li>${this._esc(b)}</li>`).join("")}</ul>`
+                : `<div class="muted">${this._esc(t.dcInsightNone)}</div>`}
+            </div>
+          `;
+        })()}
       </div>
     `;
   }
@@ -3468,7 +3523,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.8.0-beta.11")}</span>
+            <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.9.0-beta.1")}</span>
           </div>
         </div>
       </header>

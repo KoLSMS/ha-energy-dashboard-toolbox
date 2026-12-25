@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.9.0-beta.1 (2026-12-25)
+
+### Added
+- **Smart trends & behavior-based saving tips in Cost Analysis (no manual device labels required):**
+  - **Level 1 — Self-comparison trend:** Compares each device's daily average against its own previous 90-day baseline (shows subtle `+X %` / `-X %` badges and projected yearly cost `~XX EUR/yr`).
+  - **Level 2 — Hourly pattern detection:** Automatically identifies **Always-on / Dauerläufer** base-load devices (≥ 90 % active hours) and **Night standby / Nacht-Standby** load (02:00–05:00) purely from hourly statistics — never guessing from device names.
+  - Replaced the placeholder text below the Cost Analysis table with a live **Insights & Saving Tips** box summarizing base-load yearly cost, significant trend increases (`≥ +25 %` and `≥ +1 EUR/month`), and night-time standby devices.
+  - Added unit test `test_compute_device_costs_insights_and_trends`.
+- Updated the **What's New** splash dialog to **`v0.9.0`** with a direct shortcut to **Cost Analysis**.
+
 ## v0.8.0-beta.11 (2026-12-25)
 
 ### Fixed

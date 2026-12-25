@@ -2107,9 +2107,13 @@ async def ws_device_costs_report(
         )
         return
 
-    fetch_start = start_dt - timedelta(hours=1) if start_dt is not None else None
+    baseline_days = 90.0 if start_dt is not None else 0.0
+    baseline_start_dt = start_dt - timedelta(days=90) if start_dt is not None else None
+    fetch_start = baseline_start_dt - timedelta(hours=1) if baseline_start_dt is not None else None
     min_delta_ts = start_dt.timestamp() if start_dt is not None else None
+    min_base_ts = baseline_start_dt.timestamp() if baseline_start_dt is not None else None
     max_delta_ts = end_dt.timestamp()
+    period_days = max(1.0, (max_delta_ts - min_delta_ts) / 86400.0) if min_delta_ts is not None else None
     series_map = await async_load_statistics_series(
         hass, all_ids, start_time=fetch_start, end_time=end_dt, table=TABLE_STATISTICS
     )
@@ -2120,6 +2124,16 @@ async def ws_device_costs_report(
             ts: val
             for ts, val in raw.items()
             if (min_delta_ts is None or ts >= min_delta_ts) and ts < max_delta_ts
+        }
+
+    def _baseline_deltas(points) -> dict[float, float]:
+        if min_base_ts is None or min_delta_ts is None:
+            return {}
+        raw = _series_to_deltas(points)
+        return {
+            ts: val
+            for ts, val in raw.items()
+            if min_base_ts <= ts < min_delta_ts
         }
 
     grid_deltas_kwh: dict[float, float] = {}
@@ -2150,12 +2164,18 @@ async def ws_device_costs_report(
         recorded_base_fee_cost = bf_total
 
     dev_deltas_kwh: dict[str, dict[float, float]] = {}
+    baseline_dev_deltas_kwh: dict[str, dict[float, float]] = {}
     for did in device_ids:
         if did not in series_map:
             continue
         s = series_map[did]
         raw = _filtered_deltas(s.points)
         dev_deltas_kwh[did] = {ts: unit_to_kwh(val, s.unit_of_measurement) for ts, val in raw.items()}
+        if baseline_start_dt is not None:
+            braw = _baseline_deltas(s.points)
+            baseline_dev_deltas_kwh[did] = {
+                ts: unit_to_kwh(val, s.unit_of_measurement) for ts, val in braw.items()
+            }
 
     report = compute_device_costs(
         grid_deltas_kwh=grid_deltas_kwh,
@@ -2168,6 +2188,9 @@ async def ws_device_costs_report(
         recorded_base_fee_cost=recorded_base_fee_cost,
         price_source=price_source,
         currency=hass.config.currency or "EUR",
+        baseline_device_deltas_kwh=baseline_dev_deltas_kwh or None,
+        period_days=period_days,
+        baseline_days=baseline_days if baseline_dev_deltas_kwh else None,
     )
     report["range_key"] = range_key
     connection.send_result(msg["id"], report)

@@ -299,3 +299,46 @@ def test_sum_net_deltas_handles_drop_and_correction() -> None:
     assert sum_net_deltas({1.0: 2.0, 2.0: -102.0, 3.0: 103.0, 4.0: 2.0}) == 5.0
     # Series: 100 -> 7102 -> 103 -> 105 (spike + downward correction)
     assert sum_net_deltas({1.0: 7002.0, 2.0: -6999.0, 3.0: 2.0}) == 5.0
+
+
+def test_compute_device_costs_insights_and_trends() -> None:
+    base_ts = datetime(2026, 2, 1, 0, 0, tzinfo=timezone.utc).timestamp()
+    # 48 hours of steady load -> always_on + rising trend vs. 90-day baseline
+    router_deltas = {base_ts + i * 3600.0: 0.05 for i in range(48)}
+    # 48 hours with low night standby (02:00-04:00) and daytime peak
+    tv_deltas = {}
+    for i in range(48):
+        h = i % 24
+        tv_deltas[base_ts + i * 3600.0] = 0.01 if 2 <= h < 5 else (0.20 if h == 20 else 0.0)
+    report = compute_device_costs(
+        grid_deltas_kwh=router_deltas,
+        device_deltas_kwh={"sensor.router": router_deltas, "sensor.tv": tv_deltas},
+        price_periods=[],
+        flat_price=0.40,
+        base_fee_configs=[],
+        to_local=lambda dt: dt,
+        currency="EUR",
+        baseline_device_deltas_kwh={"sensor.router": {base_ts - 86400.0: 45.0}},  # 0.5 kWh/day vs 1.2 kWh/day
+        period_days=2.0,  # kept < 3 only for edge guard test -> test with 10 days below
+        baseline_days=90.0,
+    )
+    by_id = {d["statistic_id"]: d for d in report["devices"]}
+    assert by_id["sensor.router"]["pattern"] == "always_on"
+    assert by_id["sensor.tv"]["pattern"] is None  # only 6 night hours < 12 threshold
+
+    report2 = compute_device_costs(
+        grid_deltas_kwh=router_deltas,
+        device_deltas_kwh={"sensor.router": router_deltas},
+        price_periods=[],
+        flat_price=0.40,
+        base_fee_configs=[],
+        to_local=lambda dt: dt,
+        currency="EUR",
+        baseline_device_deltas_kwh={"sensor.router": {base_ts - 86400.0: 10.0}},
+        period_days=3.0,
+        baseline_days=90.0,
+    )
+    r_dev = report2["devices"][0]
+    assert r_dev["trend_pct"] is not None and r_dev["trend_pct"] > 500.0
+    assert report2["insights"]["always_on_count"] == 1
+    assert len(report2["insights"]["trend_alerts"]) == 1
