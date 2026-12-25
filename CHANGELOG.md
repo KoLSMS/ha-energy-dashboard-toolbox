@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.8.0-beta.8 (2026-12-25)
+
+### Added
+- **Affected sensors column (`Betroffen` / `Affected`) in Overview table:**
+  - Clearly distinguishes configured sensors (`Sensoren`) from distinct sensors with open issues (`Betroffen`) across every Energy Dashboard category and the **Over-tracking** balance row.
+  - Added `affected_sensors` to `overtracking_summary` in `websocket_api.py`.
+
 ## v0.8.0-beta.7 (2026-12-25)
 
 ### Improved

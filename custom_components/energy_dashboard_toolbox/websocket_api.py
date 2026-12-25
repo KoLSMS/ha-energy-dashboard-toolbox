@@ -366,6 +366,13 @@ async def ws_overview(
             "overtracking_summary": {
                 "scanned_at": over_scan.get("scanned_at") if over_scan else None,
                 "count": over_count,
+                "affected_sensors": len(
+                    {
+                        str(i.get("top_device_id"))
+                        for i in ((over_scan or {}).get("items") or [])
+                        if isinstance(i, dict) and i.get("top_device_id")
+                    }
+                ),
             },
             "unlinked_base_fees": unlinked_fees,
         },

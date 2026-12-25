@@ -68,6 +68,7 @@ const STRINGS = {
     healthTitle: "Energy Dashboard Overview",
     colCategory: "Category",
     colCount: "Sensors",
+    colAffected: "Affected",
     colStatistic: "Sensor",
     colUnit: "Unit",
     colCost: "Cost Tracking",
@@ -434,6 +435,7 @@ const STRINGS = {
     healthTitle: "Energiedashboard-Übersicht",
     colCategory: "Kategorie",
     colCount: "Sensoren",
+    colAffected: "Betroffen",
     colStatistic: "Sensor",
     colUnit: "Einheit",
     colCost: "Kostenerfassung",
@@ -2799,6 +2801,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
                 <th class="expand-col"></th>
                 <th>${t.colCategory}</th>
                 <th class="num-col">${t.colCount}</th>
+                <th class="num-col">${t.colAffected}</th>
                 <th class="status-col">${t.colStatus}</th>
               </tr>
             </thead>
@@ -2810,6 +2813,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
                 const isExpanded = items.length > 0 && this._expandedCategories.has(cat);
                 const showCost = !cat.startsWith("device_consumption");
                 const catAnomalies = items.reduce((acc, i) => acc + Number(byStat[i.statistic_id] || 0), 0);
+                const affectedCount = items.filter((i) => Number(byStat[i.statistic_id] || 0) > 0).length;
                 const hasWarn = items.some((i) => i.status === "warning") || catAnomalies > 0;
                 const hasInfo = items.some((i) => i.status === "info");
                 const badgeClass = items.length === 0 ? "muted-b" : hasWarn ? "warn" : hasInfo ? "info" : "ok";
@@ -2826,13 +2830,14 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
                   </td>
                   <td>${this._esc(t.categories[cat] || cat)}</td>
                   <td class="mono num-col">${items.length}</td>
+                  <td class="mono num-col" style="${affectedCount > 0 ? "color:#ff9800;font-weight:600" : ""}">${items.length === 0 ? "—" : affectedCount}</td>
                   <td class="status-col">${catAnomalies > 0
                     ? `<button class="badge-btn warn" data-goto-cleanup="1">${this._esc(badgeText)}</button>`
                     : `<span class="badge ${badgeClass}">${this._esc(badgeText)}</span>`}</td>
                 </tr>
                 ${isExpanded ? `
                 <tr class="details-row">
-                  <td colspan="4">
+                  <td colspan="5">
                     <div class="details-box overview-details">
                       <table class="details-table overview-subtable">
                         <thead>
@@ -2868,11 +2873,14 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
                 </tr>` : ""}`;
               }).join("")}
               ${(() => {
-                const otSummary = this._overview?.overtracking_summary || { scanned_at: null, count: 0 };
+                const otSummary = this._overview?.overtracking_summary || { scanned_at: null, count: 0, affected_sensors: 0 };
                 const otCount = Number(otSummary.count || 0);
                 const otScanned = Boolean(otSummary.scanned_at);
                 const otExpanded = otCount > 0 && this._otExpandedInOverview;
                 const otItems = (this._otScan && Array.isArray(this._otScan.items)) ? this._otScan.items : null;
+                const otAffected = otItems !== null
+                  ? new Set(otItems.map((it) => it.top_device_id).filter(Boolean)).size
+                  : Number(otSummary.affected_sensors || 0);
                 const otBadgeClass = !otScanned ? "muted-b" : otCount > 0 ? "warn" : "ok";
                 const otBadgeText = !otScanned ? t.otNotScanned
                   : otCount === 1 ? t.issuesCountOne
@@ -2886,13 +2894,14 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
                   </td>
                   <td>${this._esc(t.otOverviewRow)}</td>
                   <td class="mono num-col">—</td>
+                  <td class="mono num-col" style="${otAffected > 0 ? "color:#ff9800;font-weight:600" : ""}">${!otScanned ? "—" : otAffected}</td>
                   <td class="status-col">${otCount > 0
                     ? `<button class="badge-btn warn" data-goto-ot="1">${this._esc(otBadgeText)}</button>`
                     : `<span class="badge ${otBadgeClass}">${this._esc(otBadgeText)}</span>`}</td>
                 </tr>
                 ${otExpanded ? `
                 <tr class="details-row">
-                  <td colspan="4">
+                  <td colspan="5">
                     <div class="details-box overview-details">
                       ${otItems === null ? `<div class="muted">${t.loadingDetails}</div>` : `
                         <table class="details-table">
@@ -3415,7 +3424,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.8.0-beta.7")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.8.0-beta.8")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       ${(() => {
