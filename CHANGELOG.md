@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.8.0-beta.9 (2026-12-25)
+
+### Fixed
+- **Mobile Home Assistant sidebar navigation:**
+  - Added the standard Home Assistant menu button (`☰`) to the panel header on narrow/mobile viewports (and wired `set narrow` + `hass-toggle-menu`), so users can always open the Home Assistant sidebar and navigate back in the companion app or on phones.
+
 ## v0.8.0-beta.8 (2026-12-25)
 
 ### Added

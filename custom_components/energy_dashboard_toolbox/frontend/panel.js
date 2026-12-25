@@ -38,6 +38,7 @@ const STRINGS = {
   en: {
     title: "Energy Dashboard Toolbox",
     subtitle: "All-in-one toolkit for the Home Assistant Energy Dashboard & Long-Term Statistics",
+    openHaMenu: "Open Home Assistant menu",
     alphaBadge: "BETA",
     tabs: {
       overview: "Overview",
@@ -405,6 +406,7 @@ const STRINGS = {
   de: {
     title: "Energy Dashboard Toolbox",
     subtitle: "Zentraler Werkzeugkasten für das Home-Assistant-Energiedashboard & Langzeitstatistiken",
+    openHaMenu: "Home-Assistant-Menü öffnen",
     alphaBadge: "BETA",
     tabs: {
       overview: "Übersicht",
@@ -844,6 +846,14 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this._hass = hass;
     if (first) {
       this._loadOverview();
+    }
+  }
+
+  set narrow(narrow) {
+    const val = Boolean(narrow);
+    if (this._narrow !== val) {
+      this._narrow = val;
+      if (this._hass) this._render();
     }
   }
 
@@ -3321,7 +3331,11 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this.shadowRoot.innerHTML = `
       <style>
         :host { display: block; padding: 20px; color: var(--primary-text-color); background: var(--primary-background-color); min-height: 100vh; box-sizing: border-box; font-family: var(--paper-font-body1_-_font-family, Roboto, sans-serif); }
-        header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; margin-bottom: 16px; }
+        header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 16px; }
+        .ha-menu-btn { display: none; align-items: center; justify-content: center; width: 38px; height: 38px; border-radius: 999px; border: 1px solid var(--divider-color); background: var(--card-background-color); color: var(--primary-text-color); cursor: pointer; padding: 0; flex-shrink: 0; }
+        .ha-menu-btn:hover { background: var(--secondary-background-color); }
+        .ha-menu-btn.show-narrow { display: inline-flex; }
+        @media (max-width: 870px) { .ha-menu-btn { display: inline-flex; } }
         h1 { margin: 0; font-size: 24px; font-weight: 500; }
         .sub { color: var(--secondary-text-color); font-size: 14px; margin: 2px 0 16px; }
         .alpha { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--primary-color); color: var(--text-primary-color, #fff); font-weight: 600; letter-spacing: 0.04em; }
@@ -3423,8 +3437,11 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         .modal-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
       </style>
       <header>
+        <button class="ha-menu-btn ${this._narrow ? "show-narrow" : ""}" id="btn-ha-menu" type="button" aria-label="${this._esc(t.openHaMenu)}" title="${this._esc(t.openHaMenu)}">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M3 6h18v2H3V6zm0 5h18v2H3v-2zm0 5h18v2H3v-2z"/></svg>
+        </button>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.8.0-beta.8")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.8.0-beta.9")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       ${(() => {
@@ -3490,6 +3507,10 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         this._render();
       }
     };
+    const haMenuBtn = this.shadowRoot.querySelector("#btn-ha-menu");
+    if (haMenuBtn) haMenuBtn.addEventListener("click", () => {
+      this.dispatchEvent(new CustomEvent("hass-toggle-menu", { bubbles: true, composed: true }));
+    });
     const wnOpen = this.shadowRoot.querySelector("#btn-whats-new-open");
     if (wnOpen) wnOpen.addEventListener("click", () => {
       try { window.localStorage.setItem(WHATS_NEW_STORAGE_KEY, WHATS_NEW.id); } catch { /* ignore */ }
