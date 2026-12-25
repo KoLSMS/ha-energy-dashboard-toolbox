@@ -116,6 +116,10 @@ const STRINGS = {
     mrOldStillLinked: "Note: The old sensor is still configured in your Energy Dashboard. After merging, replace it with the new sensor in your Energy Dashboard settings.",
     mrSameError: "Old and new sensor must be different.",
     mrUnitError: "Incompatible units ({u1} vs. {u2}). Choose two energy or two volume sensors.",
+    mrNoOldStats: "No long-term statistics found for the old sensor.",
+    mrNoNewStats: "No long-term statistics found for the new sensor.",
+    mrNoDataBefore: "The old sensor has no data before the new sensor started. Did you maybe swap old and new sensor?",
+    mrSwapBtn: "Swap sensors",
     mrConfirm: "Copy {copied} hour(s) from the old sensor into the new sensor and shift {shifted} existing hour(s) by +{offset} {unit}? A statistics backup will be saved first. The old sensor itself stays untouched.",
     mrDone: "Merged {copied} hour(s) and shifted {shifted} hour(s) (+{offset} {unit}). Backup: {id}",
     mrNoSources: "No energy or volume statistics found yet.",
@@ -477,6 +481,10 @@ const STRINGS = {
     mrOldStillLinked: "Hinweis: Der alte Sensor ist noch im Energiedashboard eingetragen. Ersetze ihn nach der Übernahme in den Energiedashboard-Einstellungen durch den neuen Sensor.",
     mrSameError: "Alter und neuer Sensor müssen unterschiedlich sein.",
     mrUnitError: "Unvereinbare Einheiten ({u1} vs. {u2}). Bitte zwei Energie- oder zwei Volumensensoren wählen.",
+    mrNoOldStats: "Für den alten Sensor wurden keine Langzeitstatistiken gefunden.",
+    mrNoNewStats: "Für den neuen Sensor wurden keine Langzeitstatistiken gefunden.",
+    mrNoDataBefore: "Der alte Sensor hat keine Daten vor dem Start des neuen Sensors. Vielleicht sind Quelle und Ziel vertauscht?",
+    mrSwapBtn: "Sensoren tauschen",
     mrConfirm: "{copied} Stunde(n) vom alten in den neuen Sensor kopieren und {shifted} vorhandene Stunde(n) um +{offset} {unit} anheben? Vorher wird automatisch ein Statistik-Backup abgelegt. Der alte Sensor selbst bleibt unverändert.",
     mrDone: "{copied} Stunde(n) übernommen und {shifted} Stunde(n) verschoben (+{offset} {unit}). Backup: {id}",
     mrNoSources: "Noch keine Energie- oder Volumenstatistiken gefunden.",
@@ -751,6 +759,8 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this._mrPreview = null;
     this._mrDoneInfo = null;
     this._mrOverlapAck = false;
+    this._mrError = null;
+    this._mrErrorCanSwap = false;
     this._backups = [];
     this._expandedBackups = new Set();
     this._expandedCategories = new Set();
@@ -1175,22 +1185,59 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this._render();
   }
 
+  _formatMeterReplaceError(rawMsg, t) {
+    const msg = String(rawMsg || "");
+    if (msg.includes("no data before the new sensor started")) {
+      return { text: t.mrNoDataBefore, canSwap: true };
+    }
+    if (msg.includes("must be different")) {
+      return { text: t.mrSameError, canSwap: false };
+    }
+    if (msg.includes("old sensor")) {
+      return { text: t.mrNoOldStats, canSwap: false };
+    }
+    if (msg.includes("new sensor")) {
+      return { text: t.mrNoNewStats, canSwap: false };
+    }
+    return { text: msg, canSwap: false };
+  }
+
+  _swapMeterReplaceSensors() {
+    const prevOld = this._mrOldId;
+    this._mrOldId = this._mrNewId;
+    this._mrNewId = prevOld;
+    this._mrPreview = null;
+    this._mrDoneInfo = null;
+    this._mrOverlapAck = false;
+    this._mrError = null;
+    this._mrErrorCanSwap = false;
+    this._render();
+  }
+
   async _runMeterReplacePreview() {
     const t = this._t();
     if (!this._mrOldId || !this._mrNewId) return;
     if (this._mrOldId === this._mrNewId) {
-      this._showToast(t.mrSameError, true);
+      this._mrPreview = null;
+      this._mrError = t.mrSameError;
+      this._mrErrorCanSwap = false;
+      this._render();
       return;
     }
     const oldMeta = this._mrSources.find((s) => s.statistic_id === this._mrOldId);
     const newMeta = this._mrSources.find((s) => s.statistic_id === this._mrNewId);
     if (oldMeta && newMeta && oldMeta.family !== newMeta.family) {
-      this._showToast(t.mrUnitError.replace("{u1}", oldMeta.unit).replace("{u2}", newMeta.unit), true);
+      this._mrPreview = null;
+      this._mrError = t.mrUnitError.replace("{u1}", oldMeta.unit).replace("{u2}", newMeta.unit);
+      this._mrErrorCanSwap = false;
+      this._render();
       return;
     }
     this._busy = true;
     this._mrDoneInfo = null;
     this._mrOverlapAck = false;
+    this._mrError = null;
+    this._mrErrorCanSwap = false;
     this._render();
     try {
       this._mrPreview = await this._hass.callWS({
@@ -1200,7 +1247,9 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       });
     } catch (err) {
       this._mrPreview = null;
-      this._showToast(err.message || String(err), true);
+      const mapped = this._formatMeterReplaceError(err?.message || String(err), t);
+      this._mrError = mapped.text;
+      this._mrErrorCanSwap = mapped.canSwap;
     } finally {
       this._busy = false;
       this._render();
@@ -1220,6 +1269,8 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       .replace("{unit}", p.new_unit || "");
     if (!window.confirm(msg)) return;
     this._busy = true;
+    this._mrError = null;
+    this._mrErrorCanSwap = false;
     this._render();
     try {
       const res = await this._hass.callWS({
@@ -1240,7 +1291,9 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       );
       await this._loadOverview();
     } catch (err) {
-      this._showToast(err.message || String(err), true);
+      const mapped = this._formatMeterReplaceError(err?.message || String(err), t);
+      this._mrError = mapped.text;
+      this._mrErrorCanSwap = mapped.canSwap;
     } finally {
       this._busy = false;
       this._render();
@@ -1295,8 +1348,20 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
             </div>
             <div class="toolbar">
               <button class="btn primary" id="btn-mr-preview" ${canPreview ? "" : "disabled"}>${t.mrPreviewBtn}</button>
+              ${(this._mrOldId || this._mrNewId) ? `<button class="btn" id="btn-mr-swap" ${this._busy ? "disabled" : ""}>⇄ ${this._esc(t.mrSwapBtn)}</button>` : ""}
               ${p ? `<button class="btn danger" id="btn-mr-apply" ${canApply ? "" : "disabled"}>${t.mrApplyBtn}</button>` : ""}
             </div>
+
+            ${this._mrError ? `
+              <div class="preview-box error" style="margin-top:8px">
+                <div>${this._esc(this._mrError)}</div>
+                ${this._mrErrorCanSwap ? `
+                  <div class="header-actions" style="margin-top:8px">
+                    <button class="btn" id="btn-mr-swap-err">⇄ ${this._esc(t.mrSwapBtn)}</button>
+                  </div>
+                ` : ""}
+              </div>
+            ` : ""}
 
             ${p ? `
               <div class="preview-box neutral" style="margin-top:8px">
@@ -3270,13 +3335,14 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         .fee-period-header { font-size: 12px; color: var(--secondary-text-color); margin-bottom: 4px; }
         .preview-box { margin-top: 10px; padding: 8px 12px; border-radius: 8px; background: rgba(76,175,80,0.12); font-size: 13px; }
         .preview-box.warn { background: rgba(255,152,0,0.16); }
+        .preview-box.error { background: rgba(219,68,55,0.12); border: 1px solid rgba(219,68,55,0.35); color: var(--primary-text-color); }
         .preview-box.neutral { background: rgba(128,128,128,0.08); border: 1px solid var(--divider-color, #e0e0e0); }
         .toast { position: fixed; bottom: 20px; right: 20px; padding: 10px 16px; border-radius: 8px; background: var(--primary-color); color: #fff; font-size: 13px; box-shadow: 0 4px 12px rgba(0,0,0,0.25); }
         .toast.err { background: var(--error-color, #db4437); }
       </style>
       <header>
         <h1>${t.title}</h1>
-        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.8.0-beta.3")}</span>
+        <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.8.0-beta.4")}</span>
       </header>
       <div class="sub">${t.subtitle}</div>
       ${(() => {
@@ -3419,6 +3485,8 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       this._mrPreview = null;
       this._mrDoneInfo = null;
       this._mrOverlapAck = false;
+      this._mrError = null;
+      this._mrErrorCanSwap = false;
       this._render();
     });
     const mrNew = this.shadowRoot.querySelector("#mr-new");
@@ -3427,8 +3495,14 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       this._mrPreview = null;
       this._mrDoneInfo = null;
       this._mrOverlapAck = false;
+      this._mrError = null;
+      this._mrErrorCanSwap = false;
       this._render();
     });
+    const mrSwapBtn = this.shadowRoot.querySelector("#btn-mr-swap");
+    if (mrSwapBtn) mrSwapBtn.addEventListener("click", () => this._swapMeterReplaceSensors());
+    const mrSwapErrBtn = this.shadowRoot.querySelector("#btn-mr-swap-err");
+    if (mrSwapErrBtn) mrSwapErrBtn.addEventListener("click", () => this._swapMeterReplaceSensors());
     const mrOverlapAck = this.shadowRoot.querySelector("#chk-mr-overlap-ack");
     if (mrOverlapAck) mrOverlapAck.addEventListener("change", (e) => {
       this._mrOverlapAck = Boolean(e.target.checked);

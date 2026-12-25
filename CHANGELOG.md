@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.8.0-beta.4 (2026-12-25)
+
+### Improved
+- **Meter Replacement / Zählerwechsel inline errors & swap button:**
+  - Preview and merge errors now appear in a persistent **inline error box** directly below the action buttons instead of a tiny disappearing toast in the bottom-right corner.
+  - Translated all backend merge error messages cleanly into plain EN/DE (e.g. *„Der alte Sensor hat keine Daten vor dem Start des neuen Sensors. Vielleicht sind Quelle und Ziel vertauscht?“*).
+  - Added a **Swap sensors / Sensoren tauschen (`⇄`)** button in the toolbar (and right inside the error box when old/new appear reversed).
+
 ## v0.8.0-beta.3 (2026-12-25)
 
 ### Fixed
