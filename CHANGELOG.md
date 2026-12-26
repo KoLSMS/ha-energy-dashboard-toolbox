@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.10.0-beta.7 (2026-12-26)
+
+### Added
+- **Feedback & Bugs / Feedback & Fehler entry in the left sidebar under SYSTEM:**
+  - Opens a clean dialog with direct links to the GitHub **Bug Report** template (`02_bug_report.yml`), **Feature Request** template (`03_feature_request.yml`), and the matching community forum (**`simon42`** in DE / **Home Assistant Community** in EN).
+  - Includes a **Copy system info** button copying only versions, language, and sensor count (no private names or sensor IDs).
+
 ## v0.10.0-beta.6 (2026-12-26)
 
 ### Added

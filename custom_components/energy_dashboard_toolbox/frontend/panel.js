@@ -203,6 +203,16 @@ const STRINGS = {
     bcDeletedToast: "Saved period deleted.",
     bcFormTitleNew: "New period",
     bcFormTitleEdit: "Edit period",
+    fbMenu: "Feedback & Bugs",
+    fbTitle: "Feedback, Ideas & Bug Reports",
+    fbSubtitle: "Found a bug or have an idea for the Energy Dashboard Toolbox? Choose how you'd like to share it:",
+    fbBugBtn: "Report a bug (GitHub)",
+    fbFeatureBtn: "Request a feature (GitHub)",
+    fbForumBtn: "Discuss in Home Assistant Forum",
+    fbForumUrl: "https://community.home-assistant.io/t/custom-integration-energy-dashboard-toolbox-alpha-clean-statistics-fix-over-tracking-manage-base-fees/1040857",
+    fbCopyBtn: "Copy system info",
+    fbCopiedToast: "System info copied (no private names or sensor IDs).",
+    fbCloseBtn: "Close",
     bcFrom: "From",
     bcUntil: "Until",
     bcMonthlyLabel: "Monthly prepayment ({cur}/month)",
@@ -674,6 +684,16 @@ const STRINGS = {
     bcDeletedToast: "Gespeicherter Zeitraum gelöscht.",
     bcFormTitleNew: "Neuer Zeitraum",
     bcFormTitleEdit: "Zeitraum bearbeiten",
+    fbMenu: "Feedback & Fehler",
+    fbTitle: "Feedback, Wünsche & Fehlerberichte",
+    fbSubtitle: "Einen Fehler entdeckt oder eine Idee für die Energy Dashboard Toolbox? Wähle einfach den passenden Weg:",
+    fbBugBtn: "Fehler melden (GitHub)",
+    fbFeatureBtn: "Wunsch / Idee vorschlagen (GitHub)",
+    fbForumBtn: "Im simon42-Forum diskutieren",
+    fbForumUrl: "https://community.simon42.com/t/alpha-tester-gesucht-energy-dashboard-toolbox-alles-rund-ums-energiedashboard-in-einem-panel/98495",
+    fbCopyBtn: "Systeminfos kopieren",
+    fbCopiedToast: "Systeminfos kopiert (ohne private Namen oder Sensor-IDs).",
+    fbCloseBtn: "Schließen",
     bcFrom: "Von",
     bcUntil: "Bis",
     bcMonthlyLabel: "Monatlicher Abschlag ({cur}/Monat)",
@@ -1008,6 +1028,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this._mrError = null;
     this._mrErrorCanSwap = false;
     this._showWhatsNew = false;
+    this._showFeedback = false;
     this._whatsNewUnread = false;
     try {
       this._whatsNewUnread = window.localStorage.getItem(WHATS_NEW_STORAGE_KEY) !== WHATS_NEW.id;
@@ -4158,7 +4179,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.10.0-beta.6")}</span>
+            <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.10.0-beta.7")}</span>
           </div>
         </div>
       </header>
@@ -4190,6 +4211,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
                 ${navBtn("backups")}
                 ${navBtn("settings")}
                 <button class="nav-item" id="btn-whats-new-open" type="button"><span>${this._esc(((this._hass?.language || "en").startsWith("de") ? WHATS_NEW.de : WHATS_NEW.en).reopenTitle)}</span>${this._whatsNewUnread ? `<span class="nav-dot" aria-label="Unread"></span>` : ""}</button>
+                <button class="nav-item" id="btn-feedback-open" type="button"><span>${this._esc(t.fbMenu)}</span></button>
               </div>
             </aside>
             <main class="main-content">${body}</main>
@@ -4209,6 +4231,28 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
               <div class="modal-actions">
                 ${wn.ctaTab ? `<button class="btn" id="btn-whats-new-cta" type="button">${this._esc(wn.ctaLabel)}</button>` : ""}
                 <button class="btn primary" id="btn-whats-new-close" type="button">${this._esc(wn.closeLabel)}</button>
+              </div>
+            </div>
+          </div>
+        `;
+      })() : ""}
+      ${this._showFeedback ? (() => {
+        const ver = encodeURIComponent(String(this._overview?.version || "0.10.0-beta.7"));
+        const bugUrl = `https://github.com/KoLSMS/ha-energy-dashboard-toolbox/issues/new?template=02_bug_report.yml&version=${ver}`;
+        const featUrl = `https://github.com/KoLSMS/ha-energy-dashboard-toolbox/issues/new?template=03_feature_request.yml`;
+        return `
+          <div class="modal-backdrop" id="feedback-backdrop">
+            <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="feedback-title">
+              <h2 id="feedback-title">${this._esc(t.fbTitle)}</h2>
+              <div class="muted">${this._esc(t.fbSubtitle)}</div>
+              <div style="display:flex;flex-direction:column;gap:8px;margin:16px 0 18px">
+                <a class="btn primary" href="${bugUrl}" target="_blank" rel="noopener noreferrer" style="text-align:center;text-decoration:none">${this._esc(t.fbBugBtn)}</a>
+                <a class="btn" href="${featUrl}" target="_blank" rel="noopener noreferrer" style="text-align:center;text-decoration:none">${this._esc(t.fbFeatureBtn)}</a>
+                <a class="btn" href="${t.fbForumUrl}" target="_blank" rel="noopener noreferrer" style="text-align:center;text-decoration:none">${this._esc(t.fbForumBtn)}</a>
+              </div>
+              <div class="modal-actions" style="justify-content:space-between">
+                <button class="btn" id="btn-feedback-copy" type="button">${this._esc(t.fbCopyBtn)}</button>
+                <button class="btn" id="btn-feedback-close" type="button">${this._esc(t.fbCloseBtn)}</button>
               </div>
             </div>
           </div>
@@ -4249,6 +4293,29 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       const wn = (this._hass?.language || "en").startsWith("de") ? WHATS_NEW.de : WHATS_NEW.en;
       wnCta.addEventListener("click", () => dismissWhatsNew(wn.ctaTab));
     }
+    const fbOpen = this.shadowRoot.querySelector("#btn-feedback-open");
+    if (fbOpen) fbOpen.addEventListener("click", () => { this._showFeedback = true; this._render(); });
+    const fbClose = this.shadowRoot.querySelector("#btn-feedback-close");
+    if (fbClose) fbClose.addEventListener("click", () => { this._showFeedback = false; this._render(); });
+    const fbBackdrop = this.shadowRoot.querySelector("#feedback-backdrop");
+    if (fbBackdrop) fbBackdrop.addEventListener("click", (e) => {
+      if (e.target === fbBackdrop) { this._showFeedback = false; this._render(); }
+    });
+    const fbCopy = this.shadowRoot.querySelector("#btn-feedback-copy");
+    if (fbCopy) fbCopy.addEventListener("click", async () => {
+      const info = [
+        `Energy Dashboard Toolbox: v${this._overview?.version || "0.10.0-beta.7"}`,
+        `Home Assistant: ${this._hass?.config?.version || "unknown"}`,
+        `Language: ${this._hass?.language || "en"}`,
+        `Monitored sensors: ${(this._overview?.health?.sources || []).length}`,
+      ].join("\n");
+      try {
+        await navigator.clipboard.writeText(info);
+        this._showToast(t.fbCopiedToast);
+      } catch {
+        window.prompt(t.fbCopyBtn, info);
+      }
+    });
 
 
     this.shadowRoot.querySelectorAll("[data-tab]").forEach((btn) => {
