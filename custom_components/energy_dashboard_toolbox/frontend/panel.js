@@ -3,32 +3,30 @@
 const WHATS_NEW_STORAGE_KEY = "energy_dashboard_toolbox_seen_whats_new";
 // Only bump `id` for major feature updates (not small bugfixes) so users aren't spammed.
 const WHATS_NEW = {
-  id: "0.10.0",
+  id: "0.11.0",
   en: {
-    title: "What's new in v0.10.0",
-    subtitle: "New Bill Check & Monthly Prepayment Reconciliation:",
+    title: "What's new in v0.11.0",
+    subtitle: "New Areas breakdown in Cost Analysis:",
     items: [
-      "New Bill Check tab under Costs for Electricity, Gas, and Water (defaults to Electricity).",
-      "Enter your monthly prepayment to instantly see your projected credit or additional payment plus a recommended monthly amount.",
-      "Optional invoice reconciliation compares your real utility bill against Home Assistant (usage, total cost, average unit price).",
-      "Plus UX polish: swap button placed between Meter Replacement dropdowns, clearer untracked KPI sub-lines, and Insights moved above the Cost Analysis table.",
+      "Switch Cost Analysis between Devices and Areas — automatically grouped by your existing Home Assistant areas (zero manual labeling!).",
+      "Expand any room to see every device inside it along with usage, cost, and share.",
+      "Includes Bill Check saved periods list, Overview power cost KPI card, cross-device What's New dialog, and prefilled GitHub bug reports.",
     ],
-    ctaTab: "bill_check",
-    ctaLabel: "Open Bill Check →",
+    ctaTab: "device_costs",
+    ctaLabel: "Open Cost Analysis →",
     closeLabel: "Got it",
     reopenTitle: "What's new",
   },
   de: {
-    title: "Was ist neu in v0.10.0",
-    subtitle: "Neuer Rechnungsabgleich inkl. Abschlags-Prognose:",
+    title: "Was ist neu in v0.11.0",
+    subtitle: "Neue Bereichs-Auswertung in der Kostenauswertung:",
     items: [
-      "Neuer Tab „Rechnungsabgleich“ unter KOSTEN für Strom, Gas und Wasser (Standard: Strom).",
-      "Trage deinen monatlichen Abschlag ein und sieh sofort deine Prognose (Guthaben / Nachzahlung) samt empfohlenem Monatsabschlag.",
-      "Optionaler Vergleich deiner echten Rechnung gegen Home Assistant (Verbrauch, Gesamtkosten, Ø Arbeitspreis).",
-      "Außerdem Feinschliff: Tauschen-Button beim Zählerwechsel zwischen den Dropdowns, besser lesbares „nicht erfasst“ und „Hinweise & Spar-Tipps“ über der Tabelle.",
+      "Wechsle in der Kostenauswertung einfach zwischen Geräten und Bereichen – automatisch gruppiert nach deinen vorhandenen Home-Assistant-Bereichen (ohne manuelles Zuordnen!).",
+      "Klappe jeden Raum auf, um sofort alle Geräte darin inkl. Verbrauch, Kosten und Anteil zu sehen.",
+      "Enthält außerdem die Rechnungsabgleich-Liste, die 4. KPI-Karte auf der Übersicht, geräteübergreifendes „Was ist neu“ und vorausgefüllte GitHub-Fehlerberichte.",
     ],
-    ctaTab: "bill_check",
-    ctaLabel: "Rechnungsabgleich öffnen →",
+    ctaTab: "device_costs",
+    ctaLabel: "Kostenauswertung öffnen →",
     closeLabel: "Verstanden",
     reopenTitle: "Was ist neu",
   },
@@ -460,6 +458,13 @@ const STRINGS = {
       trend: "Trend %",
       name: "Name",
     },
+    dcViewLabel: "View",
+    dcViewDevices: "Devices",
+    dcViewAreas: "Areas",
+    dcNoArea: "No area",
+    dcColArea: "Area",
+    dcAreaDevicesOne: "1 device",
+    dcAreaDevicesMany: "{n} devices",
     dcLoading: "Calculating device costs...",
     dcTipsSoon: "Planned: helpful saving tips (e.g. standby hogs & high-tariff usage) will appear here in a future update.",
     feeTitle: "Base Fees",
@@ -939,6 +944,13 @@ const STRINGS = {
       trend: "Trend %",
       name: "Name",
     },
+    dcViewLabel: "Ansicht",
+    dcViewDevices: "Geräte",
+    dcViewAreas: "Bereiche",
+    dcNoArea: "Ohne Bereich",
+    dcColArea: "Bereich",
+    dcAreaDevicesOne: "1 Gerät",
+    dcAreaDevicesMany: "{n} Geräte",
     dcLoading: "Gerätekosten werden berechnet...",
     dcTipsSoon: "Geplant: Hier erscheinen künftig praktische Spar-Tipps (z. B. Dauerverbraucher oder Hochtarif-Nutzung).",
     feeTitle: "Grundgebühren",
@@ -1057,6 +1069,8 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this._dcBaselineDays = 90;
     this._dcFilter = "all";
     this._dcSort = "cost";
+    this._dcView = "devices";
+    this._dcExpandedAreas = new Set();
     this._dcFlatPrice = "";
     this._dcHideZero = true;
     this._dcExpanded = new Set();
@@ -2973,6 +2987,12 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
               ${["all", "always_on", "night_standby", "trend"].map((fk) => `<option value="${fk}" ${this._dcFilter === fk ? "selected" : ""}>${this._esc(t.dcFilterOptions[fk])} (${filterCounts[fk]})</option>`).join("")}
             </select>
           </label>
+          <label>${t.dcViewLabel}:
+            <select id="dc-view">
+              <option value="devices" ${this._dcView === "devices" ? "selected" : ""}>${this._esc(t.dcViewDevices)}</option>
+              <option value="areas" ${this._dcView === "areas" ? "selected" : ""}>${this._esc(t.dcViewAreas)}</option>
+            </select>
+          </label>
           <label>${t.dcSortLabel}:
             <select id="dc-sort">
               ${["cost", "kwh", "trend", "name"].map((sk) => `<option value="${sk}" ${this._dcSort === sk ? "selected" : ""}>${this._esc(t.dcSortOptions[sk])}</option>`).join("")}
@@ -3029,6 +3049,98 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         })()}
 
         ${!rep ? `<div class="muted">${this._esc(t.dcLoading)}</div>` :
+          this._dcView === "areas" ? (() => {
+            const rawAreas = Array.isArray(rep.areas) ? rep.areas : [];
+            const areaRows = rawAreas.map((a) => ({ ...a, is_untracked: false }));
+            if (untrackedKwh > 0.005 || untrackedCost > 0.005) {
+              areaRows.push({
+                area_key: "__untracked__",
+                area_name: t.dcUntrackedRow,
+                kwh: untrackedKwh,
+                cost: untrackedCost,
+                share_pct: totalGridCost > 0 ? (untrackedCost / totalGridCost) * 100 : 0,
+                device_count: 0,
+                devices: [],
+                is_untracked: true,
+              });
+            }
+            if (this._dcSort === "kwh") areaRows.sort((a, b) => Number(b.kwh || 0) - Number(a.kwh || 0));
+            else if (this._dcSort === "name") areaRows.sort((a, b) => String(a.area_name || t.dcNoArea).localeCompare(String(b.area_name || t.dcNoArea)));
+            else areaRows.sort((a, b) => Number(b.cost || 0) - Number(a.cost || 0));
+            const maxAreaCost = areaRows.length ? Math.max(...areaRows.map((a) => Number(a.cost || 0)), 0.01) : 1;
+            if (!areaRows.length) return `<div class="preview-box">${this._esc(t.dcEmpty)}</div>`;
+            return `
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th class="expand-col"></th>
+                      <th>${t.dcColArea}</th>
+                      <th class="num-col">${t.dcColUsage}</th>
+                      <th style="width:220px">${t.dcColCost}</th>
+                      <th class="num-col">${t.dcColShare}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${areaRows.map((a) => {
+                      const canExp = !a.is_untracked && Array.isArray(a.devices) && a.devices.length > 0;
+                      const exp = canExp && this._dcExpandedAreas.has(a.area_key);
+                      const pctBar = Math.max(2, Math.round((Number(a.cost || 0) / maxAreaCost) * 100));
+                      const barColor = a.is_untracked ? "#9e9e9e" : "var(--primary-color)";
+                      const devLbl = a.device_count === 1 ? t.dcAreaDevicesOne : t.dcAreaDevicesMany.replace("{n}", String(a.device_count));
+                      return `
+                        <tr class="${a.is_untracked ? "muted" : ""}">
+                          <td class="expand-col">
+                            ${canExp ? `<button class="expand-btn" data-dc-area-toggle="${this._esc(a.area_key)}" aria-expanded="${exp}" title="Details">${exp ? "▾" : "▸"}</button>` : ""}
+                          </td>
+                          <td>${a.is_untracked
+                            ? `<em>${this._esc(t.dcUntrackedRow)}</em>`
+                            : `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px">
+                                <strong>${this._esc(a.area_name || t.dcNoArea)}</strong>
+                                <span class="badge muted-b" style="font-size:10px">${this._esc(devLbl)}</span>
+                                ${a.yearly_est_cost ? `<span class="muted" style="font-size:11px">${this._esc(t.dcYearlyEst.replace("{v}", fmtMoney(a.yearly_est_cost)))}</span>` : ""}
+                              </div>`}</td>
+                          <td class="mono num-col">${this._esc(fmtKwh(a.kwh))}</td>
+                          <td>
+                            <div style="display:flex;align-items:center;gap:8px">
+                              <span class="mono" style="min-width:78px">${this._esc(fmtMoney(a.cost))}</span>
+                              <div style="flex:1;height:8px;background:var(--secondary-background-color);border-radius:4px;overflow:hidden">
+                                <div style="width:${pctBar}%;height:100%;background:${barColor};border-radius:4px"></div>
+                              </div>
+                            </div>
+                          </td>
+                          <td class="mono num-col">${Number(a.share_pct || 0).toLocaleString(lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %</td>
+                        </tr>
+                        ${exp ? `
+                          <tr class="details-row">
+                            <td colspan="5">
+                              <div class="details-box overview-details">
+                                <table class="details-table">
+                                  <thead>
+                                    <tr><th>${t.dcColDevice}</th><th>${t.dcColUsage}</th><th>${t.dcColCost}</th><th>${t.dcColShare}</th></tr>
+                                  </thead>
+                                  <tbody>
+                                    ${a.devices.map((dv) => `
+                                      <tr>
+                                        <td>${this._sensorCell(dv.statistic_id)}</td>
+                                        <td class="mono">${this._esc(fmtKwh(dv.kwh))}</td>
+                                        <td class="mono">${this._esc(fmtMoney(dv.cost))}</td>
+                                        <td class="mono">${Number(dv.share_pct || 0).toLocaleString(lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %</td>
+                                      </tr>
+                                    `).join("")}
+                                  </tbody>
+                                </table>
+                              </div>
+                            </td>
+                          </tr>
+                        ` : ""}
+                      `;
+                    }).join("")}
+                  </tbody>
+                </table>
+              </div>
+            `;
+          })() :
           tableRows.length === 0 ? `<div class="preview-box">${this._esc(t.dcEmpty)}</div>` : `
             <div class="muted" style="font-size:12px;margin-bottom:8px">${this._esc(t.dcTableNote)}</div>
             <div class="table-wrap">
@@ -4175,7 +4287,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.10.0-beta.9")}</span>
+            <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.11.0-beta.1")}</span>
           </div>
         </div>
       </header>
@@ -4716,6 +4828,19 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     if (dcFilter) dcFilter.addEventListener("change", (e) => {
       this._dcFilter = e.target.value;
       this._render();
+    });
+    const dcView = this.shadowRoot.querySelector("#dc-view");
+    if (dcView) dcView.addEventListener("change", (e) => {
+      this._dcView = e.target.value;
+      this._render();
+    });
+    this.shadowRoot.querySelectorAll("[data-dc-area-toggle]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const key = btn.dataset.dcAreaToggle;
+        if (this._dcExpandedAreas.has(key)) this._dcExpandedAreas.delete(key);
+        else this._dcExpandedAreas.add(key);
+        this._render();
+      });
     });
     const dcSort = this.shadowRoot.querySelector("#dc-sort");
     if (dcSort) dcSort.addEventListener("change", (e) => {

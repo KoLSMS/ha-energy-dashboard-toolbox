@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.11.0-beta.1 (2026-12-26)
+
+### Added
+- **Areas / Bereiche breakdown in Cost Analysis:**
+  - Switch Cost Analysis between **`Devices` / `Geräte`** and **`Areas` / `Bereiche`** — automatically grouped by your existing Home Assistant areas (`Entity → Device → Area`) with zero manual labeling required.
+  - Expand any room to view every device inside it with usage, cost, and share; devices without an assigned area appear cleanly under **`No area` / `Ohne Bereich`**.
+- Updated the **What's New** splash dialog to **`v0.11.0`**.
+
 ## v0.10.0-beta.9 (2026-12-26)
 
 ### Improved

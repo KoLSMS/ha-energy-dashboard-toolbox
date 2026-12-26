@@ -2209,6 +2209,85 @@ async def ws_device_costs_report(
     )
     report["range_key"] = range_key
     report["baseline_days"] = int(msg.get("baseline_days", 90))
+
+    # Resolve Home Assistant Areas (Entity -> Device -> Area) for area breakdown view
+    area_map: dict[str, tuple[str | None, str | None]] = {}
+    try:
+        from homeassistant.helpers import (
+            area_registry as ar,
+            device_registry as dr,
+            entity_registry as er,
+        )
+
+        ent_reg = er.async_get(hass)
+        dev_reg = dr.async_get(hass)
+        area_reg = ar.async_get(hass)
+        for d_row in report.get("devices") or []:
+            sid = str(d_row.get("statistic_id") or "")
+            aid: str | None = None
+            aname: str | None = None
+            ent_entry = ent_reg.async_get(sid)
+            if ent_entry is not None:
+                aid = ent_entry.area_id
+                if not aid and ent_entry.device_id:
+                    dev_entry = dev_reg.async_get(ent_entry.device_id)
+                    if dev_entry is not None:
+                        aid = dev_entry.area_id
+            if aid:
+                a_entry = area_reg.async_get_area(aid)
+                if a_entry is not None:
+                    aname = str(a_entry.name)
+                else:
+                    aid = None
+            area_map[sid] = (aid, aname)
+    except Exception:  # pragma: no cover - defensive for stripped HA envs
+        pass
+
+    grouped_areas: dict[str, dict[str, Any]] = {}
+    dev_total_cost = float(report.get("devices_total_cost") or 0.0)
+    for d_row in report.get("devices") or []:
+        sid = str(d_row.get("statistic_id") or "")
+        aid, aname = area_map.get(sid, (None, None))
+        d_row["area_id"] = aid
+        d_row["area_name"] = aname
+        key = aid or "__none__"
+        bucket = grouped_areas.setdefault(
+            key,
+            {
+                "area_key": key,
+                "area_id": aid,
+                "area_name": aname,
+                "kwh": 0.0,
+                "cost": 0.0,
+                "yearly_est_cost": 0.0,
+                "device_count": 0,
+                "devices": [],
+            },
+        )
+        bucket["kwh"] += float(d_row.get("kwh") or 0.0)
+        bucket["cost"] += float(d_row.get("cost") or 0.0)
+        bucket["yearly_est_cost"] += float(d_row.get("yearly_est_cost") or 0.0)
+        bucket["device_count"] += 1
+        bucket["devices"].append(
+            {
+                "statistic_id": sid,
+                "kwh": float(d_row.get("kwh") or 0.0),
+                "cost": float(d_row.get("cost") or 0.0),
+                "share_pct": float(d_row.get("share_pct") or 0.0),
+            }
+        )
+
+    areas_out: list[dict[str, Any]] = []
+    for b in grouped_areas.values():
+        b["kwh"] = round(b["kwh"], 3)
+        b["cost"] = round(b["cost"], 2)
+        b["yearly_est_cost"] = round(b["yearly_est_cost"], 2) if b["yearly_est_cost"] > 0 else None
+        b["share_pct"] = round((b["cost"] / dev_total_cost) * 100.0, 1) if dev_total_cost > 0 else 0.0
+        b["devices"].sort(key=lambda r: (r["cost"], r["kwh"]), reverse=True)
+        areas_out.append(b)
+    areas_out.sort(key=lambda r: (r["cost"], r["kwh"]), reverse=True)
+    report["areas"] = areas_out
+
     connection.send_result(msg["id"], report)
 
 
