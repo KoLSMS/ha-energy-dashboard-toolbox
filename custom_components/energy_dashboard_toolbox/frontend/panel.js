@@ -58,6 +58,10 @@ const STRINGS = {
     kpiSources: "Monitored Sensors",
     kpiBackups: "Statistics Backups",
     kpiIssues: "Hints",
+    kpiCostMonth: "Power cost (this month)",
+    kpiCostMonthLink: "Cost analysis →",
+    kpiCostCreditShort: "est. +{v} credit",
+    kpiCostOwedShort: "est. -{v} due",
     kpiFixLink: "Review & fix →",
     issuesCountOne: "1 issue",
     issuesCountMany: "{n} issues",
@@ -184,6 +188,21 @@ const STRINGS = {
     bcKpiRecBasisNoBase: "Basis: {m} months (excl. base fee)",
     bcMonthlyPlaceholder: "e.g. 85.00",
     bcDisclaimer: "Note: All forecasts and recommendations are non-binding estimates based on your Home Assistant statistics — always verify against your utility provider's official meter readings and bill.",
+    bcAddBtn: "+ Add period",
+    bcSavedTitle: "Saved periods",
+    bcEmptyList: "No periods saved yet. Click \"+ Add period\" to store your monthly prepayment or check an actual utility bill.",
+    bcColType: "Type",
+    bcColPeriod: "Period",
+    bcColPrepay: "Prepayment",
+    bcColInvoiceShort: "Invoice",
+    bcColActions: "Actions",
+    bcEditBtn: "Edit",
+    bcDeleteBtn: "Delete",
+    bcCancelBtn: "Cancel",
+    bcConfirmDelete: "Delete this saved period?",
+    bcDeletedToast: "Saved period deleted.",
+    bcFormTitleNew: "New period",
+    bcFormTitleEdit: "Edit period",
     bcFrom: "From",
     bcUntil: "Until",
     bcMonthlyLabel: "Monthly prepayment ({cur}/month)",
@@ -510,6 +529,10 @@ const STRINGS = {
     kpiSources: "Überwachte Sensoren",
     kpiBackups: "Statistik-Backups",
     kpiIssues: "Hinweise",
+    kpiCostMonth: "Stromkosten (dieser Monat)",
+    kpiCostMonthLink: "Kostenauswertung →",
+    kpiCostCreditShort: "vorauss. +{v} Guthaben",
+    kpiCostOwedShort: "vorauss. -{v} Nachzahlung",
     kpiFixLink: "Prüfen & beheben →",
     issuesCountOne: "1 Auffälligkeit",
     issuesCountMany: "{n} Auffälligkeiten",
@@ -636,6 +659,21 @@ const STRINGS = {
     bcKpiRecBasisNoBase: "Basis: {m} Monate (ohne Grundgebühr)",
     bcMonthlyPlaceholder: "z. B. 85,00",
     bcDisclaimer: "Hinweis: Alle Prognosen und Empfehlungen sind unverbindliche Schätzwerte auf Basis deiner Home-Assistant-Statistiken – maßgeblich sind immer Zählerstände und Abrechnung deines Energieversorgers.",
+    bcAddBtn: "+ Zeitraum anlegen",
+    bcSavedTitle: "Gespeicherte Zeiträume",
+    bcEmptyList: "Noch keine Zeiträume gespeichert. Klicke auf „+ Zeitraum anlegen“, um deinen monatlichen Abschlag einzutragen oder eine Rechnung zu prüfen.",
+    bcColType: "Art",
+    bcColPeriod: "Zeitraum",
+    bcColPrepay: "Abschlag",
+    bcColInvoiceShort: "Rechnung",
+    bcColActions: "Aktionen",
+    bcEditBtn: "Bearbeiten",
+    bcDeleteBtn: "Löschen",
+    bcCancelBtn: "Abbrechen",
+    bcConfirmDelete: "Diesen gespeicherten Zeitraum löschen?",
+    bcDeletedToast: "Gespeicherter Zeitraum gelöscht.",
+    bcFormTitleNew: "Neuer Zeitraum",
+    bcFormTitleEdit: "Zeitraum bearbeiten",
     bcFrom: "Von",
     bcUntil: "Bis",
     bcMonthlyLabel: "Monatlicher Abschlag ({cur}/Monat)",
@@ -1007,7 +1045,14 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this._dcExpanded = new Set();
     this._bcType = "electricity";
     this._bcData = null;
+    this._bcItems = [];
+    this._bcAvail = { electricity: true, gas: false, water: false };
+    this._bcSelectedId = null;
+    this._bcEditingId = null;
+    this._bcFormOpen = false;
     this._bcShowInvoice = false;
+    this._ovMonthCost = null;
+    this._ovElecBill = null;
     this._bcForm = { start: "", end: "", monthly_prepayment: "", invoice_usage: "", invoice_total: "", invoice_unit_price: "", invoice_base_fee_monthly: "" };
     this._busy = false;
     this._toast = null;
@@ -1112,6 +1157,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         this._whatsNewUnread = true;
         this._showWhatsNew = true;
       }
+      this._loadOverviewCosts();
     } catch (err) {
       this._showToast(err.message || String(err), true);
     }
@@ -2460,28 +2506,99 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     }
   }
 
-  async _loadBillCheck(energyType = this._bcType) {
-    this._bcType = energyType;
+  async _loadOverviewCosts() {
+    try {
+      const [dcRes, bcRes] = await Promise.all([
+        this._hass.callWS({ type: "energy_dashboard_toolbox/device_costs_report", range_key: "this_month", baseline_days: 90 }),
+        this._hass.callWS({ type: "energy_dashboard_toolbox/bill_check_list" }),
+      ]);
+      this._ovMonthCost = dcRes || null;
+      const elecItems = (bcRes?.items || []).filter((x) => x.energy_type === "electricity" && Number(x.monthly_prepayment || 0) > 0);
+      this._ovElecBill = elecItems.length ? elecItems[0] : null;
+      this._render();
+    } catch {
+      // non-fatal for overview
+    }
+  }
+
+  async _loadBillCheck() {
     this._busy = true;
     this._render();
     try {
       const res = await this._hass.callWS({
-        type: "energy_dashboard_toolbox/bill_check_get",
-        energy_type: energyType,
+        type: "energy_dashboard_toolbox/bill_check_list",
       });
-      this._bcData = res;
-      this._bcShowInvoice = Boolean(
-        res.invoice_usage !== null || res.invoice_total !== null || res.invoice_unit_price !== null || res.invoice_base_fee_monthly !== null
-      );
+      this._bcItems = res.items || [];
+      this._bcAvail = res.available_types || { electricity: true, gas: false, water: false };
+      if (!this._bcSelectedId || !this._bcItems.some((x) => x.entry_id === this._bcSelectedId)) {
+        this._bcSelectedId = this._bcItems.length ? this._bcItems[0].entry_id : null;
+      }
+      this._bcData = this._bcItems.find((x) => x.entry_id === this._bcSelectedId) || null;
+    } catch (err) {
+      this._showToast(err.message || String(err), true);
+    } finally {
+      this._busy = false;
+      this._render();
+    }
+  }
+
+  _openBillCheckForm(item = null) {
+    const yr = new Date().getFullYear();
+    if (item) {
+      this._bcEditingId = item.entry_id;
+      this._bcType = item.energy_type || "electricity";
       this._bcForm = {
-        start: res.start || "",
-        end: res.end || "",
-        monthly_prepayment: Number(res.monthly_prepayment || 0) > 0 ? String(res.monthly_prepayment) : "",
-        invoice_usage: res.invoice_usage !== null && res.invoice_usage !== undefined ? String(res.invoice_usage) : "",
-        invoice_total: res.invoice_total !== null && res.invoice_total !== undefined ? String(res.invoice_total) : "",
-        invoice_unit_price: res.invoice_unit_price !== null && res.invoice_unit_price !== undefined ? String(res.invoice_unit_price) : "",
-        invoice_base_fee_monthly: res.invoice_base_fee_monthly !== null && res.invoice_base_fee_monthly !== undefined ? String(res.invoice_base_fee_monthly) : "",
+        start: item.start || `${yr}-01-01`,
+        end: item.end || `${yr}-12-31`,
+        monthly_prepayment: Number(item.monthly_prepayment || 0) > 0 ? String(item.monthly_prepayment) : "",
+        invoice_usage: item.invoice_usage !== null && item.invoice_usage !== undefined ? String(item.invoice_usage) : "",
+        invoice_total: item.invoice_total !== null && item.invoice_total !== undefined ? String(item.invoice_total) : "",
+        invoice_unit_price: item.invoice_unit_price !== null && item.invoice_unit_price !== undefined ? String(item.invoice_unit_price) : "",
+        invoice_base_fee_monthly: item.invoice_base_fee_monthly !== null && item.invoice_base_fee_monthly !== undefined ? String(item.invoice_base_fee_monthly) : "",
       };
+      this._bcShowInvoice = Boolean(
+        item.invoice_usage !== null || item.invoice_total !== null || item.invoice_unit_price !== null || item.invoice_base_fee_monthly !== null
+      );
+    } else {
+      this._bcEditingId = null;
+      this._bcType = "electricity";
+      this._bcForm = {
+        start: `${yr}-01-01`,
+        end: `${yr}-12-31`,
+        monthly_prepayment: "",
+        invoice_usage: "",
+        invoice_total: "",
+        invoice_unit_price: "",
+        invoice_base_fee_monthly: "",
+      };
+      this._bcShowInvoice = false;
+    }
+    this._bcFormOpen = true;
+    this._render();
+  }
+
+  async _deleteBillCheck(entryId) {
+    const t = this._t();
+    if (!window.confirm(t.bcConfirmDelete)) return;
+    this._busy = true;
+    this._render();
+    try {
+      const res = await this._hass.callWS({
+        type: "energy_dashboard_toolbox/bill_check_delete",
+        entry_id: entryId,
+      });
+      this._bcItems = res.items || [];
+      this._bcAvail = res.available_types || this._bcAvail;
+      if (this._bcSelectedId === entryId) {
+        this._bcSelectedId = this._bcItems.length ? this._bcItems[0].entry_id : null;
+      }
+      if (this._bcEditingId === entryId) {
+        this._bcEditingId = null;
+        this._bcFormOpen = false;
+      }
+      this._bcData = this._bcItems.find((x) => x.entry_id === this._bcSelectedId) || null;
+      this._showToast(t.bcDeletedToast);
+      this._loadOverviewCosts();
     } catch (err) {
       this._showToast(err.message || String(err), true);
     } finally {
@@ -2506,6 +2623,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     try {
       const res = await this._hass.callWS({
         type: "energy_dashboard_toolbox/bill_check_save",
+        entry_id: this._bcEditingId || null,
         energy_type: this._bcType,
         start: f.start,
         end: f.end,
@@ -2515,17 +2633,14 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         invoice_unit_price: parseOpt(f.invoice_unit_price),
         invoice_base_fee_monthly: parseOpt(f.invoice_base_fee_monthly),
       });
-      this._bcData = res;
-      this._bcForm = {
-        start: res.start || "",
-        end: res.end || "",
-        monthly_prepayment: Number(res.monthly_prepayment || 0) > 0 ? String(res.monthly_prepayment) : "",
-        invoice_usage: res.invoice_usage !== null && res.invoice_usage !== undefined ? String(res.invoice_usage) : "",
-        invoice_total: res.invoice_total !== null && res.invoice_total !== undefined ? String(res.invoice_total) : "",
-        invoice_unit_price: res.invoice_unit_price !== null && res.invoice_unit_price !== undefined ? String(res.invoice_unit_price) : "",
-        invoice_base_fee_monthly: res.invoice_base_fee_monthly !== null && res.invoice_base_fee_monthly !== undefined ? String(res.invoice_base_fee_monthly) : "",
-      };
+      this._bcItems = res.items || [];
+      this._bcAvail = res.available_types || this._bcAvail;
+      this._bcSelectedId = res.entry_id || (this._bcItems.length ? this._bcItems[0].entry_id : null);
+      this._bcData = this._bcItems.find((x) => x.entry_id === this._bcSelectedId) || null;
+      this._bcFormOpen = false;
+      this._bcEditingId = null;
       this._showToast(t.bcSavedToast);
+      this._loadOverviewCosts();
     } catch (err) {
       this._showToast(err.message || String(err), true);
     } finally {
@@ -2536,14 +2651,13 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
 
   _renderBillCheck(t) {
     const lang = this._hass?.language || "en";
-    const d = this._bcData;
-    const cur = d?.currency || "EUR";
-    const unit = d?.unit || (this._bcType === "electricity" ? "kWh" : "m³");
-    const fmtMoney = (v) => `${Number(v || 0).toLocaleString(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${cur}`;
-    const fmtUsage = (v) => `${Number(v || 0).toLocaleString(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${unit}`;
+    const d = this._bcData || this._bcItems.find((x) => x.entry_id === this._bcSelectedId) || null;
+    const cur = d?.currency || this._ovMonthCost?.currency || "EUR";
+    const formUnit = this._bcType === "electricity" ? "kWh" : "m³";
+    const unit = d?.unit || formUnit;
+    const fmtMoney = (v, c = cur) => `${Number(v || 0).toLocaleString(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${c}`;
+    const fmtUsage = (v, u = unit) => `${Number(v || 0).toLocaleString(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${u}`;
     const fmtPct = (v) => `${v > 0 ? "+" : ""}${Number(v || 0).toLocaleString(lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %`;
-    const hasPrepay = Boolean(d && Number(d.monthly_prepayment || 0) > 0);
-    const hasBaseFee = Boolean(d && Number(d.ha_base_fee_cost || 0) > 0);
     const fmtIsoDate = (iso) => {
       if (!iso) return "";
       const parts = String(iso).split("-");
@@ -2554,6 +2668,8 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         return iso;
       }
     };
+    const hasPrepay = Boolean(d && Number(d.monthly_prepayment || 0) > 0);
+    const hasBaseFee = Boolean(d && Number(d.ha_base_fee_cost || 0) > 0);
     const isCredit = d && Number(d.balance) >= 0;
     const balanceAbs = d ? Math.abs(Number(d.balance || 0)) : 0;
     const balanceColor = (!d || !hasPrepay) ? "" : isCredit ? "#4caf50" : "#db4437";
@@ -2588,59 +2704,54 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       ` : ""}
 
       <div class="card">
-        <h3 style="margin-bottom:4px">${t.bcTitle}</h3>
-        <p class="muted" style="margin:0 0 12px;font-size:13px;max-width:780px">${this._esc(t.bcSubtitle)}</p>
-
-        <div class="toolbar">
-          <label>${t.bcTypeLabel}:
-            <select id="bc-type">
-              ${["electricity", "gas", "water"].map((et) => `<option value="${et}" ${this._bcType === et ? "selected" : ""}>${this._esc(t.bcTypes[et])}</option>`).join("")}
-            </select>
-          </label>
-        </div>
-
-        ${d && !d.has_sources ? `<div class="preview-box warn" style="margin-bottom:12px">${this._esc(t.bcNotConfigured.replace("{type}", t.bcTypes[this._bcType]))}</div>` : ""}
-        ${d && d.has_sources && !hasPrepay ? `<div class="note-box" style="margin:0 0 12px">${this._esc(t.bcNoPrepayHint)}</div>` : ""}
-
-        <div class="form-grid" style="margin-top:0">
-          <label>${t.bcFrom}
-            <input id="bc-start" type="date" value="${this._esc(this._bcForm.start)}"/>
-          </label>
-          <label>${t.bcUntil}
-            <input id="bc-end" type="date" value="${this._esc(this._bcForm.end)}"/>
-          </label>
-          <label>${this._esc(t.bcMonthlyLabel.replace("{cur}", cur))}
-            <input id="bc-prepay" type="number" step="0.01" min="0" placeholder="${this._esc(t.bcMonthlyPlaceholder)}" value="${this._esc(this._bcForm.monthly_prepayment)}"/>
-          </label>
-        </div>
-
-        <div style="margin-top:12px">
-          <button class="btn" id="btn-bc-toggle-inv" type="button">${this._bcShowInvoice ? "▾" : "▸"} ${this._esc(t.bcInvoiceToggle)}</button>
-        </div>
-        ${this._bcShowInvoice ? `
-          <div class="form-grid" style="margin-top:10px">
-            <label>${this._esc(t.bcInvUsageLabel.replace("{unit}", unit))}
-              <input id="bc-inv-usage" type="number" step="0.01" min="0" value="${this._esc(this._bcForm.invoice_usage)}"/>
-            </label>
-            <label>${this._esc(t.bcInvTotalLabel.replace("{cur}", cur))}
-              <input id="bc-inv-total" type="number" step="0.01" min="0" value="${this._esc(this._bcForm.invoice_total)}"/>
-            </label>
-            <label>${this._esc(t.bcInvUnitPriceLabel.replace("{cur}", cur).replace("{unit}", unit))}
-              <input id="bc-inv-price" type="number" step="0.0001" min="0" value="${this._esc(this._bcForm.invoice_unit_price)}"/>
-            </label>
-            <label>${this._esc(t.bcInvBaseFeeLabel.replace("{cur}", cur))}
-              <input id="bc-inv-base" type="number" step="0.01" min="0" value="${this._esc(this._bcForm.invoice_base_fee_monthly)}"/>
-            </label>
+        <div class="card-header">
+          <div>
+            <h3>${t.bcTitle}</h3>
+            <p class="muted" style="margin:4px 0 0;font-size:13px;max-width:780px">${this._esc(t.bcSubtitle)}</p>
           </div>
-        ` : ""}
-
-        <div class="toolbar" style="margin-top:12px">
-          <button class="btn primary" id="btn-bc-save" ${this._busy ? "disabled" : ""}>${t.bcSaveBtn}</button>
-          ${d && !d.is_complete && d.has_sources ? `<span class="muted" style="font-size:12px">${this._esc(t.bcPeriodProgress.replace("{elapsed}", String(d.elapsed_days)).replace("{total}", String(d.period_days)))}</span>` : ""}
+          <div class="header-actions">
+            <button class="btn primary" id="btn-bc-add" type="button" ${this._busy ? "disabled" : ""}>${this._esc(t.bcAddBtn)}</button>
+          </div>
         </div>
-        <div class="muted" style="font-size:12px;margin-top:4px">${this._esc(t.bcDisclaimer)}</div>
 
-        ${showInv ? `
+        ${this._bcItems.length === 0 ? `
+          <div class="note-box" style="margin:0">${this._esc(t.bcEmptyList)}</div>
+        ` : `
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>${t.bcColType}</th>
+                  <th>${t.bcColPeriod}</th>
+                  <th class="num-col">${t.bcColPrepay}</th>
+                  <th class="num-col">${t.bcColInvoiceShort}</th>
+                  <th style="width:170px;text-align:right">${t.bcColActions}</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${this._bcItems.map((it) => {
+                  const sel = it.entry_id === this._bcSelectedId;
+                  return `
+                    <tr data-bc-select="${this._esc(it.entry_id)}" style="cursor:pointer;${sel ? "background:rgba(3,169,244,0.08)" : ""}">
+                      <td><strong>${this._esc(t.bcTypes[it.energy_type] || it.energy_type)}</strong></td>
+                      <td class="mono">${this._esc(fmtIsoDate(it.start))} – ${this._esc(fmtIsoDate(it.end))}</td>
+                      <td class="mono num-col">${Number(it.monthly_prepayment || 0) > 0 ? this._esc(fmtMoney(it.monthly_prepayment, it.currency)) : "—"}</td>
+                      <td class="mono num-col">${it.invoice_total !== null ? this._esc(fmtMoney(it.invoice_total, it.currency)) : "—"}</td>
+                      <td style="text-align:right;white-space:nowrap">
+                        <button class="btn" type="button" data-bc-edit="${this._esc(it.entry_id)}" style="padding:4px 10px;font-size:12px">${this._esc(t.bcEditBtn)}</button>
+                        <button class="btn danger" type="button" data-bc-del="${this._esc(it.entry_id)}" style="padding:4px 10px;font-size:12px;margin-left:4px">${this._esc(t.bcDeleteBtn)}</button>
+                      </td>
+                    </tr>
+                  `;
+                }).join("")}
+              </tbody>
+            </table>
+          </div>
+        `}
+
+        <div class="muted" style="font-size:12px;margin-top:10px">${this._esc(t.bcDisclaimer)}</div>
+
+        ${showInv && d ? `
           <h4 style="margin-top:16px">${this._esc(t.bcCompareTitle)}</h4>
           <div class="table-wrap">
             <table>
@@ -2696,6 +2807,54 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           ` : ""}
         ` : ""}
       </div>
+
+      ${this._bcFormOpen ? `
+        <div class="card" style="margin-top:16px">
+          <h4 style="margin-bottom:12px">${this._esc(this._bcEditingId ? t.bcFormTitleEdit : t.bcFormTitleNew)}</h4>
+          <div class="toolbar" style="margin-bottom:10px">
+            <label>${t.bcTypeLabel}:
+              <select id="bc-type">
+                ${["electricity", "gas", "water"].map((et) => `<option value="${et}" ${this._bcType === et ? "selected" : ""}>${this._esc(t.bcTypes[et])}</option>`).join("")}
+              </select>
+            </label>
+          </div>
+          ${this._bcAvail && !this._bcAvail[this._bcType] ? `<div class="preview-box warn" style="margin-bottom:12px">${this._esc(t.bcNotConfigured.replace("{type}", t.bcTypes[this._bcType]))}</div>` : ""}
+          <div class="form-grid" style="margin-top:0">
+            <label>${t.bcFrom}
+              <input id="bc-start" type="date" value="${this._esc(this._bcForm.start)}"/>
+            </label>
+            <label>${t.bcUntil}
+              <input id="bc-end" type="date" value="${this._esc(this._bcForm.end)}"/>
+            </label>
+            <label>${this._esc(t.bcMonthlyLabel.replace("{cur}", cur))}
+              <input id="bc-prepay" type="number" step="0.01" min="0" placeholder="${this._esc(t.bcMonthlyPlaceholder)}" value="${this._esc(this._bcForm.monthly_prepayment)}"/>
+            </label>
+          </div>
+          <div style="margin-top:12px">
+            <button class="btn" id="btn-bc-toggle-inv" type="button">${this._bcShowInvoice ? "▾" : "▸"} ${this._esc(t.bcInvoiceToggle)}</button>
+          </div>
+          ${this._bcShowInvoice ? `
+            <div class="form-grid" style="margin-top:10px">
+              <label>${this._esc(t.bcInvUsageLabel.replace("{unit}", formUnit))}
+                <input id="bc-inv-usage" type="number" step="0.01" min="0" value="${this._esc(this._bcForm.invoice_usage)}"/>
+              </label>
+              <label>${this._esc(t.bcInvTotalLabel.replace("{cur}", cur))}
+                <input id="bc-inv-total" type="number" step="0.01" min="0" value="${this._esc(this._bcForm.invoice_total)}"/>
+              </label>
+              <label>${this._esc(t.bcInvUnitPriceLabel.replace("{cur}", cur).replace("{unit}", formUnit))}
+                <input id="bc-inv-price" type="number" step="0.0001" min="0" value="${this._esc(this._bcForm.invoice_unit_price)}"/>
+              </label>
+              <label>${this._esc(t.bcInvBaseFeeLabel.replace("{cur}", cur))}
+                <input id="bc-inv-base" type="number" step="0.01" min="0" value="${this._esc(this._bcForm.invoice_base_fee_monthly)}"/>
+              </label>
+            </div>
+          ` : ""}
+          <div class="toolbar" style="margin-top:14px;margin-bottom:0">
+            <button class="btn primary" id="btn-bc-save" type="button" ${this._busy ? "disabled" : ""}>${t.bcSaveBtn}</button>
+            <button class="btn" id="btn-bc-cancel" type="button">${t.bcCancelBtn}</button>
+          </div>
+        </div>
+      ` : ""}
     `;
   }
 
@@ -3313,6 +3472,17 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
             ${moodSvg}
           </div>
           ${hintLinks.length ? `<div class="hint-links">${hintLinks.join("")}</div>` : ""}
+        </div>
+        <div class="kpi kpi-clickable" data-tab="device_costs">
+          <div class="kpi-label">${t.kpiCostMonth}</div>
+          <div class="kpi-val">${this._ovMonthCost ? this._esc(`${Number(this._ovMonthCost.total_cost || 0).toLocaleString(this._hass?.language || "en", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${this._ovMonthCost.currency || "EUR"}`) : "—"}</div>
+          ${this._ovElecBill ? (() => {
+            const bal = Number(this._ovElecBill.balance || 0);
+            const fmtB = `${Math.abs(bal).toLocaleString(this._hass?.language || "en", { minimumFractionDigits: 0, maximumFractionDigits: 0 })} ${this._ovElecBill.currency || "EUR"}`;
+            const lbl = (bal >= 0 ? t.kpiCostCreditShort : t.kpiCostOwedShort).replace("{v}", fmtB);
+            return `<div style="font-size:12px;margin-top:4px;font-weight:500;color:${bal >= 0 ? "#4caf50" : "#db4437"}">${this._esc(lbl)}</div>`;
+          })() : ""}
+          <div class="kpi-link">${this._esc(t.kpiCostMonthLink)}</div>
         </div>
       </div>
       <div class="card">
@@ -3971,7 +4141,6 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           .mr-picker-row { grid-template-columns: minmax(0, 1fr); }
           .mr-swap-btn { justify-self: center; transform: rotate(90deg); }
           .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-          .grid .kpi:nth-child(3) { grid-column: 1 / -1; }
           .overview-table { table-layout: auto; }
           .overview-table th, .overview-table td { padding: 7px 6px; }
           .num-col { width: auto; padding-right: 6px; white-space: nowrap; }
@@ -3989,7 +4158,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.10.0-beta.5")}</span>
+            <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.10.0-beta.6")}</span>
           </div>
         </div>
       </header>
@@ -4491,9 +4660,43 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       this._dcSort = e.target.value;
       this._render();
     });
+    const bcAdd = this.shadowRoot.querySelector("#btn-bc-add");
+    if (bcAdd) bcAdd.addEventListener("click", () => this._openBillCheckForm(null));
+    const bcCancel = this.shadowRoot.querySelector("#btn-bc-cancel");
+    if (bcCancel) bcCancel.addEventListener("click", () => {
+      this._bcFormOpen = false;
+      this._bcEditingId = null;
+      this._render();
+    });
+    this.shadowRoot.querySelectorAll("[data-bc-select]").forEach((row) => {
+      row.addEventListener("click", (e) => {
+        if (e.target.closest("[data-bc-edit]") || e.target.closest("[data-bc-del]")) return;
+        this._bcSelectedId = row.dataset.bcSelect;
+        this._bcData = this._bcItems.find((x) => x.entry_id === this._bcSelectedId) || null;
+        this._render();
+      });
+    });
+    this.shadowRoot.querySelectorAll("[data-bc-edit]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const it = this._bcItems.find((x) => x.entry_id === btn.dataset.bcEdit);
+        if (it) {
+          this._bcSelectedId = it.entry_id;
+          this._bcData = it;
+          this._openBillCheckForm(it);
+        }
+      });
+    });
+    this.shadowRoot.querySelectorAll("[data-bc-del]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        this._deleteBillCheck(btn.dataset.bcDel);
+      });
+    });
     const bcType = this.shadowRoot.querySelector("#bc-type");
     if (bcType) bcType.addEventListener("change", (e) => {
-      this._loadBillCheck(e.target.value);
+      this._bcType = e.target.value;
+      this._render();
     });
     const bindBcField = (sel, key) => {
       const el = this.shadowRoot.querySelector(sel);

@@ -39,6 +39,7 @@ from .const import (
     CONF_PERIOD_OFF_PEAK_END,
     CONF_PERIOD_OFF_PEAK_PRICE,
     CONF_BILL_CHECKS,
+    CONF_BILL_CHECK_ENTRIES,
     CONF_PERIOD_OFF_PEAK_START,
     CONF_PERIOD_PRICE,
     CONF_PERIOD_START,
@@ -297,7 +298,9 @@ def async_register_websocket_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_cost_backfill_run)
     websocket_api.async_register_command(hass, ws_device_costs_report)
     websocket_api.async_register_command(hass, ws_bill_check_get)
+    websocket_api.async_register_command(hass, ws_bill_check_list)
     websocket_api.async_register_command(hass, ws_bill_check_save)
+    websocket_api.async_register_command(hass, ws_bill_check_delete)
     websocket_api.async_register_command(hass, ws_whats_new_ack)
     websocket_api.async_register_command(hass, ws_meter_replace_sources)
     websocket_api.async_register_command(hass, ws_meter_replace_preview)
@@ -2643,10 +2646,75 @@ async def ws_bill_check_get(
     connection.send_result(msg["id"], payload)
 
 
+def _load_bill_check_entries_raw(opts: dict[str, Any]) -> list[dict[str, Any]]:
+    """Load saved bill check entries, auto-migrating legacy per-type dict if present."""
+    raw = opts.get(CONF_BILL_CHECK_ENTRIES)
+    if isinstance(raw, list):
+        return [dict(item) for item in raw if isinstance(item, dict) and item.get("entry_id")]
+    legacy = opts.get(CONF_BILL_CHECKS)
+    migrated: list[dict[str, Any]] = []
+    if isinstance(legacy, dict):
+        for et, cfg in legacy.items():
+            if not isinstance(cfg, dict) or et not in ("electricity", "gas", "water"):
+                continue
+            item = dict(cfg)
+            item["entry_id"] = f"legacy_{et}"
+            item["energy_type"] = et
+            migrated.append(item)
+    return migrated
+
+
+async def _compute_all_bill_checks(hass: HomeAssistant) -> tuple[list[dict[str, Any]], dict[str, bool]]:
+    entry = _get_entry(hass)
+    opts = dict(entry.options) if entry else {}
+    raw_items = _load_bill_check_entries_raw(opts)
+    items: list[dict[str, Any]] = []
+    avail: dict[str, bool] = {"electricity": False, "gas": False, "water": False}
+    for r in raw_items:
+        et = str(r.get("energy_type") or "electricity")
+        if et not in ("electricity", "gas", "water"):
+            continue
+        res = await _compute_bill_check_payload(hass, et, overrides=r)
+        res["entry_id"] = str(r["entry_id"])
+        avail = res.get("available_types", avail)
+        items.append(res)
+    if not raw_items:
+        ed_data = await async_get_energy_dashboard_data(hass)
+        entries = extract_source_entries(ed_data)
+        avail = {
+            "electricity": any(
+                e["category"] == "grid_from" and not _is_base_fee_source(e.get("statistic_id"), e.get("cost_statistic_id"))
+                for e in entries
+            ),
+            "gas": any(e["category"] == "gas" for e in entries),
+            "water": any(e["category"] == "water" for e in entries),
+        }
+    items.sort(key=lambda x: (str(x.get("start") or ""), str(x.get("energy_type") or "")), reverse=True)
+    return items, avail
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/bill_check_list",
+    }
+)
+@websocket_api.async_response
+async def ws_bill_check_list(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """List all saved bill check entries with live computed prognosis and diffs."""
+    items, avail = await _compute_all_bill_checks(hass)
+    connection.send_result(msg["id"], {"items": items, "available_types": avail})
+
+
 @websocket_api.require_admin
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/bill_check_save",
+        vol.Optional("entry_id"): vol.Any(str, None),
         vol.Required("energy_type"): vol.In(["electricity", "gas", "water"]),
         vol.Required("start"): str,
         vol.Required("end"): str,
@@ -2663,15 +2731,18 @@ async def ws_bill_check_save(
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    """Persist bill check period, monthly prepayment, and optional invoice data."""
+    """Create or update a saved bill check entry."""
+    import uuid
+
     entry = _get_entry(hass)
     if entry is None:
         connection.send_error(msg["id"], "not_found", "Config entry not found.")
         return
     et = str(msg["energy_type"])
-    opts = dict(entry.options)
-    saved_all = dict(opts.get(CONF_BILL_CHECKS) or {})
-    saved_all[et] = {
+    eid = str(msg.get("entry_id") or "").strip() or f"bc_{uuid.uuid4().hex[:8]}"
+    record = {
+        "entry_id": eid,
+        "energy_type": et,
         "start": str(msg["start"]),
         "end": str(msg["end"]),
         "monthly_prepayment": max(0.0, float(msg["monthly_prepayment"])),
@@ -2680,10 +2751,52 @@ async def ws_bill_check_save(
         "invoice_unit_price": float(msg["invoice_unit_price"]) if msg.get("invoice_unit_price") not in (None, "") else None,
         "invoice_base_fee_monthly": float(msg["invoice_base_fee_monthly"]) if msg.get("invoice_base_fee_monthly") not in (None, "") else None,
     }
-    opts[CONF_BILL_CHECKS] = saved_all
+    opts = dict(entry.options)
+    entries = _load_bill_check_entries_raw(opts)
+    replaced = False
+    for idx, cur in enumerate(entries):
+        if str(cur.get("entry_id")) == eid:
+            entries[idx] = record
+            replaced = True
+            break
+    if not replaced:
+        entries.append(record)
+    opts[CONF_BILL_CHECK_ENTRIES] = entries
     hass.config_entries.async_update_entry(entry, options=opts)
-    payload = await _compute_bill_check_payload(hass, et)
-    connection.send_result(msg["id"], payload)
+    items, avail = await _compute_all_bill_checks(hass)
+    connection.send_result(msg["id"], {"entry_id": eid, "items": items, "available_types": avail})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/bill_check_delete",
+        vol.Required("entry_id"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_bill_check_delete(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Delete a saved bill check entry."""
+    entry = _get_entry(hass)
+    if entry is None:
+        connection.send_error(msg["id"], "not_found", "Config entry not found.")
+        return
+    eid = str(msg["entry_id"]).strip()
+    opts = dict(entry.options)
+    entries = [e for e in _load_bill_check_entries_raw(opts) if str(e.get("entry_id")) != eid]
+    opts[CONF_BILL_CHECK_ENTRIES] = entries
+    # Clear legacy entry with matching migrated id so it does not reappear
+    if eid.startswith("legacy_") and isinstance(opts.get(CONF_BILL_CHECKS), dict):
+        leg = dict(opts[CONF_BILL_CHECKS])
+        leg.pop(eid.removeprefix("legacy_"), None)
+        opts[CONF_BILL_CHECKS] = leg
+    hass.config_entries.async_update_entry(entry, options=opts)
+    items, avail = await _compute_all_bill_checks(hass)
+    connection.send_result(msg["id"], {"items": items, "available_types": avail})
 
 
 @websocket_api.require_admin

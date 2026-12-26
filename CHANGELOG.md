@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.10.0-beta.6 (2026-12-26)
+
+### Added
+- **Saved entries list in Bill Check / Rechnungsabgleich:**
+  - Dedicated **Saved entries** table showing each billing period (`Energy type`, `Period`, `Prepayment`, `Invoice`) with **Edit** and **Delete** buttons plus **`+ Add period` / `+ Zeitraum anlegen`**.
+  - Supports multiple years/periods and energy types side by side; existing saved values are auto-migrated cleanly with zero data loss.
+- **4th KPI card on Overview (`Power cost (this month)` / `Stromkosten (dieser Monat)`):**
+  - Displays current month electricity cost (plus prepayment balance hint if configured) and links directly to **Cost Analysis**.
+
 ## v0.10.0-beta.5 (2026-12-26)
 
 ### Improved
