@@ -2096,21 +2096,21 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
 
     return `
       ${p ? `
-        <div class="kpi-grid" style="margin-bottom:14px">
-          <div class="kpi-card">
+        <div class="grid">
+          <div class="kpi">
             <div class="kpi-label">${this._esc(t.mrdKpiReal)}</div>
             <div class="kpi-val">${this._esc(fmtVal(p.reading_value, p.unit))}</div>
-            <div class="kpi-sub">${this._esc(this._mrdDate)} · ${this._esc(String(this._mrdHour).padStart(2, "0"))}:00</div>
+            <div class="muted" style="font-size:12px;margin-top:4px">${this._esc(this._mrdDate)} · ${this._esc(String(this._mrdHour).padStart(2, "0"))}:00</div>
           </div>
-          <div class="kpi-card">
+          <div class="kpi">
             <div class="kpi-label">${this._esc(t.mrdKpiHa)}</div>
             <div class="kpi-val">${this._esc(fmtVal(p.ha_value, p.unit))}</div>
-            <div class="kpi-sub">${this._esc(p.reference_used === "state" ? t.mrdBasisState : t.mrdBasisSum)}</div>
+            <div class="muted" style="font-size:12px;margin-top:4px">${this._esc(p.reference_used === "state" ? t.mrdBasisState : t.mrdBasisSum)}</div>
           </div>
-          <div class="kpi-card">
+          <div class="kpi">
             <div class="kpi-label">${this._esc(t.mrdKpiDiff)}</div>
             <div class="kpi-val" style="color:${diffColor}">${this._esc(fmtSigned(p.diff, p.unit))}</div>
-            <div class="kpi-sub">${this._esc(Math.abs(Number(p.diff || 0)) < 0.0001 ? t.mrdMatch : Number(p.diff) > 0 ? t.mrdMissing : t.mrdExcess)}</div>
+            <div class="muted" style="font-size:12px;margin-top:4px">${this._esc(Math.abs(Number(p.diff || 0)) < 0.0001 ? t.mrdMatch : Number(p.diff) > 0 ? t.mrdMissing : t.mrdExcess)}</div>
           </div>
         </div>
       ` : ""}
@@ -2121,7 +2121,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
 
         ${!this._mrLoaded ? `<div class="muted">${this._esc(t.mrLoading)}</div>` :
           !this._mrSources.length ? `<div class="preview-box warn">${this._esc(t.mrNoSources)}</div>` : `
-            <div class="grid-form" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-bottom:12px">
+            <div class="form-grid" style="margin-top:0;margin-bottom:14px">
               <label style="grid-column:1 / -1">${this._esc(t.mrdSensorLabel)}
                 <select id="mrd-sensor">
                   <option value="" ${!this._mrdSensorId ? "selected" : ""}>${this._esc(t.mrSelectPlaceholder)}</option>
@@ -5119,7 +5119,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.13.0-beta.3")}</span>
+            <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.13.0-beta.4")}</span>
           </div>
         </div>
       </header>

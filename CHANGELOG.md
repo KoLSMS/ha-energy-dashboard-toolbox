@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.13.0-beta.4 (2026-12-26)
+
+### Fixed
+- **Meter Reading layout / Zählerstands-Abgleich Optik:** Switched the form and KPI cards from mismatched class names (`grid-form` / `kpi-grid` / `kpi-card`) to the panel's native `form-grid` and `grid` / `kpi` classes so all labels, inputs, dropdowns, and KPI cards align cleanly with the rest of the toolbox.
+
 ## v0.13.0-beta.3 (2026-12-26)
 
 ### Improved
