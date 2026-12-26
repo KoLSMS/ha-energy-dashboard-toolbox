@@ -2469,8 +2469,12 @@ async def _compute_bill_check_payload(
     monthly_prepayment = float(saved.get("monthly_prepayment") or 0.0)
     raw_inv_u = saved.get("invoice_usage")
     raw_inv_c = saved.get("invoice_total")
+    raw_inv_p = saved.get("invoice_unit_price")
+    raw_inv_bf = saved.get("invoice_base_fee_monthly")
     inv_usage = float(raw_inv_u) if raw_inv_u not in (None, "") else None
     inv_total = float(raw_inv_c) if raw_inv_c not in (None, "") else None
+    inv_unit_price = float(raw_inv_p) if raw_inv_p not in (None, "") else None
+    inv_base_fee = float(raw_inv_bf) if raw_inv_bf not in (None, "") else None
 
     ed_data = await async_get_energy_dashboard_data(hass)
     entries = extract_source_entries(ed_data)
@@ -2582,6 +2586,8 @@ async def _compute_bill_check_payload(
         ha_base_fee_cost=ha_base_fee_cost,
         invoice_usage=inv_usage,
         invoice_total=inv_total,
+        invoice_unit_price=inv_unit_price,
+        invoice_base_fee_monthly=inv_base_fee,
         has_sources=has_sources,
     )
     result["available_types"] = {
@@ -2605,6 +2611,8 @@ async def _compute_bill_check_payload(
         vol.Optional("monthly_prepayment"): vol.Any(vol.Coerce(float), None),
         vol.Optional("invoice_usage"): vol.Any(vol.Coerce(float), None),
         vol.Optional("invoice_total"): vol.Any(vol.Coerce(float), None),
+        vol.Optional("invoice_unit_price"): vol.Any(vol.Coerce(float), None),
+        vol.Optional("invoice_base_fee_monthly"): vol.Any(vol.Coerce(float), None),
     }
 )
 @websocket_api.async_response
@@ -2616,7 +2624,15 @@ async def ws_bill_check_get(
     """Return bill reconciliation & prepayment prognosis for electricity, gas, or water."""
     overrides = {
         k: msg[k]
-        for k in ("start", "end", "monthly_prepayment", "invoice_usage", "invoice_total")
+        for k in (
+            "start",
+            "end",
+            "monthly_prepayment",
+            "invoice_usage",
+            "invoice_total",
+            "invoice_unit_price",
+            "invoice_base_fee_monthly",
+        )
         if k in msg
     }
     payload = await _compute_bill_check_payload(hass, str(msg["energy_type"]), overrides)
@@ -2633,6 +2649,8 @@ async def ws_bill_check_get(
         vol.Required("monthly_prepayment"): vol.Coerce(float),
         vol.Optional("invoice_usage"): vol.Any(vol.Coerce(float), None),
         vol.Optional("invoice_total"): vol.Any(vol.Coerce(float), None),
+        vol.Optional("invoice_unit_price"): vol.Any(vol.Coerce(float), None),
+        vol.Optional("invoice_base_fee_monthly"): vol.Any(vol.Coerce(float), None),
     }
 )
 @websocket_api.async_response
@@ -2655,6 +2673,8 @@ async def ws_bill_check_save(
         "monthly_prepayment": max(0.0, float(msg["monthly_prepayment"])),
         "invoice_usage": float(msg["invoice_usage"]) if msg.get("invoice_usage") not in (None, "") else None,
         "invoice_total": float(msg["invoice_total"]) if msg.get("invoice_total") not in (None, "") else None,
+        "invoice_unit_price": float(msg["invoice_unit_price"]) if msg.get("invoice_unit_price") not in (None, "") else None,
+        "invoice_base_fee_monthly": float(msg["invoice_base_fee_monthly"]) if msg.get("invoice_base_fee_monthly") not in (None, "") else None,
     }
     opts[CONF_BILL_CHECKS] = saved_all
     hass.config_entries.async_update_entry(entry, options=opts)

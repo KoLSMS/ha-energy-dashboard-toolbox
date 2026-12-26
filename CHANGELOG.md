@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.10.0-beta.2 (2026-12-26)
+
+### Added
+- **Invoice math plausibility check in Bill Check / Rechnungsabgleich:**
+  - Optional **Contract unit price** (`EUR/kWh` or `EUR/m³`) and **Contract base fee** (`EUR/month`) fields let the toolbox verify the supplier's own bill math (`usage × unit price + base fee × months` vs. invoice total) and flag mismatches clearly.
+  - Extended unit test `test_compute_bill_check_prognosis_and_invoice`.
+
 ## v0.10.0-beta.1 (2026-12-26)
 
 ### Added

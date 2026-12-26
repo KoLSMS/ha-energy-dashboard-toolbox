@@ -383,3 +383,23 @@ def test_compute_bill_check_prognosis_and_invoice() -> None:
     assert inv["is_complete"] is True
     assert inv["balance"] == 120.0  # 1200 prepaid - 1080 total = +120 credit
     assert inv["hint_code"] == "aligned"
+
+    checked = compute_bill_check(
+        energy_type="electricity",
+        unit="kWh",
+        currency="EUR",
+        start_day=date(2025, 1, 1),
+        end_day=date(2025, 12, 31),
+        today=date(2026, 1, 10),
+        monthly_prepayment=90.0,
+        ha_usage=2000.0,
+        ha_energy_cost=600.0,
+        ha_base_fee_cost=180.0,
+        invoice_usage=2000.0,
+        invoice_total=850.0,  # should be 2000*0.30 + 12*15 = 780 -> diff +70
+        invoice_unit_price=0.30,
+        invoice_base_fee_monthly=15.0,
+    )
+    assert checked["inv_expected_total"] == 780.0
+    assert checked["inv_math_diff"] == 70.0
+    assert checked["inv_math_status"] == "diff"

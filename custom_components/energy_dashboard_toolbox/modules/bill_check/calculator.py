@@ -96,6 +96,8 @@ def compute_bill_check(
     ha_base_fee_cost: float,
     invoice_usage: float | None = None,
     invoice_total: float | None = None,
+    invoice_unit_price: float | None = None,
+    invoice_base_fee_monthly: float | None = None,
     has_sources: bool = True,
 ) -> dict[str, Any]:
     """Compute prepayment balance, yearly/period projection, and optional invoice diff."""
@@ -144,6 +146,18 @@ def compute_bill_check(
 
     has_inv_usage = invoice_usage is not None and float(invoice_usage) > 0
     has_inv_total = invoice_total is not None and float(invoice_total) > 0
+    has_inv_unit = invoice_unit_price is not None and float(invoice_unit_price) >= 0
+    has_inv_base = invoice_base_fee_monthly is not None and float(invoice_base_fee_monthly) >= 0
+
+    inv_expected_total: float | None = None
+    inv_math_diff: float | None = None
+    inv_math_status: str | None = None
+    if has_inv_usage and has_inv_unit:
+        bf_part = (float(invoice_base_fee_monthly) * months_count) if has_inv_base else 0.0
+        inv_expected_total = float(invoice_usage) * float(invoice_unit_price) + bf_part
+        if has_inv_total:
+            inv_math_diff = float(invoice_total) - inv_expected_total
+            inv_math_status = "ok" if abs(inv_math_diff) <= max(2.0, float(invoice_total) * 0.01) else "diff"
 
     if has_inv_usage:
         inv_u = float(invoice_usage)
@@ -187,6 +201,11 @@ def compute_bill_check(
         "recommended_monthly": round(recommended_monthly, 2),
         "invoice_usage": round(float(invoice_usage), 2) if has_inv_usage else None,
         "invoice_total": round(float(invoice_total), 2) if has_inv_total else None,
+        "invoice_unit_price": round(float(invoice_unit_price), 4) if has_inv_unit else None,
+        "invoice_base_fee_monthly": round(float(invoice_base_fee_monthly), 2) if has_inv_base else None,
+        "inv_expected_total": round(inv_expected_total, 2) if inv_expected_total is not None else None,
+        "inv_math_diff": round(inv_math_diff, 2) if inv_math_diff is not None else None,
+        "inv_math_status": inv_math_status,
         "usage_diff": round(usage_diff, 2) if usage_diff is not None else None,
         "usage_diff_pct": round(usage_diff_pct, 1) if usage_diff_pct is not None else None,
         "cost_diff": round(cost_diff, 2) if cost_diff is not None else None,
