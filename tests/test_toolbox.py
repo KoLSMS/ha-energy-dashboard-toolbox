@@ -38,6 +38,9 @@ from custom_components.energy_dashboard_toolbox.modules.cost_backfill.calculator
     validate_price_periods,
 )
 from custom_components.energy_dashboard_toolbox.modules.cost_backfill.periods import PricePeriod
+from custom_components.energy_dashboard_toolbox.modules.bill_check.calculator import (
+    compute_bill_check,
+)
 from custom_components.energy_dashboard_toolbox.modules.device_costs.calculator import (
     compute_device_costs,
     sum_net_deltas,
@@ -342,3 +345,41 @@ def test_compute_device_costs_insights_and_trends() -> None:
     assert r_dev["trend_pct"] is not None and r_dev["trend_pct"] > 500.0
     assert report2["insights"]["always_on_count"] == 1
     assert len(report2["insights"]["trend_alerts"]) == 1
+
+
+def test_compute_bill_check_prognosis_and_invoice() -> None:
+    res = compute_bill_check(
+        energy_type="electricity",
+        unit="kWh",
+        currency="EUR",
+        start_day=date(2026, 1, 1),
+        end_day=date(2026, 12, 31),
+        today=date(2026, 6, 30),  # 181 of 365 days elapsed
+        monthly_prepayment=85.0,
+        ha_usage=1500.0,
+        ha_energy_cost=450.0,
+        ha_base_fee_cost=120.0,
+        invoice_usage=None,
+        invoice_total=None,
+    )
+    assert res["prepayment_total"] == 1020.0
+    assert res["projected_total_cost"] > 1000.0
+    assert res["recommended_monthly"] > 0
+
+    inv = compute_bill_check(
+        energy_type="gas",
+        unit="m³",
+        currency="EUR",
+        start_day=date(2025, 1, 1),
+        end_day=date(2025, 12, 31),
+        today=date(2026, 1, 10),
+        monthly_prepayment=100.0,
+        ha_usage=1000.0,
+        ha_energy_cost=900.0,
+        ha_base_fee_cost=180.0,
+        invoice_usage=1010.0,
+        invoice_total=1090.0,
+    )
+    assert inv["is_complete"] is True
+    assert inv["balance"] == 120.0  # 1200 prepaid - 1080 total = +120 credit
+    assert inv["hint_code"] == "aligned"

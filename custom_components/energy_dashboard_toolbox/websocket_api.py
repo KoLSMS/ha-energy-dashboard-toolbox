@@ -38,6 +38,7 @@ from .const import (
     CONF_PERIOD_FEE,
     CONF_PERIOD_OFF_PEAK_END,
     CONF_PERIOD_OFF_PEAK_PRICE,
+    CONF_BILL_CHECKS,
     CONF_PERIOD_OFF_PEAK_START,
     CONF_PERIOD_PRICE,
     CONF_PERIOD_START,
@@ -98,6 +99,10 @@ from .modules.base_fee.fee_calculator import (
     async_backfill_base_fee,
     period_for_day,
     validate_periods,
+)
+from .modules.bill_check.calculator import (
+    compute_bill_check,
+    estimate_base_fee_for_type,
 )
 from .modules.cost_backfill.calculator import (
     CostBackfillError,
@@ -289,6 +294,8 @@ def async_register_websocket_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_cost_backfill_delete)
     websocket_api.async_register_command(hass, ws_cost_backfill_run)
     websocket_api.async_register_command(hass, ws_device_costs_report)
+    websocket_api.async_register_command(hass, ws_bill_check_get)
+    websocket_api.async_register_command(hass, ws_bill_check_save)
     websocket_api.async_register_command(hass, ws_meter_replace_sources)
     websocket_api.async_register_command(hass, ws_meter_replace_preview)
     websocket_api.async_register_command(hass, ws_meter_replace_execute)
@@ -2419,3 +2426,237 @@ async def ws_meter_replace_execute(
     summary["backup_id"] = record.backup_id
     summary["old_in_energy_dashboard"] = old_id in ed_ids
     connection.send_result(msg["id"], summary)
+
+
+def _volume_to_m3(value: float, unit: str | None) -> float:
+    u = str(unit or "m³").strip()
+    if u in ("L", "l", "gal"):
+        return value / 1000.0 if u in ("L", "l") else value * 0.00378541
+    return value
+
+
+def _default_bill_period(today: date) -> tuple[date, date]:
+    return date(today.year, 1, 1), date(today.year, 12, 31)
+
+
+async def _compute_bill_check_payload(
+    hass: HomeAssistant,
+    energy_type: str,
+    overrides: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    entry = _get_entry(hass)
+    opts = dict(entry.options) if entry else {}
+    saved_all = dict(opts.get(CONF_BILL_CHECKS) or {})
+    saved = dict(saved_all.get(energy_type) or {})
+    if overrides:
+        for k, v in overrides.items():
+            if v is not None:
+                saved[k] = v
+
+    today = dt_util.now().date()
+    def_start, def_end = _default_bill_period(today)
+    try:
+        start_day = date.fromisoformat(str(saved.get("start") or def_start.isoformat()))
+    except ValueError:
+        start_day = def_start
+    try:
+        end_day = date.fromisoformat(str(saved.get("end") or def_end.isoformat()))
+    except ValueError:
+        end_day = def_end
+    if end_day < start_day:
+        end_day = start_day
+
+    monthly_prepayment = float(saved.get("monthly_prepayment") or 0.0)
+    raw_inv_u = saved.get("invoice_usage")
+    raw_inv_c = saved.get("invoice_total")
+    inv_usage = float(raw_inv_u) if raw_inv_u not in (None, "") else None
+    inv_total = float(raw_inv_c) if raw_inv_c not in (None, "") else None
+
+    ed_data = await async_get_energy_dashboard_data(hass)
+    entries = extract_source_entries(ed_data)
+    cat = "grid_from" if energy_type == "electricity" else energy_type
+    all_cat_entries = [e for e in entries if e["category"] == cat]
+    ext_fee_entries = [
+        e for e in all_cat_entries if _is_base_fee_source(e.get("statistic_id"), e.get("cost_statistic_id"))
+    ]
+    real_entries = [
+        e for e in all_cat_entries if not _is_base_fee_source(e.get("statistic_id"), e.get("cost_statistic_id"))
+    ]
+    has_sources = bool(real_entries)
+    unit = "kWh" if energy_type == "electricity" else "m³"
+
+    start_dt = dt_util.as_utc(dt_util.start_of_local_day(datetime(start_day.year, start_day.month, start_day.day)))
+    end_excl_day = end_day + timedelta(days=1)
+    end_dt = dt_util.as_utc(dt_util.start_of_local_day(datetime(end_excl_day.year, end_excl_day.month, end_excl_day.day)))
+    now_utc = dt_util.as_utc(dt_util.now())
+    query_end = min(end_dt, now_utc)
+
+    source_ids = sorted({str(e["statistic_id"]) for e in real_entries})
+    cost_ids: list[str] = []
+    for ge in real_entries:
+        cid = ge.get("cost_statistic_id") or (
+            f"{ge['statistic_id']}_cost"
+            if (ge.get("entity_energy_price") or ge.get("number_energy_price") is not None)
+            else None
+        )
+        if cid:
+            cost_ids.append(str(cid))
+    ext_fee_cost_ids = [str(fe["cost_statistic_id"]) for fe in ext_fee_entries if fe.get("cost_statistic_id")]
+    all_ids = sorted(set(source_ids) | set(cost_ids) | set(ext_fee_cost_ids))
+
+    ha_usage = 0.0
+    ha_energy_cost = 0.0
+    recorded_bf = 0.0
+
+    if all_ids and query_end > start_dt:
+        fetch_start = start_dt - timedelta(hours=1)
+        min_ts = start_dt.timestamp()
+        max_ts = query_end.timestamp()
+        series_map = await async_load_statistics_series(
+            hass, all_ids, start_time=fetch_start, end_time=query_end, table=TABLE_STATISTICS
+        )
+
+        def _net(sid: str) -> float:
+            if sid not in series_map:
+                return 0.0
+            raw = _series_to_deltas(series_map[sid].points)
+            return sum_net_deltas({ts: v for ts, v in raw.items() if min_ts <= ts < max_ts})
+
+        for sid in source_ids:
+            if sid not in series_map:
+                continue
+            val = _net(sid)
+            u = series_map[sid].unit_of_measurement
+            ha_usage += unit_to_kwh(val, u) if energy_type == "electricity" else _volume_to_m3(val, u)
+
+        for cid in sorted(set(cost_ids)):
+            ha_energy_cost += _net(cid)
+
+        for fid in sorted(set(ext_fee_cost_ids)):
+            recorded_bf += _net(fid)
+
+    # Fallback energy cost if cost statistic isn't present yet
+    if ha_energy_cost <= 0 and ha_usage > 0:
+        flat_price: float | None = None
+        for ge in real_entries:
+            if ge.get("number_energy_price") is not None:
+                try:
+                    val = float(ge["number_energy_price"])
+                    if val > 0:
+                        flat_price = val
+                        break
+                except (TypeError, ValueError):
+                    pass
+            ent_price_id = ge.get("entity_energy_price")
+            if ent_price_id and (st := hass.states.get(str(ent_price_id))) is not None:
+                try:
+                    val = float(st.state)
+                    if val > 0:
+                        flat_price = val
+                        break
+                except (TypeError, ValueError):
+                    pass
+        if flat_price is not None:
+            ha_energy_cost = ha_usage * flat_price
+
+    fee_configs = [item for item in (opts.get(CONF_BASE_FEES) or []) if isinstance(item, dict)]
+    estimated_bf = estimate_base_fee_for_type(start_day, end_day, energy_type, fee_configs)
+    if recorded_bf > 0:
+        # Scale external recorded base fee to the full billing period if still ongoing
+        period_days = max(1, (end_day - start_day).days + 1)
+        elapsed_days = max(1, min(period_days, (today - start_day).days + 1)) if today >= start_day else 1
+        ha_base_fee_cost = recorded_bf if today >= end_day else (recorded_bf * period_days / elapsed_days)
+    else:
+        ha_base_fee_cost = estimated_bf
+
+    result = compute_bill_check(
+        energy_type=energy_type,
+        unit=unit,
+        currency=hass.config.currency or "EUR",
+        start_day=start_day,
+        end_day=end_day,
+        today=today,
+        monthly_prepayment=monthly_prepayment,
+        ha_usage=ha_usage,
+        ha_energy_cost=ha_energy_cost,
+        ha_base_fee_cost=ha_base_fee_cost,
+        invoice_usage=inv_usage,
+        invoice_total=inv_total,
+        has_sources=has_sources,
+    )
+    result["available_types"] = {
+        "electricity": any(
+            e["category"] == "grid_from" and not _is_base_fee_source(e.get("statistic_id"), e.get("cost_statistic_id"))
+            for e in entries
+        ),
+        "gas": any(e["category"] == "gas" for e in entries),
+        "water": any(e["category"] == "water" for e in entries),
+    }
+    return result
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/bill_check_get",
+        vol.Optional("energy_type", default="electricity"): vol.In(["electricity", "gas", "water"]),
+        vol.Optional("start"): vol.Any(str, None),
+        vol.Optional("end"): vol.Any(str, None),
+        vol.Optional("monthly_prepayment"): vol.Any(vol.Coerce(float), None),
+        vol.Optional("invoice_usage"): vol.Any(vol.Coerce(float), None),
+        vol.Optional("invoice_total"): vol.Any(vol.Coerce(float), None),
+    }
+)
+@websocket_api.async_response
+async def ws_bill_check_get(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Return bill reconciliation & prepayment prognosis for electricity, gas, or water."""
+    overrides = {
+        k: msg[k]
+        for k in ("start", "end", "monthly_prepayment", "invoice_usage", "invoice_total")
+        if k in msg
+    }
+    payload = await _compute_bill_check_payload(hass, str(msg["energy_type"]), overrides)
+    connection.send_result(msg["id"], payload)
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/bill_check_save",
+        vol.Required("energy_type"): vol.In(["electricity", "gas", "water"]),
+        vol.Required("start"): str,
+        vol.Required("end"): str,
+        vol.Required("monthly_prepayment"): vol.Coerce(float),
+        vol.Optional("invoice_usage"): vol.Any(vol.Coerce(float), None),
+        vol.Optional("invoice_total"): vol.Any(vol.Coerce(float), None),
+    }
+)
+@websocket_api.async_response
+async def ws_bill_check_save(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Persist bill check period, monthly prepayment, and optional invoice data."""
+    entry = _get_entry(hass)
+    if entry is None:
+        connection.send_error(msg["id"], "not_found", "Config entry not found.")
+        return
+    et = str(msg["energy_type"])
+    opts = dict(entry.options)
+    saved_all = dict(opts.get(CONF_BILL_CHECKS) or {})
+    saved_all[et] = {
+        "start": str(msg["start"]),
+        "end": str(msg["end"]),
+        "monthly_prepayment": max(0.0, float(msg["monthly_prepayment"])),
+        "invoice_usage": float(msg["invoice_usage"]) if msg.get("invoice_usage") not in (None, "") else None,
+        "invoice_total": float(msg["invoice_total"]) if msg.get("invoice_total") not in (None, "") else None,
+    }
+    opts[CONF_BILL_CHECKS] = saved_all
+    hass.config_entries.async_update_entry(entry, options=opts)
+    payload = await _compute_bill_check_payload(hass, et)
+    connection.send_result(msg["id"], payload)

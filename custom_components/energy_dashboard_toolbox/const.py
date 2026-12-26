@@ -6,7 +6,7 @@ from typing import Final
 
 DOMAIN: Final = "energy_dashboard_toolbox"
 NAME: Final = "Energy Dashboard Toolbox"
-VERSION: Final = "0.9.0-beta.5"
+VERSION: Final = "0.10.0-beta.1"
 
 PANEL_URL_PATH: Final = "energy-toolbox"
 PANEL_TITLE: Final = "Energy Toolbox"
@@ -95,6 +95,7 @@ CONF_PERIOD_OFF_PEAK_END: Final = "off_peak_end"
 
 # Base fee constants
 CONF_BASE_FEES: Final = "base_fees"
+CONF_BILL_CHECKS: Final = "bill_checks"
 CONF_PERIOD_FEE: Final = "fee"
 CONF_PERIOD_CYCLE: Final = "billing_cycle"
 BILLING_CYCLE_DAILY: Final = "daily"

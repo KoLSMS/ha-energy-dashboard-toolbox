@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.10.0-beta.1 (2026-12-26)
+
+### Added
+- **Bill Check / Rechnungsabgleich (new full feature under Costs):**
+  - Supports **Electricity (`kWh`)**, **Gas (`m³`)**, and **Water (`m³`)** (defaults to Electricity).
+  - Persistent **billing period** (`From`–`Until`), **monthly prepayment** (`EUR/month`), and optional **actual invoice** values (`usage` + `total incl. base fee`) stored per energy type.
+  - Shows 3 live KPI cards: **Cost Forecast (HA)** (incl. base fee), **Prepayments in Period**, and **Credit / Additional Payment** with **recommended monthly prepayment**.
+  - Optional **Invoice vs. Home Assistant** comparison table with usage/cost differences, effective average price, and plain-language hints (incl. link to Base Fees when missing).
+  - New `modules/bill_check/calculator.py`, WebSocket commands (`bill_check_get`, `bill_check_save`), and unit test `test_compute_bill_check_prognosis_and_invoice`.
+- Updated the **What's New** splash dialog to **`v0.10.0`** with a direct shortcut to **Bill Check**.
+
 ## v0.9.0-beta.5 (2026-12-26)
 
 ### Improved

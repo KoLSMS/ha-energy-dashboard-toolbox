@@ -3,32 +3,32 @@
 const WHATS_NEW_STORAGE_KEY = "energy_dashboard_toolbox_seen_whats_new";
 // Only bump `id` for major feature updates (not small bugfixes) so users aren't spammed.
 const WHATS_NEW = {
-  id: "0.9.0",
+  id: "0.10.0",
   en: {
-    title: "What's new in v0.9.0",
-    subtitle: "Smart trends & saving tips in Cost Analysis:",
+    title: "What's new in v0.10.0",
+    subtitle: "New Bill Check & Monthly Prepayment Reconciliation:",
     items: [
-      "Automatic trend comparison against each device's own 90-day average (no manual device labels required).",
-      "Automatic pattern detection: spots always-on devices and night-time standby load purely from hourly usage.",
-      "New Insights & Saving Tips box with projected yearly base-load cost and standout alerts.",
-      "Native-style mobile header with Home Assistant menu button and clean responsive layout.",
+      "New Bill Check tab under Costs for Electricity, Gas, and Water (defaults to Electricity).",
+      "Enter your monthly prepayment to instantly see your projected credit or additional payment plus a recommended monthly amount.",
+      "Optional invoice reconciliation compares your real utility bill against Home Assistant (usage, total cost, average unit price).",
+      "Plus UX polish: swap button placed between Meter Replacement dropdowns, clearer untracked KPI sub-lines, and Insights moved above the Cost Analysis table.",
     ],
-    ctaTab: "device_costs",
-    ctaLabel: "Open Cost Analysis →",
+    ctaTab: "bill_check",
+    ctaLabel: "Open Bill Check →",
     closeLabel: "Got it",
     reopenTitle: "What's new",
   },
   de: {
-    title: "Was ist neu in v0.9.0",
-    subtitle: "Schlaue Trends & Spar-Tipps in der Kostenauswertung:",
+    title: "Was ist neu in v0.10.0",
+    subtitle: "Neuer Rechnungsabgleich inkl. Abschlags-Prognose:",
     items: [
-      "Automatischer Trendvergleich gegen den eigenen 90-Tage-Schnitt jedes Geräts – ganz ohne manuelle Kategorisierung.",
-      "Automatische Mustererkennung: erkennt Dauerläufer und Nacht-Standby rein am Stundenverlauf.",
-      "Neue Box „Hinweise & Spar-Tipps“ mit Jahreshochrechnung für deine Grundlast und echten Auffälligkeiten.",
-      "Nativer mobiler Header mit Home-Assistant-Menübutton und optimierter Smartphone-Ansicht.",
+      "Neuer Tab „Rechnungsabgleich“ unter KOSTEN für Strom, Gas und Wasser (Standard: Strom).",
+      "Trage deinen monatlichen Abschlag ein und sieh sofort deine Prognose (Guthaben / Nachzahlung) samt empfohlenem Monatsabschlag.",
+      "Optionaler Vergleich deiner echten Rechnung gegen Home Assistant (Verbrauch, Gesamtkosten, Ø Arbeitspreis).",
+      "Außerdem Feinschliff: Tauschen-Button beim Zählerwechsel zwischen den Dropdowns, besser lesbares „nicht erfasst“ und „Hinweise & Spar-Tipps“ über der Tabelle.",
     ],
-    ctaTab: "device_costs",
-    ctaLabel: "Kostenauswertung öffnen →",
+    ctaTab: "bill_check",
+    ctaLabel: "Rechnungsabgleich öffnen →",
     closeLabel: "Verstanden",
     reopenTitle: "Was ist neu",
   },
@@ -47,6 +47,7 @@ const STRINGS = {
       meter_replace: "Meter Replacement",
       cost_backfill: "Historic Costs",
       device_costs: "Cost Analysis",
+      bill_check: "Bill Check",
       base_fee: "Base Fees",
       backups: "Backups & Undo",
       settings: "Settings",
@@ -102,6 +103,7 @@ const STRINGS = {
       meter_replace: "Meter Replacement",
       cost_backfill: "Historic Costs",
       device_costs: "Cost Analysis",
+      bill_check: "Bill Check",
       base_fee: "Base Fees",
     },
     actions: {
@@ -156,6 +158,43 @@ const STRINGS = {
     mrNoNewStats: "No long-term statistics found for the new sensor.",
     mrNoDataBefore: "The old sensor has no data before the new sensor started. Did you maybe swap old and new sensor?",
     mrSwapBtn: "Swap sensors",
+    bcTitle: "Bill Check & Prepayments",
+    bcSubtitle: "Compare your monthly prepayments and optional actual utility bill directly against Home Assistant — read-only, no statistics are modified.",
+    bcTypeLabel: "Energy type",
+    bcTypes: { electricity: "Electricity", gas: "Gas", water: "Water" },
+    bcNotConfigured: "No {type} source is configured in your Energy Dashboard yet.",
+    bcKpiForecast: "Cost forecast (HA)",
+    bcKpiActualTotal: "Total cost (HA)",
+    bcKpiBaseSub: "incl. {fee} base fee",
+    bcKpiPrepay: "Prepayments in period",
+    bcKpiPrepaySub: "{m} months × {v}",
+    bcKpiCredit: "Projected credit",
+    bcKpiOwed: "Projected payment due",
+    bcKpiCreditActual: "Credit",
+    bcKpiOwedActual: "Payment due",
+    bcKpiRecommended: "Recommended: ~{v}/month",
+    bcFrom: "From",
+    bcUntil: "Until",
+    bcMonthlyLabel: "Monthly prepayment ({cur}/month)",
+    bcInvUsageLabel: "Invoice usage ({unit}, optional)",
+    bcInvTotalLabel: "Invoice total ({cur} incl. base fee, optional)",
+    bcSaveBtn: "Save & calculate",
+    bcSavedToast: "Bill check settings saved.",
+    bcCompareTitle: "Invoice vs. Home Assistant",
+    bcColMetric: "Metric",
+    bcColInvoice: "Invoice",
+    bcColHa: "Home Assistant",
+    bcColDiff: "Difference",
+    bcRowUsage: "Usage ({unit})",
+    bcRowCost: "Total cost ({cur})",
+    bcRowAvgPrice: "Avg. unit price ({cur}/{unit})",
+    bcHints: {
+      aligned: "Home Assistant matches your invoice within ±2% — meters and prices look solid.",
+      missing_base_fee: "Home Assistant is lower than your invoice and no base fee is tracked for this period.",
+      ha_lower: "Home Assistant is lower than your invoice. Check unit prices, base fees, or missing hours.",
+      ha_higher: "Home Assistant is higher than your invoice. Check unit prices or Statistics Cleanup.",
+    },
+    bcPeriodProgress: "Based on {elapsed} of {total} days (projected to full period).",
     mrConfirm: "Copy {copied} hour(s) from the old sensor into the new sensor and shift {shifted} existing hour(s) by +{offset} {unit}? A statistics backup will be saved first. The old sensor itself stays untouched.",
     mrDone: "Merged {copied} hour(s) and shifted {shifted} hour(s) (+{offset} {unit}). Backup: {id}",
     mrNoSources: "No energy or volume statistics found yet.",
@@ -445,6 +484,7 @@ const STRINGS = {
       meter_replace: "Zählerwechsel",
       cost_backfill: "Historische Kosten",
       device_costs: "Kostenauswertung",
+      bill_check: "Rechnungsabgleich",
       base_fee: "Grundgebühren",
       backups: "Backups & Undo",
       settings: "Einstellungen",
@@ -500,6 +540,7 @@ const STRINGS = {
       meter_replace: "Zählerwechsel",
       cost_backfill: "Historische Kosten",
       device_costs: "Kostenauswertung",
+      bill_check: "Rechnungsabgleich",
       base_fee: "Grundgebühren",
     },
     actions: {
@@ -554,6 +595,43 @@ const STRINGS = {
     mrNoNewStats: "Für den neuen Sensor wurden keine Langzeitstatistiken gefunden.",
     mrNoDataBefore: "Der alte Sensor hat keine Daten vor dem Start des neuen Sensors. Vielleicht sind Quelle und Ziel vertauscht?",
     mrSwapBtn: "Sensoren tauschen",
+    bcTitle: "Rechnungsabgleich & Abschlag",
+    bcSubtitle: "Vergleicht deinen monatlichen Abschlag und optional deine echte Abrechnung direkt mit Home Assistant – rein zur Übersicht, verändert keine Daten.",
+    bcTypeLabel: "Energieart",
+    bcTypes: { electricity: "Strom", gas: "Gas", water: "Wasser" },
+    bcNotConfigured: "Für {type} ist im Energiedashboard noch keine Quelle eingerichtet.",
+    bcKpiForecast: "Kosten-Prognose (HA)",
+    bcKpiActualTotal: "Gesamtkosten (HA)",
+    bcKpiBaseSub: "inkl. {fee} Grundgebühr",
+    bcKpiPrepay: "Abschläge im Zeitraum",
+    bcKpiPrepaySub: "{m} Monate × {v}",
+    bcKpiCredit: "Vorauss. Guthaben",
+    bcKpiOwed: "Vorauss. Nachzahlung",
+    bcKpiCreditActual: "Guthaben",
+    bcKpiOwedActual: "Nachzahlung",
+    bcKpiRecommended: "Empfohlen: ~{v}/Monat",
+    bcFrom: "Von",
+    bcUntil: "Bis",
+    bcMonthlyLabel: "Monatlicher Abschlag ({cur}/Monat)",
+    bcInvUsageLabel: "Abgerechneter Verbrauch ({unit}, optional)",
+    bcInvTotalLabel: "Rechnungsbetrag ({cur} inkl. Grundgebühr, optional)",
+    bcSaveBtn: "Speichern & berechnen",
+    bcSavedToast: "Rechnungsabgleich gespeichert.",
+    bcCompareTitle: "Rechnung vs. Home Assistant",
+    bcColMetric: "Kennzahl",
+    bcColInvoice: "Rechnung",
+    bcColHa: "Home Assistant",
+    bcColDiff: "Abweichung",
+    bcRowUsage: "Verbrauch ({unit})",
+    bcRowCost: "Gesamtkosten ({cur})",
+    bcRowAvgPrice: "Ø Preis ({cur}/{unit})",
+    bcHints: {
+      aligned: "Home Assistant liegt innerhalb von ±2 % an der Rechnung – Zähler und Preis sind stimmig.",
+      missing_base_fee: "Home Assistant liegt unter der Rechnung und für diesen Zeitraum ist keine Grundgebühr erfasst.",
+      ha_lower: "Home Assistant liegt unter der Rechnung. Prüfe Arbeitspreis, Grundgebühr oder fehlende Stunden.",
+      ha_higher: "Home Assistant liegt über der Rechnung. Prüfe Arbeitspreis oder Statistik-Bereinigung.",
+    },
+    bcPeriodProgress: "Basis: {elapsed} von {total} Tagen (auf den gesamten Zeitraum hochgerechnet).",
     mrConfirm: "{copied} Stunde(n) vom alten in den neuen Sensor kopieren und {shifted} vorhandene Stunde(n) um +{offset} {unit} anheben? Vorher wird automatisch ein Statistik-Backup abgelegt. Der alte Sensor selbst bleibt unverändert.",
     mrDone: "{copied} Stunde(n) übernommen und {shifted} Stunde(n) verschoben (+{offset} {unit}). Backup: {id}",
     mrNoSources: "Noch keine Energie- oder Volumenstatistiken gefunden.",
@@ -897,6 +975,9 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this._dcFlatPrice = "";
     this._dcHideZero = true;
     this._dcExpanded = new Set();
+    this._bcType = "electricity";
+    this._bcData = null;
+    this._bcForm = { start: "", end: "", monthly_prepayment: "", invoice_usage: "", invoice_total: "" };
     this._busy = false;
     this._toast = null;
     this._strategy = "remove_spike";
@@ -1310,6 +1391,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     if (tab === "base_fee") { this._loadBaseFees(); if (!this._costProfiles.length) this._loadCostProfiles(); }
     if (tab === "cost_backfill") { this._loadCostProfiles(); if (!this._baseFees.length) this._loadBaseFees(); }
     if (tab === "device_costs" && !this._dcReport) this._loadDeviceCosts();
+    if (tab === "bill_check") this._loadBillCheck(this._bcType);
     if (tab === "spike_cleaner" && !this._scanLoaded) this._loadLastScan();
     if (tab === "overtracking" && !this._otLoaded) this._loadLastOvertracking();
     if (tab === "meter_replace" && !this._mrLoaded) this._loadMeterReplaceSources();
@@ -2336,6 +2418,195 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       this._busy = false;
       this._render();
     }
+  }
+
+  async _loadBillCheck(energyType = this._bcType) {
+    this._bcType = energyType;
+    this._busy = true;
+    this._render();
+    try {
+      const res = await this._hass.callWS({
+        type: "energy_dashboard_toolbox/bill_check_get",
+        energy_type: energyType,
+      });
+      this._bcData = res;
+      this._bcForm = {
+        start: res.start || "",
+        end: res.end || "",
+        monthly_prepayment: res.monthly_prepayment !== undefined && res.monthly_prepayment !== null ? String(res.monthly_prepayment) : "",
+        invoice_usage: res.invoice_usage !== null && res.invoice_usage !== undefined ? String(res.invoice_usage) : "",
+        invoice_total: res.invoice_total !== null && res.invoice_total !== undefined ? String(res.invoice_total) : "",
+      };
+    } catch (err) {
+      this._showToast(err.message || String(err), true);
+    } finally {
+      this._busy = false;
+      this._render();
+    }
+  }
+
+  async _saveBillCheck() {
+    const t = this._t();
+    const f = this._bcForm;
+    if (!f.start || !f.end) return;
+    const parseOpt = (val) => {
+      const s = String(val ?? "").trim().replace(",", ".");
+      if (s === "") return null;
+      const n = Number(s);
+      return Number.isNaN(n) ? null : n;
+    };
+    const prepay = parseOpt(f.monthly_prepayment) ?? 0;
+    this._busy = true;
+    this._render();
+    try {
+      const res = await this._hass.callWS({
+        type: "energy_dashboard_toolbox/bill_check_save",
+        energy_type: this._bcType,
+        start: f.start,
+        end: f.end,
+        monthly_prepayment: Math.max(0, prepay),
+        invoice_usage: parseOpt(f.invoice_usage),
+        invoice_total: parseOpt(f.invoice_total),
+      });
+      this._bcData = res;
+      this._bcForm = {
+        start: res.start || "",
+        end: res.end || "",
+        monthly_prepayment: String(res.monthly_prepayment ?? 0),
+        invoice_usage: res.invoice_usage !== null && res.invoice_usage !== undefined ? String(res.invoice_usage) : "",
+        invoice_total: res.invoice_total !== null && res.invoice_total !== undefined ? String(res.invoice_total) : "",
+      };
+      this._showToast(t.bcSavedToast);
+    } catch (err) {
+      this._showToast(err.message || String(err), true);
+    } finally {
+      this._busy = false;
+      this._render();
+    }
+  }
+
+  _renderBillCheck(t) {
+    const lang = this._hass?.language || "en";
+    const d = this._bcData;
+    const cur = d?.currency || "EUR";
+    const unit = d?.unit || (this._bcType === "electricity" ? "kWh" : "m³");
+    const fmtMoney = (v) => `${Number(v || 0).toLocaleString(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${cur}`;
+    const fmtUsage = (v) => `${Number(v || 0).toLocaleString(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${unit}`;
+    const fmtPct = (v) => `${v > 0 ? "+" : ""}${Number(v || 0).toLocaleString(lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %`;
+    const isCredit = d && Number(d.balance) >= 0;
+    const balanceAbs = d ? Math.abs(Number(d.balance || 0)) : 0;
+    const balanceColor = !d ? "" : isCredit ? "#4caf50" : "#db4437";
+    const showInv = Boolean(d && (d.invoice_usage !== null || d.invoice_total !== null));
+
+    return `
+      ${d && d.has_sources ? `
+        <div class="grid">
+          <div class="kpi">
+            <div class="kpi-label">${d.is_complete ? t.bcKpiActualTotal : t.bcKpiForecast}</div>
+            <div class="kpi-val">${this._esc(fmtMoney(d.projected_total_cost))}</div>
+            ${Number(d.ha_base_fee_cost) > 0
+              ? `<div class="muted" style="font-size:12px;margin-top:4px">${this._esc(t.bcKpiBaseSub.replace("{fee}", fmtMoney(d.ha_base_fee_cost)))}</div>`
+              : `<div class="hint-links"><button class="hint-link-btn" data-goto-fees="1">${this._esc(t.dcAddBaseFeeLink)}</button></div>`}
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">${t.bcKpiPrepay}</div>
+            <div class="kpi-val">${this._esc(fmtMoney(d.prepayment_total))}</div>
+            <div class="muted" style="font-size:12px;margin-top:4px">${this._esc(t.bcKpiPrepaySub.replace("{m}", Number(d.months_count).toLocaleString(lang, { maximumFractionDigits: 1 })).replace("{v}", fmtMoney(d.monthly_prepayment)))}</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">${d.is_complete ? (isCredit ? t.bcKpiCreditActual : t.bcKpiOwedActual) : (isCredit ? t.bcKpiCredit : t.bcKpiOwed)}</div>
+            <div class="kpi-val" style="color:${balanceColor}">${this._esc(fmtMoney(balanceAbs))}</div>
+            ${Number(d.recommended_monthly) > 0 ? `<div class="kpi-untracked">${this._esc(t.bcKpiRecommended.replace("{v}", fmtMoney(d.recommended_monthly)))}</div>` : ""}
+          </div>
+        </div>
+      ` : ""}
+
+      <div class="card">
+        <h3 style="margin-bottom:4px">${t.bcTitle}</h3>
+        <p class="muted" style="margin:0 0 12px;font-size:13px;max-width:780px">${this._esc(t.bcSubtitle)}</p>
+
+        <div class="toolbar">
+          <label>${t.bcTypeLabel}:
+            <select id="bc-type">
+              ${["electricity", "gas", "water"].map((et) => `<option value="${et}" ${this._bcType === et ? "selected" : ""}>${this._esc(t.bcTypes[et])}</option>`).join("")}
+            </select>
+          </label>
+        </div>
+
+        ${d && !d.has_sources ? `<div class="preview-box warn" style="margin-bottom:12px">${this._esc(t.bcNotConfigured.replace("{type}", t.bcTypes[this._bcType]))}</div>` : ""}
+
+        <div class="form-grid" style="margin-top:0">
+          <label>${t.bcFrom}
+            <input id="bc-start" type="date" value="${this._esc(this._bcForm.start)}"/>
+          </label>
+          <label>${t.bcUntil}
+            <input id="bc-end" type="date" value="${this._esc(this._bcForm.end)}"/>
+          </label>
+          <label>${this._esc(t.bcMonthlyLabel.replace("{cur}", cur))}
+            <input id="bc-prepay" type="number" step="0.01" min="0" value="${this._esc(this._bcForm.monthly_prepayment)}"/>
+          </label>
+          <label>${this._esc(t.bcInvUsageLabel.replace("{unit}", unit))}
+            <input id="bc-inv-usage" type="number" step="0.01" min="0" value="${this._esc(this._bcForm.invoice_usage)}"/>
+          </label>
+          <label>${this._esc(t.bcInvTotalLabel.replace("{cur}", cur))}
+            <input id="bc-inv-total" type="number" step="0.01" min="0" value="${this._esc(this._bcForm.invoice_total)}"/>
+          </label>
+        </div>
+
+        <div class="toolbar" style="margin-top:12px">
+          <button class="btn primary" id="btn-bc-save" ${this._busy ? "disabled" : ""}>${t.bcSaveBtn}</button>
+          ${d && !d.is_complete && d.has_sources ? `<span class="muted" style="font-size:12px">${this._esc(t.bcPeriodProgress.replace("{elapsed}", String(d.elapsed_days)).replace("{total}", String(d.period_days)))}</span>` : ""}
+        </div>
+
+        ${showInv ? `
+          <h4 style="margin-top:16px">${this._esc(t.bcCompareTitle)}</h4>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>${t.bcColMetric}</th>
+                  <th class="num-col">${t.bcColInvoice}</th>
+                  <th class="num-col">${t.bcColHa}</th>
+                  <th class="num-col">${t.bcColDiff}</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${d.invoice_usage !== null ? `
+                  <tr>
+                    <td>${this._esc(t.bcRowUsage.replace("{unit}", unit))}</td>
+                    <td class="mono num-col">${this._esc(fmtUsage(d.invoice_usage))}</td>
+                    <td class="mono num-col">${this._esc(fmtUsage(d.ha_usage))}</td>
+                    <td class="mono num-col">${this._esc(fmtUsage(d.usage_diff))} (${this._esc(fmtPct(d.usage_diff_pct))})</td>
+                  </tr>
+                ` : ""}
+                ${d.invoice_total !== null ? `
+                  <tr>
+                    <td>${this._esc(t.bcRowCost.replace("{cur}", cur))}</td>
+                    <td class="mono num-col">${this._esc(fmtMoney(d.invoice_total))}</td>
+                    <td class="mono num-col">${this._esc(fmtMoney(d.ha_total_cost))}</td>
+                    <td class="mono num-col">${this._esc(fmtMoney(d.cost_diff))} (${this._esc(fmtPct(d.cost_diff_pct))})</td>
+                  </tr>
+                ` : ""}
+                ${d.inv_avg_price !== null ? `
+                  <tr>
+                    <td>${this._esc(t.bcRowAvgPrice.replace("{cur}", cur).replace("{unit}", unit))}</td>
+                    <td class="mono num-col">${Number(d.inv_avg_price).toLocaleString(lang, { minimumFractionDigits: 3, maximumFractionDigits: 4 })} ${cur}</td>
+                    <td class="mono num-col">${d.ha_avg_price !== null ? `${Number(d.ha_avg_price).toLocaleString(lang, { minimumFractionDigits: 3, maximumFractionDigits: 4 })} ${cur}` : "—"}</td>
+                    <td class="mono num-col">—</td>
+                  </tr>
+                ` : ""}
+              </tbody>
+            </table>
+          </div>
+          ${d.hint_code && t.bcHints[d.hint_code] ? `
+            <div class="preview-box ${d.hint_code === "aligned" ? "" : "warn"}" style="margin-top:12px">
+              <div>${this._esc(t.bcHints[d.hint_code])}</div>
+              ${d.hint_code === "missing_base_fee" ? `<div class="header-actions" style="margin-top:8px"><button class="btn" data-goto-fees="1">${this._esc(t.dcAddBaseFeeLink)}</button></div>` : ""}
+            </div>
+          ` : ""}
+        ` : ""}
+      </div>
+    `;
   }
 
   _renderDeviceCosts(t) {
@@ -3476,6 +3747,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     else if (this._tab === "meter_replace") body = this._renderMeterReplace(t);
     else if (this._tab === "cost_backfill") body = this._renderCostBackfill(t);
     else if (this._tab === "device_costs") body = this._renderDeviceCosts(t);
+    else if (this._tab === "bill_check") body = this._renderBillCheck(t);
     else if (this._tab === "base_fee") body = this._renderBaseFees(t);
     else if (this._tab === "backups") body = this._renderBackups(t);
     else if (this._tab === "settings") body = this._renderSettings(t);
@@ -3627,7 +3899,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.9.0-beta.5")}</span>
+            <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.10.0-beta.1")}</span>
           </div>
         </div>
       </header>
@@ -3650,6 +3922,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
               <div class="nav-group">
                 <div class="nav-group-title">${this._esc(t.navGroupCosts)}</div>
                 ${navBtn("device_costs")}
+                ${navBtn("bill_check")}
                 ${navBtn("cost_backfill")}
                 ${navBtn("base_fee", feeWarnCount)}
               </div>
@@ -4127,6 +4400,21 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       this._dcSort = e.target.value;
       this._render();
     });
+    const bcType = this.shadowRoot.querySelector("#bc-type");
+    if (bcType) bcType.addEventListener("change", (e) => {
+      this._loadBillCheck(e.target.value);
+    });
+    const bindBcField = (sel, key) => {
+      const el = this.shadowRoot.querySelector(sel);
+      if (el) el.addEventListener("input", (e) => { this._bcForm[key] = e.target.value; });
+    };
+    bindBcField("#bc-start", "start");
+    bindBcField("#bc-end", "end");
+    bindBcField("#bc-prepay", "monthly_prepayment");
+    bindBcField("#bc-inv-usage", "invoice_usage");
+    bindBcField("#bc-inv-total", "invoice_total");
+    const bcSave = this.shadowRoot.querySelector("#btn-bc-save");
+    if (bcSave) bcSave.addEventListener("click", () => this._saveBillCheck());
     const dcFlat = this.shadowRoot.querySelector("#dc-flat-price");
     if (dcFlat) dcFlat.addEventListener("change", (e) => { this._dcFlatPrice = e.target.value; });
     const dcHide = this.shadowRoot.querySelector("#dc-hide-zero");
