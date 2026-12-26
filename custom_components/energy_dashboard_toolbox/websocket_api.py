@@ -65,6 +65,7 @@ from .const import (
     ENERGY_TYPES,
     MODULE_BASE_FEE,
     MODULE_COST_BACKFILL,
+    MODULE_METER_READING,
     MODULE_METER_REPLACE,
     MODULE_OVERTRACKING,
     MODULE_SPIKE_CLEANER,
@@ -118,6 +119,13 @@ from .modules.device_costs.calculator import (
     compute_device_costs,
     sum_net_deltas,
     unit_to_kwh,
+)
+from .modules.meter_reading.reconciler import (
+    MODE_SINGLE,
+    MODES,
+    REF_STATE,
+    REFERENCES,
+    plan_meter_reading_correction,
 )
 from .modules.meter_replace.merger import plan_meter_merge, unit_family
 from .modules.overtracking.analyzer import find_overtracking_hours, kwh_to_unit
@@ -311,6 +319,8 @@ def async_register_websocket_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_meter_replace_sources)
     websocket_api.async_register_command(hass, ws_meter_replace_preview)
     websocket_api.async_register_command(hass, ws_meter_replace_execute)
+    websocket_api.async_register_command(hass, ws_meter_reading_preview)
+    websocket_api.async_register_command(hass, ws_meter_reading_apply)
     websocket_api.async_register_command(hass, ws_overtracking_scan)
     websocket_api.async_register_command(hass, ws_overtracking_last_scan)
     websocket_api.async_register_command(hass, ws_overtracking_fix)
@@ -3372,3 +3382,187 @@ async def ws_tariff_sim_delete(
     rk = str(msg["range_key"])
     items = await _compute_all_sim_tariffs(hass, rk)
     connection.send_result(msg["id"], {"range_key": rk, "items": items})
+
+
+def _local_date_hour_to_ts(hass: HomeAssistant, date_str: str, hour: int) -> float:
+    """Convert a local YYYY-MM-DD date and hour (0-23) to a UTC Unix timestamp."""
+    from homeassistant.util import dt as dt_util
+
+    tz = dt_util.get_time_zone(hass.config.time_zone) or timezone.utc
+    d = date.fromisoformat(date_str)
+    local_dt = datetime(d.year, d.month, d.day, int(hour), 0, 0, tzinfo=tz)
+    return local_dt.astimezone(timezone.utc).timestamp()
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/meter_reading_preview",
+        vol.Required("statistic_id"): str,
+        vol.Required("reading_value"): vol.Coerce(float),
+        vol.Required("reading_date"): str,
+        vol.Optional("reading_hour", default=12): vol.All(vol.Coerce(int), vol.Range(min=0, max=23)),
+        vol.Optional("mode", default=MODE_SINGLE): vol.In(MODES),
+        vol.Optional("spread_start_date"): vol.Any(str, None),
+        vol.Optional("reference_mode", default=REF_STATE): vol.In(REFERENCES),
+    }
+)
+@websocket_api.async_response
+async def ws_meter_reading_preview(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Compute a dry-run reconciliation plan for a physical meter reading."""
+    sid = str(msg["statistic_id"]).strip()
+    try:
+        reading_ts = _local_date_hour_to_ts(hass, str(msg["reading_date"]).strip(), int(msg["reading_hour"]))
+        spread_start_ts: float | None = None
+        raw_start = msg.get("spread_start_date")
+        if raw_start and str(raw_start).strip():
+            spread_start_ts = _local_date_hour_to_ts(hass, str(raw_start).strip(), 0)
+    except ValueError:
+        connection.send_error(msg["id"], "invalid_date", "Invalid date format (expected YYYY-MM-DD).")
+        return
+
+    series_map = await async_load_statistics_series(hass, [sid], start_time=None, table=TABLE_STATISTICS)
+    if sid not in series_map:
+        connection.send_error(msg["id"], "not_found", f"No long-term statistics found for '{sid}'.")
+        return
+
+    series = series_map[sid]
+    try:
+        plan = plan_meter_reading_correction(
+            statistic_id=sid,
+            unit=series.unit_of_measurement,
+            points=series.points,
+            reading_value=float(msg["reading_value"]),
+            reading_ts=reading_ts,
+            mode=str(msg["mode"]),
+            spread_start_ts=spread_start_ts,
+            reference_mode=str(msg["reference_mode"]),
+        )
+    except ValueError as err:
+        connection.send_error(msg["id"], "invalid_reconciliation", str(err))
+        return
+
+    connection.send_result(msg["id"], plan.summary_dict())
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/meter_reading_apply",
+        vol.Required("statistic_id"): str,
+        vol.Required("reading_value"): vol.Coerce(float),
+        vol.Required("reading_date"): str,
+        vol.Optional("reading_hour", default=12): vol.All(vol.Coerce(int), vol.Range(min=0, max=23)),
+        vol.Optional("mode", default=MODE_SINGLE): vol.In(MODES),
+        vol.Optional("spread_start_date"): vol.Any(str, None),
+        vol.Optional("reference_mode", default=REF_STATE): vol.In(REFERENCES),
+    }
+)
+@websocket_api.async_response
+async def ws_meter_reading_apply(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Apply a meter reading reconciliation adjustment to long-term statistics (with backup)."""
+    sid = str(msg["statistic_id"]).strip()
+    try:
+        reading_ts = _local_date_hour_to_ts(hass, str(msg["reading_date"]).strip(), int(msg["reading_hour"]))
+        spread_start_ts: float | None = None
+        raw_start = msg.get("spread_start_date")
+        if raw_start and str(raw_start).strip():
+            spread_start_ts = _local_date_hour_to_ts(hass, str(raw_start).strip(), 0)
+    except ValueError:
+        connection.send_error(msg["id"], "invalid_date", "Invalid date format (expected YYYY-MM-DD).")
+        return
+
+    series_map = await async_load_statistics_series(hass, [sid], start_time=None, table=TABLE_STATISTICS)
+    if sid not in series_map:
+        connection.send_error(msg["id"], "not_found", f"No long-term statistics found for '{sid}'.")
+        return
+
+    series = series_map[sid]
+    try:
+        plan = plan_meter_reading_correction(
+            statistic_id=sid,
+            unit=series.unit_of_measurement,
+            points=series.points,
+            reading_value=float(msg["reading_value"]),
+            reading_ts=reading_ts,
+            mode=str(msg["mode"]),
+            spread_start_ts=spread_start_ts,
+            reference_mode=str(msg["reference_mode"]),
+        )
+    except ValueError as err:
+        connection.send_error(msg["id"], "invalid_reconciliation", str(err))
+        return
+
+    if not plan.adjustments:
+        connection.send_result(
+            msg["id"],
+            {
+                "backup_id": None,
+                "adjusted_hours": 0,
+                "diff": 0.0,
+                "mode": plan.mode,
+            },
+        )
+        return
+
+    sum_by_ts = {p.start_ts: p.sum for p in series.points}
+    backup_entries = [
+        BackupEntry(
+            statistic_id=sid,
+            table=TABLE_STATISTICS,
+            unit_of_measurement=series.unit_of_measurement,
+            start_ts=ts,
+            old_state=None,
+            new_state=None,
+            old_sum=float(sum_by_ts[ts]) if sum_by_ts.get(ts) is not None else None,
+            applied_adjustment=delta,
+            state_updated=False,
+        )
+        for ts, delta in plan.adjustments
+    ]
+    opts = _current_options(hass)
+    backup_dir = _backup_dir(hass)
+    record = await hass.async_add_executor_job(
+        lambda: create_backup(
+            backup_dir,
+            module=MODULE_METER_READING,
+            strategy=f"reconcile_{plan.mode}",
+            update_state=False,
+            entries=backup_entries,
+        )
+    )
+
+    for ts, delta in plan.adjustments:
+        apply_sum_adjustment(
+            hass,
+            statistic_id=sid,
+            start_ts=ts,
+            adjustment=delta,
+            unit_of_measurement=series.unit_of_measurement,
+        )
+
+    await hass.async_add_executor_job(
+        lambda: prune_backups(
+            backup_dir,
+            max_count=int(opts[CONF_BACKUP_RETENTION_COUNT]),
+            max_age_days=int(opts[CONF_BACKUP_RETENTION_DAYS]),
+        )
+    )
+
+    connection.send_result(
+        msg["id"],
+        {
+            "backup_id": record.backup_id,
+            "adjusted_hours": len(plan.adjustments),
+            "diff": round(plan.diff, 4),
+            "mode": plan.mode,
+        },
+    )

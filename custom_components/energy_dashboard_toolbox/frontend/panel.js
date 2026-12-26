@@ -3,30 +3,30 @@
 const WHATS_NEW_STORAGE_KEY = "energy_dashboard_toolbox_seen_whats_new";
 // Only bump `id` for major feature updates (not small bugfixes) so users aren't spammed.
 const WHATS_NEW = {
-  id: "0.12.0",
+  id: "0.13.0",
   en: {
-    title: "What's new in v0.12.0",
-    subtitle: "New Tariff Simulator under Costs:",
+    title: "What's new in v0.13.0",
+    subtitle: "New Meter Reading tool under Repair:",
     items: [
-      "Compare your real hourly Home Assistant usage (electricity, gas, or water) against any alternative flat or day/night (HT/NT) tariff.",
-      "Instantly see your savings or extra cost for the selected period — projected per year.",
-      "Includes expandable monthly comparisons comparing real vs. simulated costs.",
+      "Enter a real reading from your physical electricity, gas, or water meter to compare it directly against Home Assistant.",
+      "Book the difference either at one date or spread evenly across a period — with an automatic backup and 1-click Undo.",
+      "Also includes saved comparison tariffs in the Tariff Simulator from v0.12.0-beta.2.",
     ],
-    ctaTab: "tariff_sim",
-    ctaLabel: "Open Tariff Simulator →",
+    ctaTab: "meter_reading",
+    ctaLabel: "Open Meter Reading →",
     closeLabel: "Got it",
     reopenTitle: "What's new",
   },
   de: {
-    title: "Was ist neu in v0.12.0",
-    subtitle: "Neuer Tarif-Simulator unter KOSTEN:",
+    title: "Was ist neu in v0.13.0",
+    subtitle: "Neuer Zählerstands-Abgleich unter REPARATUR:",
     items: [
-      "Vergleiche deinen echten Stundenverlauf aus Home Assistant (Strom, Gas oder Wasser) mit einem beliebigen Vergleichstarif – inkl. optionalem Tag-/Nachttarif (HT/NT).",
-      "Sieh sofort deine Ersparnis oder Mehrkosten für den Zeitraum – hochgerechnet aufs Jahr.",
-      "Mit aufklappbarer Monatsübersicht: echte vs. simulierte Kosten Monat für Monat.",
+      "Trage deinen echten Zählerstand (Strom, Gas oder Wasser) ein und vergleiche ihn direkt mit Home Assistant.",
+      "Buche die Abweichung wahlweise einmalig an einem Datum oder gleichmäßig über einen Zeitraum verteilt – inkl. automatischem Backup & 1-Klick-Undo.",
+      "Zudem sind ab v0.12.0-beta.2 mehrere Vergleichstarife im Tarif-Simulator speicherbar.",
     ],
-    ctaTab: "tariff_sim",
-    ctaLabel: "Tarif-Simulator öffnen →",
+    ctaTab: "meter_reading",
+    ctaLabel: "Zählerstands-Abgleich öffnen →",
     closeLabel: "Verstanden",
     reopenTitle: "Was ist neu",
   },
@@ -43,6 +43,7 @@ const STRINGS = {
       spike_cleaner: "Statistics Cleanup",
       overtracking: "Fix Over-tracking",
       meter_replace: "Meter Replacement",
+      meter_reading: "Meter Reading",
       cost_backfill: "Historic Costs",
       device_costs: "Cost Analysis",
       bill_check: "Bill Check",
@@ -104,6 +105,7 @@ const STRINGS = {
       spike_cleaner: "Statistics Cleanup",
       overtracking: "Fix Over-tracking",
       meter_replace: "Meter Replacement",
+      meter_reading: "Meter Reading",
       cost_backfill: "Historic Costs",
       device_costs: "Cost Analysis",
       bill_check: "Bill Check",
@@ -570,6 +572,40 @@ const STRINGS = {
     feeSensorsLabel: "Sensors",
     confirmFix: "Fix {n} selected issues? An undo backup will be saved automatically first.",
     confirmUndo: "Undo entry {id}? The affected energy data will be restored.",
+    mrdTitle: "Meter Reading Reconciliation",
+    mrdSubtitle: "Compare a real reading from your physical electricity, gas, or water meter against Home Assistant and book any missing or excess consumption cleanly into long-term statistics.",
+    mrdSensorLabel: "Sensor",
+    mrdDateLabel: "Reading date",
+    mrdHourLabel: "Hour",
+    mrdValueLabel: "Physical meter reading",
+    mrdValuePlaceholder: "e.g. 14520.5",
+    mrdRefLabel: "Comparison basis",
+    mrdRefState: "Auto (sensor reading / state)",
+    mrdRefSum: "Statistics sum (sum)",
+    mrdModeLabel: "Correction mode",
+    mrdModeSingle: "Single adjustment at this date",
+    mrdModeSpread: "Spread evenly over period",
+    mrdSpreadStartLabel: "Distribute from date",
+    mrdPreviewBtn: "Check & preview",
+    mrdApplyBtn: "Apply correction",
+    mrdConfirmApply: "Adjust long-term statistics by {diff} {unit} across {hours} hour(s)? An undo backup will be saved automatically first.",
+    mrdKpiReal: "Physical reading",
+    mrdKpiHa: "Home Assistant",
+    mrdKpiDiff: "Difference",
+    mrdMissing: "missing in HA",
+    mrdExcess: "too much in HA",
+    mrdMatch: "Matches Home Assistant",
+    mrdBasisState: "Basis: sensor state",
+    mrdBasisSum: "Basis: statistics sum",
+    mrdPreviewSummary: "Planned adjustment: {diff} {unit} across {hours} hour(s)",
+    mrdPreviewPerHour: " ({per}/h)",
+    mrdPreviewTarget: "Matched recorded hour: {ts}",
+    mrdPreviewBoth: "Recorded at that hour — state: {st} · sum: {sm}",
+    mrdNoDiffNote: "No adjustment needed — Home Assistant already matches this reading.",
+    mrdNote: "Only long-term statistics (sum) are adjusted; your live sensor state stays untouched. An automatic backup is created before every change.",
+    mrdDone: "Adjusted {hours} hour(s) by {diff} {unit}. Backup: {id}",
+    mrdGoBackups: "Open Backups & Undo →",
+    mrdEnterValue: "Please enter a valid numeric meter reading.",
   },
   de: {
     title: "Energy Dashboard Toolbox",
@@ -581,6 +617,7 @@ const STRINGS = {
       spike_cleaner: "Statistik-Bereinigung",
       overtracking: "Übererfassung beheben",
       meter_replace: "Zählerwechsel",
+      meter_reading: "Zählerstands-Abgleich",
       cost_backfill: "Historische Kosten",
       device_costs: "Kostenauswertung",
       bill_check: "Rechnungsabgleich",
@@ -642,6 +679,7 @@ const STRINGS = {
       spike_cleaner: "Statistik-Bereinigung",
       overtracking: "Übererfassung beheben",
       meter_replace: "Zählerwechsel",
+      meter_reading: "Zählerstands-Abgleich",
       cost_backfill: "Historische Kosten",
       device_costs: "Kostenauswertung",
       bill_check: "Rechnungsabgleich",
@@ -1108,6 +1146,40 @@ const STRINGS = {
     feeSensorsLabel: "Sensoren",
     confirmFix: "{n} ausgewählte Auffälligkeiten korrigieren? Vorher wird automatisch eine Sicherung abgelegt.",
     confirmUndo: "Eintrag {id} rückgängig machen? Die betroffenen Energiedaten werden zurückgestellt.",
+    mrdTitle: "Zählerstands-Abgleich & Korrektur",
+    mrdSubtitle: "Vergleicht den abgelesenen Stand deines echten Strom-, Gas- oder Wasserzählers mit Home Assistant und bucht Abweichungen sauber in die Langzeitstatistiken ein.",
+    mrdSensorLabel: "Sensor",
+    mrdDateLabel: "Ablesedatum",
+    mrdHourLabel: "Uhrzeit",
+    mrdValueLabel: "Echter Zählerstand",
+    mrdValuePlaceholder: "z. B. 14520,5",
+    mrdRefLabel: "Vergleichsbasis",
+    mrdRefState: "Automatisch (Zählerstand / state)",
+    mrdRefSum: "Statistiksumme (sum)",
+    mrdModeLabel: "Korrektur-Modus",
+    mrdModeSingle: "Einmalig an diesem Datum buchen",
+    mrdModeSpread: "Gleichmäßig über Zeitraum verteilen",
+    mrdSpreadStartLabel: "Verteilen ab Datum",
+    mrdPreviewBtn: "Prüfen & Vorschau",
+    mrdApplyBtn: "Korrektur anwenden",
+    mrdConfirmApply: "Langzeitstatistiken um {diff} {unit} über {hours} Stunde(n) anpassen? Vorher wird automatisch ein Backup erstellt.",
+    mrdKpiReal: "Echter Zählerstand",
+    mrdKpiHa: "Stand in Home Assistant",
+    mrdKpiDiff: "Abweichung",
+    mrdMissing: "fehlt in HA",
+    mrdExcess: "zu viel in HA",
+    mrdMatch: "Stimmt überein",
+    mrdBasisState: "Basis: Zählerstand (state)",
+    mrdBasisSum: "Basis: Statistiksumme (sum)",
+    mrdPreviewSummary: "Geplante Korrektur: {diff} {unit} über {hours} Stunde(n)",
+    mrdPreviewPerHour: " ({per}/Std.)",
+    mrdPreviewTarget: "Zugeordnete Stunde: {ts}",
+    mrdPreviewBoth: "Zu diesem Zeitpunkt gespeichert — state: {st} · sum: {sm}",
+    mrdNoDiffNote: "Keine Korrektur nötig – Home Assistant stimmt bereits mit dem Zählerstand überein.",
+    mrdNote: "Es werden ausschließlich die Langzeitstatistiken (sum) angepasst; der Live-Sensorwert bleibt unverändert. Vor jeder Änderung wird automatisch ein Backup angelegt.",
+    mrdDone: "{hours} Stunde(n) um {diff} {unit} korrigiert. Backup: {id}",
+    mrdGoBackups: "Zu Backups & Undo →",
+    mrdEnterValue: "Bitte einen gültigen Zählerstand eingeben.",
   },
 };
 
@@ -1139,6 +1211,16 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this._mrOverlapAck = false;
     this._mrError = null;
     this._mrErrorCanSwap = false;
+    this._mrdSensorId = "";
+    this._mrdValue = "";
+    this._mrdDate = new Date().toISOString().slice(0, 10);
+    this._mrdHour = "12";
+    this._mrdMode = "single";
+    this._mrdSpreadStart = "";
+    this._mrdRefMode = "state";
+    this._mrdPreview = null;
+    this._mrdError = null;
+    this._mrdDoneInfo = null;
     this._showWhatsNew = false;
     this._showFeedback = false;
     this._whatsNewUnread = false;
@@ -1627,6 +1709,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     if (tab === "spike_cleaner" && !this._scanLoaded) this._loadLastScan();
     if (tab === "overtracking" && !this._otLoaded) this._loadLastOvertracking();
     if (tab === "meter_replace" && !this._mrLoaded) this._loadMeterReplaceSources();
+    if (tab === "meter_reading" && !this._mrLoaded) this._loadMeterReplaceSources();
     this._render();
   }
 
@@ -1875,6 +1958,206 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
                 ` : ""}
               </div>
             ` : ""}
+          `}
+      </div>
+    `;
+  }
+
+  async _runMeterReadingPreview() {
+    const t = this._t();
+    const rawVal = String(this._mrdValue ?? "").replace(",", ".").trim();
+    const numVal = Number(rawVal);
+    if (!this._mrdSensorId || !this._mrdDate || rawVal === "" || !Number.isFinite(numVal)) {
+      this._mrdError = t.mrdEnterValue;
+      this._render();
+      return;
+    }
+    this._busy = true;
+    this._mrdError = null;
+    this._mrdDoneInfo = null;
+    this._mrdPreview = null;
+    this._render();
+    try {
+      this._mrdPreview = await this._hass.callWS({
+        type: "energy_dashboard_toolbox/meter_reading_preview",
+        statistic_id: this._mrdSensorId,
+        reading_value: numVal,
+        reading_date: this._mrdDate,
+        reading_hour: Number(this._mrdHour || 12),
+        mode: this._mrdMode,
+        spread_start_date: this._mrdMode === "spread" && this._mrdSpreadStart ? this._mrdSpreadStart : null,
+        reference_mode: this._mrdRefMode,
+      });
+    } catch (err) {
+      this._mrdError = err.message || String(err);
+    } finally {
+      this._busy = false;
+      this._render();
+    }
+  }
+
+  async _applyMeterReading() {
+    const p = this._mrdPreview;
+    if (!p || !Number(p.hours_count || 0)) return;
+    const t = this._t();
+    const lang = this._hass?.language || "en";
+    const diffStr = `${Number(p.diff) >= 0 ? "+" : ""}${Number(p.diff).toLocaleString(lang, { maximumFractionDigits: 3 })}`;
+    const msg = t.mrdConfirmApply
+      .replace("{diff}", diffStr)
+      .replace("{unit}", p.unit || "")
+      .replace("{hours}", Number(p.hours_count).toLocaleString(lang));
+    if (!window.confirm(msg)) return;
+    const rawVal = String(this._mrdValue ?? "").replace(",", ".").trim();
+    this._busy = true;
+    this._mrdError = null;
+    this._render();
+    try {
+      const res = await this._hass.callWS({
+        type: "energy_dashboard_toolbox/meter_reading_apply",
+        statistic_id: this._mrdSensorId,
+        reading_value: Number(rawVal),
+        reading_date: this._mrdDate,
+        reading_hour: Number(this._mrdHour || 12),
+        mode: this._mrdMode,
+        spread_start_date: this._mrdMode === "spread" && this._mrdSpreadStart ? this._mrdSpreadStart : null,
+        reference_mode: this._mrdRefMode,
+      });
+      this._mrdDoneInfo = { ...res, unit: p.unit || "" };
+      this._mrdPreview = null;
+      this._loadOverview();
+    } catch (err) {
+      this._mrdError = err.message || String(err);
+    } finally {
+      this._busy = false;
+      this._render();
+    }
+  }
+
+  _renderMeterReading(t) {
+    const lang = this._hass?.language || "en";
+    const fmtVal = (v, unit) => `${Number(v || 0).toLocaleString(lang, { maximumFractionDigits: 3 })}${unit ? " " + unit : ""}`;
+    const fmtSigned = (v, unit) => `${Number(v) > 0 ? "+" : ""}${Number(v || 0).toLocaleString(lang, { maximumFractionDigits: 3 })}${unit ? " " + unit : ""}`;
+    const fmtInt = (v) => Number(v || 0).toLocaleString(lang);
+    const p = this._mrdPreview;
+    const done = this._mrdDoneInfo;
+    const selectedSrc = this._mrSources.find((s) => s.statistic_id === this._mrdSensorId);
+    const unitLabel = selectedSrc ? selectedSrc.unit : "";
+    const genericNames = new Set(["energie", "energy", "strom", "power", "gas", "wasser", "water"]);
+    const nameCounts = {};
+    for (const s of this._mrSources) {
+      const n = this._sensorName(s.statistic_id);
+      nameCounts[n] = (nameCounts[n] || 0) + 1;
+    }
+    const optionLabel = (s) => {
+      const name = this._sensorName(s.statistic_id);
+      const needsId = nameCounts[name] > 1 || genericNames.has(name.trim().toLowerCase());
+      const tag = s.in_energy_dashboard ? ` · ${t.mrEnergyTag}` : "";
+      const idHint = needsId && name !== s.statistic_id ? ` · ${s.statistic_id}` : "";
+      return `${name} (${s.unit}${tag}${idHint})`;
+    };
+    const canPreview = !this._busy && Boolean(this._mrdSensorId) && Boolean(this._mrdDate) && String(this._mrdValue ?? "").trim() !== "";
+    const canApply = !this._busy && Boolean(p) && Number(p.hours_count || 0) > 0;
+    const hoursOptions = Array.from({ length: 24 }, (_, h) => {
+      const hs = String(h).padStart(2, "0");
+      return `<option value="${h}" ${String(this._mrdHour) === String(h) ? "selected" : ""}>${hs}:00</option>`;
+    }).join("");
+
+    const diffColor = !p ? "" : Math.abs(Number(p.diff || 0)) < 0.0001 ? "var(--success-color, #2e7d32)" : Number(p.diff) > 0 ? "var(--warning-color, #ed6c02)" : "var(--error-color, #d32f2f)";
+
+    return `
+      ${p ? `
+        <div class="kpi-grid" style="margin-bottom:14px">
+          <div class="kpi-card">
+            <div class="kpi-label">${this._esc(t.mrdKpiReal)}</div>
+            <div class="kpi-val">${this._esc(fmtVal(p.reading_value, p.unit))}</div>
+            <div class="kpi-sub">${this._esc(this._mrdDate)} · ${this._esc(String(this._mrdHour).padStart(2, "0"))}:00</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">${this._esc(t.mrdKpiHa)}</div>
+            <div class="kpi-val">${this._esc(fmtVal(p.ha_value, p.unit))}</div>
+            <div class="kpi-sub">${this._esc(p.reference_used === "state" ? t.mrdBasisState : t.mrdBasisSum)}</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">${this._esc(t.mrdKpiDiff)}</div>
+            <div class="kpi-val" style="color:${diffColor}">${this._esc(fmtSigned(p.diff, p.unit))}</div>
+            <div class="kpi-sub">${this._esc(Math.abs(Number(p.diff || 0)) < 0.0001 ? t.mrdMatch : Number(p.diff) > 0 ? t.mrdMissing : t.mrdExcess)}</div>
+          </div>
+        </div>
+      ` : ""}
+
+      <div class="card">
+        <h3 style="margin-bottom:4px">${this._esc(t.mrdTitle)}</h3>
+        <p class="muted" style="margin:0 0 14px;font-size:13px;max-width:760px">${this._esc(t.mrdSubtitle)}</p>
+
+        ${!this._mrLoaded ? `<div class="muted">${this._esc(t.mrLoading)}</div>` :
+          !this._mrSources.length ? `<div class="preview-box warn">${this._esc(t.mrNoSources)}</div>` : `
+            <div class="grid-form" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-bottom:12px">
+              <label style="grid-column:1 / -1">${this._esc(t.mrdSensorLabel)}
+                <select id="mrd-sensor">
+                  <option value="" ${!this._mrdSensorId ? "selected" : ""}>${this._esc(t.mrSelectPlaceholder)}</option>
+                  ${this._mrSources.map((s) => `<option value="${this._esc(s.statistic_id)}" ${this._mrdSensorId === s.statistic_id ? "selected" : ""}>${this._esc(optionLabel(s))}</option>`).join("")}
+                </select>
+              </label>
+              <label>${this._esc(t.mrdDateLabel)}
+                <input type="date" id="mrd-date" value="${this._esc(this._mrdDate)}" />
+              </label>
+              <label>${this._esc(t.mrdHourLabel)}
+                <select id="mrd-hour">${hoursOptions}</select>
+              </label>
+              <label>${this._esc(t.mrdValueLabel)}${unitLabel ? ` (${this._esc(unitLabel)})` : ""}
+                <input type="text" inputmode="decimal" id="mrd-value" placeholder="${this._esc(t.mrdValuePlaceholder)}" value="${this._esc(this._mrdValue)}" />
+              </label>
+              <label>${this._esc(t.mrdRefLabel)}
+                <select id="mrd-ref">
+                  <option value="state" ${this._mrdRefMode === "state" ? "selected" : ""}>${this._esc(t.mrdRefState)}</option>
+                  <option value="sum" ${this._mrdRefMode === "sum" ? "selected" : ""}>${this._esc(t.mrdRefSum)}</option>
+                </select>
+              </label>
+              <label>${this._esc(t.mrdModeLabel)}
+                <select id="mrd-mode">
+                  <option value="single" ${this._mrdMode === "single" ? "selected" : ""}>${this._esc(t.mrdModeSingle)}</option>
+                  <option value="spread" ${this._mrdMode === "spread" ? "selected" : ""}>${this._esc(t.mrdModeSpread)}</option>
+                </select>
+              </label>
+              ${this._mrdMode === "spread" ? `
+                <label>${this._esc(t.mrdSpreadStartLabel)}
+                  <input type="date" id="mrd-spread-start" value="${this._esc(this._mrdSpreadStart)}" />
+                </label>
+              ` : ""}
+            </div>
+
+            <div class="toolbar">
+              <button class="btn primary" id="btn-mrd-preview" ${canPreview ? "" : "disabled"}>${this._esc(t.mrdPreviewBtn)}</button>
+              ${p && Number(p.hours_count || 0) > 0 ? `<button class="btn danger" id="btn-mrd-apply" ${canApply ? "" : "disabled"}>${this._esc(t.mrdApplyBtn)}</button>` : ""}
+            </div>
+
+            ${this._mrdError ? `<div class="preview-box error" style="margin-top:8px">${this._esc(this._mrdError)}</div>` : ""}
+
+            ${p ? (Number(p.hours_count || 0) === 0 ? `
+              <div class="preview-box neutral" style="margin-top:10px">${this._esc(t.mrdNoDiffNote)}</div>
+            ` : `
+              <div class="preview-box neutral" style="margin-top:10px">
+                <div><strong>${this._esc(t.mrdPreviewSummary.replace("{diff}", fmtSigned(p.diff, p.unit)).replace("{unit}", "").replace("  ", " ").replace("{hours}", fmtInt(p.hours_count)))}</strong>${p.hours_count > 1 ? this._esc(t.mrdPreviewPerHour.replace("{per}", fmtSigned(p.per_hour_delta, p.unit))) : ""}</div>
+                <div class="muted" style="margin-top:4px;font-size:12px">${this._esc(t.mrdPreviewTarget.replace("{ts}", this._fmtTs(p.target_ts)))}</div>
+                <div class="muted" style="margin-top:2px;font-size:12px">${this._esc(t.mrdPreviewBoth.replace("{st}", p.ha_state !== null ? fmtVal(p.ha_state, p.unit) : "—").replace("{sm}", p.ha_sum !== null ? fmtVal(p.ha_sum, p.unit) : "—"))}</div>
+              </div>
+            `) : ""}
+
+            ${done ? `
+              <div class="preview-box" style="margin-top:10px">
+                <div>${this._esc(t.mrdDone
+                  .replace("{hours}", fmtInt(done.adjusted_hours))
+                  .replace("{diff}", fmtSigned(done.diff, ""))
+                  .replace("{unit}", done.unit || "")
+                  .replace("{id}", done.backup_id || "—")
+                )}</div>
+                <div class="header-actions" style="margin-top:8px">
+                  <button class="btn" id="btn-mrd-backups" type="button">${this._esc(t.mrdGoBackups)}</button>
+                </div>
+              </div>
+            ` : ""}
+
+            <p class="muted" style="margin:12px 0 0;font-size:12px">${this._esc(t.mrdNote)}</p>
           `}
       </div>
     `;
@@ -4606,6 +4889,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     else if (this._tab === "spike_cleaner") body = this._renderSpikeCleaner(t);
     else if (this._tab === "overtracking") body = this._renderOvertracking(t);
     else if (this._tab === "meter_replace") body = this._renderMeterReplace(t);
+    else if (this._tab === "meter_reading") body = this._renderMeterReading(t);
     else if (this._tab === "cost_backfill") body = this._renderCostBackfill(t);
     else if (this._tab === "device_costs") body = this._renderDeviceCosts(t);
     else if (this._tab === "bill_check") body = this._renderBillCheck(t);
@@ -4760,7 +5044,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.12.0-beta.2")}</span>
+            <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.13.0-beta.1")}</span>
           </div>
         </div>
       </header>
@@ -4779,6 +5063,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
                 ${navBtn("spike_cleaner", anomalyCount)}
                 ${navBtn("overtracking", otCount)}
                 ${navBtn("meter_replace")}
+                ${navBtn("meter_reading")}
               </div>
               <div class="nav-group">
                 <div class="nav-group-title">${this._esc(t.navGroupCosts)}</div>
@@ -4826,6 +5111,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           spike_cleaner: "Statistics Cleanup",
           overtracking: "Fix Over-tracking",
           meter_replace: "Meter Replacement",
+          meter_reading: "Meter Reading",
           device_costs: "Cost Analysis",
           bill_check: "Bill Check",
           tariff_sim: "Tariff Simulator",
@@ -5033,6 +5319,26 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     if (mrPreviewBtn) mrPreviewBtn.addEventListener("click", () => this._runMeterReplacePreview());
     const mrApplyBtn = this.shadowRoot.querySelector("#btn-mr-apply");
     if (mrApplyBtn) mrApplyBtn.addEventListener("click", () => this._executeMeterReplace());
+    const mrdSensor = this.shadowRoot.querySelector("#mrd-sensor");
+    if (mrdSensor) mrdSensor.addEventListener("change", (e) => { this._mrdSensorId = e.target.value; this._mrdPreview = null; this._mrdDoneInfo = null; this._mrdError = null; this._render(); });
+    const mrdDate = this.shadowRoot.querySelector("#mrd-date");
+    if (mrdDate) mrdDate.addEventListener("change", (e) => { this._mrdDate = e.target.value; this._mrdPreview = null; this._mrdDoneInfo = null; });
+    const mrdHour = this.shadowRoot.querySelector("#mrd-hour");
+    if (mrdHour) mrdHour.addEventListener("change", (e) => { this._mrdHour = e.target.value; this._mrdPreview = null; this._mrdDoneInfo = null; });
+    const mrdVal = this.shadowRoot.querySelector("#mrd-value");
+    if (mrdVal) mrdVal.addEventListener("input", (e) => { this._mrdValue = e.target.value; this._mrdPreview = null; this._mrdDoneInfo = null; this._mrdError = null; const btn = this.shadowRoot.querySelector("#btn-mrd-preview"); if (btn) btn.disabled = this._busy || !this._mrdSensorId || !this._mrdDate || String(this._mrdValue).trim() === ""; });
+    const mrdRef = this.shadowRoot.querySelector("#mrd-ref");
+    if (mrdRef) mrdRef.addEventListener("change", (e) => { this._mrdRefMode = e.target.value; this._mrdPreview = null; this._mrdDoneInfo = null; });
+    const mrdMode = this.shadowRoot.querySelector("#mrd-mode");
+    if (mrdMode) mrdMode.addEventListener("change", (e) => { this._mrdMode = e.target.value; this._mrdPreview = null; this._mrdDoneInfo = null; this._render(); });
+    const mrdSpread = this.shadowRoot.querySelector("#mrd-spread-start");
+    if (mrdSpread) mrdSpread.addEventListener("change", (e) => { this._mrdSpreadStart = e.target.value; this._mrdPreview = null; this._mrdDoneInfo = null; });
+    const mrdPreviewBtn = this.shadowRoot.querySelector("#btn-mrd-preview");
+    if (mrdPreviewBtn) mrdPreviewBtn.addEventListener("click", () => this._runMeterReadingPreview());
+    const mrdApplyBtn = this.shadowRoot.querySelector("#btn-mrd-apply");
+    if (mrdApplyBtn) mrdApplyBtn.addEventListener("click", () => this._applyMeterReading());
+    const mrdBackupsBtn = this.shadowRoot.querySelector("#btn-mrd-backups");
+    if (mrdBackupsBtn) mrdBackupsBtn.addEventListener("click", () => this._setTab("backups"));
     const otScanBtn = this.shadowRoot.querySelector("#btn-ot-scan");
     if (otScanBtn) otScanBtn.addEventListener("click", () => this._runOvertrackingScan());
     const otFilter = this.shadowRoot.querySelector("#ot-filter-select");

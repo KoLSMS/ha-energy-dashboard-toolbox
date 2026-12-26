@@ -48,6 +48,12 @@ from custom_components.energy_dashboard_toolbox.modules.device_costs.calculator 
     compute_device_costs,
     sum_net_deltas,
 )
+from custom_components.energy_dashboard_toolbox.modules.meter_reading.reconciler import (
+    MODE_SINGLE,
+    MODE_SPREAD,
+    REF_STATE,
+    plan_meter_reading_correction,
+)
 from custom_components.energy_dashboard_toolbox.modules.meter_replace.merger import (
     plan_meter_merge,
 )
@@ -434,3 +440,52 @@ def test_simulate_tariff_flat_and_ht_nt() -> None:
     assert res["alt_total_cost"] == 62.0
     assert res["diff"] == -23.0  # saves 23 EUR/month
     assert res["yearly_diff"] == -276.0
+
+
+def test_plan_meter_reading_single_and_spread() -> None:
+    t0 = 1700000000.0
+    points = [
+        StatPoint(t0, 100.0, 50.0),
+        StatPoint(t0 + 3600.0, 101.0, 51.0),
+        StatPoint(t0 + 7200.0, 102.0, 52.0),
+    ]
+    single = plan_meter_reading_correction(
+        statistic_id="sensor.grid_kwh",
+        unit="kWh",
+        points=points,
+        reading_value=112.0,
+        reading_ts=t0 + 7200.0,
+        mode=MODE_SINGLE,
+        reference_mode=REF_STATE,
+    )
+    assert single.reference_used == "state"
+    assert single.diff == 10.0
+    assert single.adjustments == [(t0 + 7200.0, 10.0)]
+
+    spread = plan_meter_reading_correction(
+        statistic_id="sensor.grid_kwh",
+        unit="kWh",
+        points=points,
+        reading_value=112.0,
+        reading_ts=t0 + 7200.0,
+        mode=MODE_SPREAD,
+        spread_start_ts=t0,
+        reference_mode=REF_STATE,
+    )
+    assert spread.hours_count == 3
+    assert round(sum(d for _, d in spread.adjustments), 6) == 10.0
+
+    # Fallback to sum when state is None
+    no_state = [StatPoint(t0, None, 40.0)]
+    fb = plan_meter_reading_correction(
+        statistic_id="sensor.water_m3",
+        unit="m³",
+        points=no_state,
+        reading_value=40.0,
+        reading_ts=t0,
+        mode=MODE_SINGLE,
+        reference_mode=REF_STATE,
+    )
+    assert fb.reference_used == "sum"
+    assert fb.diff == 0.0
+    assert fb.adjustments == []

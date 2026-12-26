@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.13.0-beta.1 (2026-12-26)
+
+### Added
+- **Meter Reading Reconciliation & Correction / Zählerstands-Abgleich & Korrektur (new tool under Repair):**
+  - Enter a real reading from your physical electricity, gas, or water meter along with the reading date/hour and compare it directly against Home Assistant (`state` with automatic fallback to `sum`, or explicit `sum` mode).
+  - Choose between a **single adjustment** at the matched hour or **spreading the difference evenly** across a period from a chosen start date.
+  - Shows 3 live KPI cards (**Physical reading**, **Home Assistant**, **Difference**), full dry-run preview before applying, automatic statistics backup with **1-click Undo**, and a direct shortcut to **Backups & Undo**.
+  - New `modules/meter_reading/reconciler.py`, WebSocket commands `meter_reading_preview` & `meter_reading_apply`, and unit test `test_plan_meter_reading_single_and_spread`.
+- Updated the **What's New** splash dialog to **`v0.13.0`** with a direct shortcut to **Meter Reading**.
+- Added **Meter Reading** to `.github/ISSUE_TEMPLATE/02_bug_report.yml`.
+
 ## v0.12.0-beta.2 (2026-12-26)
 
 ### Improved

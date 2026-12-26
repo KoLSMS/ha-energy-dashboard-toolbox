@@ -29,6 +29,7 @@ body:
         - Statistics Cleanup
         - Fix Over-tracking
         - Meter Replacement
+        - Meter Reading
         - Cost Analysis
         - Bill Check
         - Tariff Simulator
