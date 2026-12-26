@@ -3809,7 +3809,8 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           <td>${esc(d.name || d.statistic_id)}</td>
           <td class="num">${esc(num(d.kwh, "kWh"))}</td>
           <td class="num">${esc(money(d.cost))}</td>
-          <td class="num">${esc(Number(d.share_pct || 0).toLocaleString(lang, { maximumFractionDigits: 1 }))} %</td>
+          <td class="num">${esc(Number(d.share_pct || 0).toLocaleString(lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 }))} %</td>
+          <td class="num">${esc(yoy(d.trend_pct))}${d.prev_kwh !== null && d.prev_kwh !== undefined ? `<div class="muted" style="font-size:10px">${esc(num(d.prev_kwh, "kWh"))}</div>` : ""}</td>
         </tr>
       `).join("");
 
@@ -3819,7 +3820,8 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           <td class="num">${esc(a.device_count)}</td>
           <td class="num">${esc(num(a.kwh, "kWh"))}</td>
           <td class="num">${esc(money(a.cost))}</td>
-          <td class="num">${esc(Number(a.share_pct || 0).toLocaleString(lang, { maximumFractionDigits: 1 }))} %</td>
+          <td class="num">${esc(Number(a.share_pct || 0).toLocaleString(lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 }))} %</td>
+          <td class="num">${esc(yoy(a.trend_pct))}${a.prev_kwh !== null && a.prev_kwh !== undefined ? `<div class="muted" style="font-size:10px">${esc(num(a.prev_kwh, "kWh"))}</div>` : ""}</td>
         </tr>
       `).join("");
 
@@ -3944,10 +3946,12 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
             <th class="num">${isDe ? "Verbrauch" : "Usage"}</th>
             <th class="num">${isDe ? "Kosten (ca.)" : "Cost (est.)"}</th>
             <th class="num">${isDe ? "Anteil" : "Share"}</th>
+            <th class="num">${isDe ? "vs. Vorjahr" : "YoY"}</th>
           </tr>
         </thead>
         <tbody>${devRows}</tbody>
       </table>
+      <div class="muted" style="font-size:10px;margin-top:4px">${isDe ? "Anteil bezogen auf den gemessenen Geräteverbrauch. Vorjahresvergleich nur bei mindestens 90 % Tagesabdeckung." : "Share relative to measured device usage. Year-over-year comparison shown only with ≥ 90 % prior-year day coverage."}</div>
     ` : ""}
 
     ${areaRows ? `
@@ -3960,6 +3964,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
             <th class="num">${isDe ? "Verbrauch" : "Usage"}</th>
             <th class="num">${isDe ? "Kosten (ca.)" : "Cost (est.)"}</th>
             <th class="num">${isDe ? "Anteil" : "Share"}</th>
+            <th class="num">${isDe ? "vs. Vorjahr" : "YoY"}</th>
           </tr>
         </thead>
         <tbody>${areaRows}</tbody>
@@ -5614,7 +5619,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">v${this._esc(this._overview?.version || "1.0.2")}</span>
+            <span class="alpha">v${this._esc(this._overview?.version || "1.0.3")}</span>
           </div>
         </div>
       </header>

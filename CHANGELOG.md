@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.0.3 (2026-12-26)
+
+### Improved
+- **YoY trend arrows for Top 10 devices & Top 5 areas in Energy Report (PDF):** Shows directional trend arrows (`↗` / `→` / `↘` + `%`) and muted prior-year kWh values per device and per area (only when ≥ 90 % day coverage exists in the prior year).
+- **PDF table polish:** Consistent 1-decimal percentage formatting (`13,0 %` instead of `13 %`) in the **Share** column plus a subtle note clarifying that share percentages are relative to measured device usage.
+
 ## v1.0.2 (2026-12-26)
 
 ### Improved

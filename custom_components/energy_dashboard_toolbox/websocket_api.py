@@ -3828,12 +3828,19 @@ async def ws_energy_report(
         ser = series_map.get(sid)
         if not ser:
             continue
-        deltas = {ts: val for ts, val in _series_to_deltas(ser.points).items() if min_ts <= ts < max_ts}
+        all_deltas = _series_to_deltas(ser.points)
+        deltas = {ts: val for ts, val in all_deltas.items() if min_ts <= ts < max_ts}
         if not deltas:
             continue
         kwh = max(0.0, unit_to_kwh(sum_net_deltas(deltas), ser.unit_of_measurement))
         if kwh <= 0.001:
             continue
+        d_cur_days, _ = _window_coverage([sid], min_ts, max_ts)
+        d_prev_days, _ = _window_coverage([sid], pmin_ts, pmax_ts)
+        prev_deltas = {ts: val for ts, val in all_deltas.items() if pmin_ts <= ts < pmax_ts}
+        prev_kwh = max(0.0, unit_to_kwh(sum_net_deltas(prev_deltas), ser.unit_of_measurement)) if prev_deltas else 0.0
+        d_yoy_ok = d_prev_days > 0 and d_cur_days > 0 and d_prev_days >= int(d_cur_days * 0.9) and prev_kwh > 0.05
+        trend_pct = round(((kwh - prev_kwh) / prev_kwh) * 100.0, 1) if d_yoy_ok else None
         dev_total_kwh += kwh
         st_obj = hass.states.get(sid)
         fname = str(st_obj.attributes.get("friendly_name") or sid) if st_obj else sid
@@ -3842,6 +3849,8 @@ async def ws_energy_report(
                 "statistic_id": sid,
                 "name": fname,
                 "kwh": round(kwh, 2),
+                "prev_kwh": round(prev_kwh, 2) if d_yoy_ok else None,
+                "trend_pct": trend_pct,
                 "cost": round(kwh * avg_price, 2),
             }
         )
@@ -3868,14 +3877,24 @@ async def ws_energy_report(
                 aname = str(a_ent.name) if a_ent else None
             if not aname:
                 continue
-            b = area_buckets.setdefault(aid, {"name": aname, "kwh": 0.0, "cost": 0.0, "device_count": 0})
+            b = area_buckets.setdefault(aid, {"name": aname, "kwh": 0.0, "prev_kwh": 0.0, "has_prev": True, "cost": 0.0, "device_count": 0})
             b["kwh"] += d_row["kwh"]
+            if d_row.get("prev_kwh") is not None:
+                b["prev_kwh"] += float(d_row["prev_kwh"])
+            else:
+                b["has_prev"] = False
             b["cost"] += d_row["cost"]
             b["device_count"] += 1
         for b in area_buckets.values():
             b["kwh"] = round(b["kwh"], 2)
             b["cost"] = round(b["cost"], 2)
             b["share_pct"] = round((b["kwh"] / dev_total_kwh) * 100.0, 1) if dev_total_kwh > 0 else 0.0
+            if b["has_prev"] and b["prev_kwh"] > 0.1:
+                b["trend_pct"] = round(((b["kwh"] - b["prev_kwh"]) / b["prev_kwh"]) * 100.0, 1)
+                b["prev_kwh"] = round(b["prev_kwh"], 2)
+            else:
+                b["trend_pct"] = None
+                b["prev_kwh"] = None
         areas_out = sorted(area_buckets.values(), key=lambda x: float(x["kwh"]), reverse=True)[:5]
     except Exception:  # pragma: no cover
         pass
