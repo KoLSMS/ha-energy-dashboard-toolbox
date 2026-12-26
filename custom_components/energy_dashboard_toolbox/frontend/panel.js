@@ -3,30 +3,30 @@
 const WHATS_NEW_STORAGE_KEY = "energy_dashboard_toolbox_seen_whats_new";
 // Only bump `id` for major feature updates (not small bugfixes) so users aren't spammed.
 const WHATS_NEW = {
-  id: "1.0.0",
+  id: "1.1.0",
   en: {
-    title: "Welcome to v1.0.0",
-    subtitle: "First stable release — now with Silent Sensor Watchdog & Seasonal Forecast:",
+    title: "What's new in v1.1.0",
+    subtitle: "New top-level section: Payback & Amortization:",
     items: [
-      "Silent Sensor & Price Watchdog flags unavailable sensors, stale statistics (default: 48 h), and broken price sensors (0 / unavailable) directly on Overview.",
-      "Prepayments & Bills now automatically switches to a seasonal forecast whenever at least 6 months of prior-year data are available.",
-      "Future releases follow SemVer (v1.0.x for fixes, v1.1.0+ for optional additions like CSV import or dynamic tariffs).",
+      "Device replacement calculator: pick any measured device (real yearly kWh auto-filled!), enter the purchase price and new consumption, and see annual savings, payback time, and 5/10-year balance.",
+      "PV & battery payback (automatically active when solar or battery is configured): self-consumption, autarky, battery losses in kWh & EUR, and remaining payback time.",
+      "Available directly in the sidebar as its own top-level item — not hidden under Costs.",
     ],
-    ctaTab: "overview",
-    ctaLabel: "Open Overview →",
+    ctaTab: "payback",
+    ctaLabel: "Open Payback →",
     closeLabel: "Got it",
     reopenTitle: "What's new",
   },
   de: {
-    title: "Willkommen bei v1.0.0",
-    subtitle: "Erstes stabiles Release – neu mit Sensor-Wächter & saisonaler Prognose:",
+    title: "Was ist neu in v1.1.0",
+    subtitle: "Neuer eigener Menüpunkt: Amortisierung:",
     items: [
-      "Der Stille Sensor- & Preis-Wächter meldet nicht verfügbare Sensoren, ausgebliebene Daten (Standard: 48 Std.) und defekte Preis-Sensoren (0 / unavailable) direkt auf der Übersicht.",
-      "Abschlag & Rechnung nutzt jetzt automatisch eine saisonale Prognose, sobald mindestens 6 Monate Vorjahresdaten vorliegen.",
-      "Künftige Updates folgen sauber SemVer (v1.0.x für Fixes, v1.1.0+ für optionale Ergänzungen wie CSV-Import oder dynamische Tarife).",
+      "Geräte-Austausch-Rechner: Wähle ein gemessenes Gerät (echter Jahresverbrauch wird automatisch übernommen!), trage Kaufpreis und neuen Verbrauch ein und sieh sofort Ersparnis, Amortisationszeit und 5-/10-Jahres-Bilanz.",
+      "PV- & Speicher-Amortisation (automatisch aktiv, sobald Solar/Batterie eingerichtet ist): Eigenverbrauch, Autarkie, Speicherverluste in kWh & EUR sowie geschätzte Restlaufzeit.",
+      "Direkt als eigener Hauptpunkt in der Menüleiste – nicht unter Kosten versteckt.",
     ],
-    ctaTab: "overview",
-    ctaLabel: "Übersicht öffnen →",
+    ctaTab: "payback",
+    ctaLabel: "Amortisierung öffnen →",
     closeLabel: "Verstanden",
     reopenTitle: "Was ist neu",
   },
@@ -49,6 +49,7 @@ const STRINGS = {
       bill_check: "Prepayments & Bills",
       tariff_sim: "Tariff Simulator",
       base_fee: "Base Fees",
+      payback: "Payback",
       backups: "Backups & Undo",
       settings: "Settings",
     },
@@ -506,6 +507,54 @@ const STRINGS = {
     repModalSubtitle: "Generates a clean, light-mode A4 summary covering electricity, gas, and water — ready to print or save as PDF.",
     repRangeLabel: "Period",
     repOpenBtn: "Open print view / PDF",
+    pbDevTitle: "Device Replacement Payback",
+    pbDevSubtitle: "Check whether replacing an existing device pays off — using its real recorded yearly usage and your electricity price.",
+    pbAddBtn: "+ Add calculation",
+    pbEmptyList: "No calculations saved yet. Click \"+ Add calculation\" to compare replacing a device (e.g. fridge or dryer).",
+    pbKpiSavings: "Annual savings",
+    pbKpiPayback: "Payback time",
+    pbKpi10y: "Net balance after 10 years",
+    pbKpi5ySub: "After 5 years: {v}",
+    pbYearsMo: "{y} y {m} mo",
+    pbVerdictFast: "Pays off fast",
+    pbVerdictReasonable: "Reasonable",
+    pbVerdictSlow: "Long payback",
+    pbVerdictNone: "No savings",
+    pbColName: "Scenario",
+    pbColUsage: "Old → New (kWh/y)",
+    pbColPrice: "Purchase",
+    pbColSavings: "Savings / y",
+    pbColPayback: "Payback",
+    pbFormTitleNew: "New device replacement",
+    pbFormTitleEdit: "Edit device replacement",
+    pbNameLabel: "Name",
+    pbNamePlaceholder: "e.g. New fridge A",
+    pbDeviceLabel: "Existing device",
+    pbDevicePlaceholder: "Select device...",
+    pbPurchaseLabel: "Purchase price ({cur})",
+    pbNewKwhLabel: "New usage (kWh/year)",
+    pbQuickLabel: "Quick estimate",
+    pbPriceOverrideLabel: "Electricity price ({cur}/kWh, optional)",
+    pbSaveBtn: "Save & calculate",
+    pbSavedToast: "Calculation saved.",
+    pbDeletedToast: "Calculation deleted.",
+    pbConfirmDelete: "Delete this calculation?",
+    pbPvTitle: "Solar & Battery Payback",
+    pbPvSubtitle: "Tracks self-consumption, autarky, battery losses, and remaining payback time based on your Energy Dashboard data.",
+    pbPvNotConfigured: "No solar or battery source is configured in your Energy Dashboard yet. This section activates automatically once you add one.",
+    pbPvSelfCons: "Self-consumption",
+    pbPvAutarky: "Autarky",
+    pbPvSaved: "Saved so far",
+    pbPvAmortized: "Amortized",
+    pbPvRemYears: "Est. remaining: ~{y} y",
+    pbPvBatteryLoss: "Battery losses: {kwh} ({cost}) · efficiency {eff} %",
+    pbPvInvLabel: "Total investment ({cur})",
+    pbPvSubsidyLabel: "Subsidy / grant ({cur}, optional)",
+    pbPvFitLabel: "Feed-in tariff ({cur}/kWh)",
+    pbPvCommLabel: "Commission date (optional)",
+    pbPvSaveBtn: "Save PV settings",
+    pbPvSavedToast: "PV settings saved.",
+    pbDisclaimer: "Note: Payback calculations are non-binding estimates based on your recorded Home Assistant statistics.",
     repGenerating: "Generating report...",
     repDownloadedToast: "Popup blocked — report downloaded as HTML (open & print as PDF).",
     repRanges: {
@@ -673,6 +722,7 @@ const STRINGS = {
       bill_check: "Abschlag & Rechnung",
       tariff_sim: "Tarif-Simulator",
       base_fee: "Grundgebühren",
+      payback: "Amortisierung",
       backups: "Backups & Undo",
       settings: "Einstellungen",
     },
@@ -1130,6 +1180,54 @@ const STRINGS = {
     repModalSubtitle: "Erstellt eine saubere, helle A4-Übersicht über Strom, Gas und Wasser – direkt druckbar oder als PDF speicherbar.",
     repRangeLabel: "Zeitraum",
     repOpenBtn: "Druckansicht / PDF öffnen",
+    pbDevTitle: "Geräte-Austausch-Rechner",
+    pbDevSubtitle: "Prüfe, ob sich der Austausch eines vorhandenen Geräts wirklich rechnet – direkt auf Basis seines echten Jahresverbrauchs und deines Strompreises.",
+    pbAddBtn: "+ Berechnung anlegen",
+    pbEmptyList: "Noch keine Berechnungen gespeichert. Klicke auf „+ Berechnung anlegen“, um z. B. einen Kühlschrank- oder Trocknertausch durchzurechnen.",
+    pbKpiSavings: "Jährliche Ersparnis",
+    pbKpiPayback: "Amortisationszeit",
+    pbKpi10y: "Bilanz nach 10 Jahren",
+    pbKpi5ySub: "Nach 5 Jahren: {v}",
+    pbYearsMo: "{y} J. {m} Mon.",
+    pbVerdictFast: "Lohnt sich schnell",
+    pbVerdictReasonable: "Überschaubar",
+    pbVerdictSlow: "Sehr lang",
+    pbVerdictNone: "Keine Ersparnis",
+    pbColName: "Szenario",
+    pbColUsage: "Alt → Neu (kWh/J.)",
+    pbColPrice: "Kaufpreis",
+    pbColSavings: "Ersparnis / J.",
+    pbColPayback: "Amortisiert",
+    pbFormTitleNew: "Neuer Geräte-Austausch",
+    pbFormTitleEdit: "Geräte-Austausch bearbeiten",
+    pbNameLabel: "Bezeichnung",
+    pbNamePlaceholder: "z. B. Neuer Kühlschrank A",
+    pbDeviceLabel: "Vorhandenes Gerät",
+    pbDevicePlaceholder: "Gerät wählen...",
+    pbPurchaseLabel: "Kaufpreis ({cur})",
+    pbNewKwhLabel: "Neuer Verbrauch (kWh/Jahr)",
+    pbQuickLabel: "Schnellwert",
+    pbPriceOverrideLabel: "Strompreis ({cur}/kWh, optional)",
+    pbSaveBtn: "Speichern & berechnen",
+    pbSavedToast: "Berechnung gespeichert.",
+    pbDeletedToast: "Berechnung gelöscht.",
+    pbConfirmDelete: "Diese Berechnung löschen?",
+    pbPvTitle: "PV- & Speicher-Amortisation",
+    pbPvSubtitle: "Zeigt Eigenverbrauch, Autarkie, Speicherverluste und geschätzte Restlaufzeit direkt aus deinen Energiedashboard-Daten.",
+    pbPvNotConfigured: "Im Energiedashboard ist aktuell noch keine Solar- oder Batteriequelle eingerichtet. Dieser Bereich aktiviert sich automatisch, sobald eine Quelle vorhanden ist.",
+    pbPvSelfCons: "Eigenverbrauch",
+    pbPvAutarky: "Autarkiegrad",
+    pbPvSaved: "Bisher gespart",
+    pbPvAmortized: "Amortisiert",
+    pbPvRemYears: "Geschätzte Restdauer: ca. {y} Jahre",
+    pbPvBatteryLoss: "Speicherverluste: {kwh} ({cost}) · Wirkungsgrad {eff} %",
+    pbPvInvLabel: "Anschaffungskosten ({cur})",
+    pbPvSubsidyLabel: "Förderung / Zuschuss ({cur}, optional)",
+    pbPvFitLabel: "Einspeisevergütung ({cur}/kWh)",
+    pbPvCommLabel: "Inbetriebnahme (optional)",
+    pbPvSaveBtn: "PV-Daten speichern",
+    pbPvSavedToast: "PV-Daten gespeichert.",
+    pbDisclaimer: "Hinweis: Alle Amortisationswerte sind unverbindliche Schätzwerte auf Basis deiner aufgezeichneten Home-Assistant-Statistiken.",
     repGenerating: "Bericht wird erstellt...",
     repDownloadedToast: "Popup blockiert – Bericht als HTML heruntergeladen (öffnen & als PDF drucken).",
     repRanges: {
@@ -1326,6 +1424,13 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this._showReport = false;
     this._reportRange = "this_year";
     this._reportBusy = false;
+    this._pbData = null;
+    this._pbLoaded = false;
+    this._pbSelectedId = null;
+    this._pbFormOpen = false;
+    this._pbEditingId = null;
+    this._pbForm = { name: "", statistic_id: "", purchase_price: "", new_yearly_kwh: "", unit_price_override: "" };
+    this._pbPvForm = { investment_cost: "", subsidy: "", feed_in_tariff: "0.08", commission_date: "" };
     this._whatsNewUnread = false;
     try {
       this._whatsNewUnread = window.localStorage.getItem(WHATS_NEW_STORAGE_KEY) !== WHATS_NEW.id;
@@ -1811,6 +1916,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     if (tab === "device_costs" && !this._dcReport) this._loadDeviceCosts();
     if (tab === "bill_check") this._loadBillCheck(this._bcType);
     if (tab === "tariff_sim") this._loadTariffSimList();
+    if (tab === "payback") this._loadPayback();
     if (tab === "spike_cleaner" && !this._scanLoaded) this._loadLastScan();
     if (tab === "overtracking" && !this._otLoaded) this._loadLastOvertracking();
     if (tab === "meter_replace" && !this._mrLoaded) this._loadMeterReplaceSources();
@@ -3518,6 +3624,327 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       this._busy = false;
       this._render();
     }
+  }
+
+  async _loadPayback() {
+    this._busy = true;
+    this._render();
+    try {
+      const res = await this._hass.callWS({ type: "energy_dashboard_toolbox/payback_overview" });
+      this._pbData = res;
+      this._pbLoaded = true;
+      const pv = res?.pv || {};
+      this._pbPvForm = {
+        investment_cost: Number(pv.investment_cost || 0) > 0 ? String(pv.investment_cost) : "",
+        subsidy: Number(pv.subsidy || 0) > 0 ? String(pv.subsidy) : "",
+        feed_in_tariff: pv.feed_in_tariff !== undefined ? String(pv.feed_in_tariff) : "0.08",
+        commission_date: pv.commission_date || "",
+      };
+      const scs = res?.scenarios || [];
+      if (!this._pbSelectedId || !scs.some((x) => x.scenario_id === this._pbSelectedId)) {
+        this._pbSelectedId = scs.length ? scs[0].scenario_id : null;
+      }
+    } catch (err) {
+      this._showToast(err.message || String(err), true);
+    } finally {
+      this._busy = false;
+      this._render();
+    }
+  }
+
+  _openPaybackForm(item = null) {
+    if (item) {
+      this._pbEditingId = item.scenario_id;
+      this._pbForm = {
+        name: item.name || "",
+        statistic_id: item.statistic_id || "",
+        purchase_price: item.purchase_price !== undefined ? String(item.purchase_price) : "",
+        new_yearly_kwh: item.new_yearly_kwh !== undefined ? String(item.new_yearly_kwh) : "",
+        unit_price_override: "",
+      };
+    } else {
+      this._pbEditingId = null;
+      this._pbForm = { name: "", statistic_id: "", purchase_price: "", new_yearly_kwh: "", unit_price_override: "" };
+    }
+    this._pbFormOpen = true;
+    this._render();
+  }
+
+  async _savePaybackScenario() {
+    const t = this._t();
+    const parseOpt = (val) => {
+      const s = String(val ?? "").trim().replace(",", ".");
+      if (s === "") return null;
+      const n = Number(s);
+      return Number.isNaN(n) ? null : n;
+    };
+    const sid = this._pbForm.statistic_id;
+    const price = parseOpt(this._pbForm.purchase_price);
+    const newKwh = parseOpt(this._pbForm.new_yearly_kwh);
+    if (!sid || price === null || newKwh === null) return;
+    this._busy = true;
+    this._render();
+    try {
+      const res = await this._hass.callWS({
+        type: "energy_dashboard_toolbox/payback_save_scenario",
+        scenario_id: this._pbEditingId || null,
+        name: String(this._pbForm.name || "").trim() || this._sensorName(sid),
+        statistic_id: sid,
+        purchase_price: Math.max(0, price),
+        new_yearly_kwh: Math.max(0, newKwh),
+        unit_price_override: parseOpt(this._pbForm.unit_price_override),
+      });
+      this._pbData = res;
+      this._pbSelectedId = res.scenario_id || null;
+      this._pbFormOpen = false;
+      this._pbEditingId = null;
+      this._showToast(t.pbSavedToast);
+    } catch (err) {
+      this._showToast(err.message || String(err), true);
+    } finally {
+      this._busy = false;
+      this._render();
+    }
+  }
+
+  async _deletePaybackScenario(scId) {
+    const t = this._t();
+    if (!window.confirm(t.pbConfirmDelete)) return;
+    this._busy = true;
+    this._render();
+    try {
+      const res = await this._hass.callWS({
+        type: "energy_dashboard_toolbox/payback_delete_scenario",
+        scenario_id: scId,
+      });
+      this._pbData = res;
+      if (this._pbSelectedId === scId) {
+        const scs = res.scenarios || [];
+        this._pbSelectedId = scs.length ? scs[0].scenario_id : null;
+      }
+      this._showToast(t.pbDeletedToast);
+    } catch (err) {
+      this._showToast(err.message || String(err), true);
+    } finally {
+      this._busy = false;
+      this._render();
+    }
+  }
+
+  async _savePaybackPv() {
+    const t = this._t();
+    const parseOpt = (val) => {
+      const s = String(val ?? "").trim().replace(",", ".");
+      if (s === "") return 0;
+      const n = Number(s);
+      return Number.isNaN(n) ? 0 : n;
+    };
+    this._busy = true;
+    this._render();
+    try {
+      const res = await this._hass.callWS({
+        type: "energy_dashboard_toolbox/payback_save_pv",
+        investment_cost: Math.max(0, parseOpt(this._pbPvForm.investment_cost)),
+        subsidy: Math.max(0, parseOpt(this._pbPvForm.subsidy)),
+        feed_in_tariff: Math.max(0, parseOpt(this._pbPvForm.feed_in_tariff)),
+        commission_date: String(this._pbPvForm.commission_date || "").trim() || null,
+      });
+      this._pbData = res;
+      this._showToast(t.pbPvSavedToast);
+    } catch (err) {
+      this._showToast(err.message || String(err), true);
+    } finally {
+      this._busy = false;
+      this._render();
+    }
+  }
+
+  _renderPayback(t) {
+    const lang = this._hass?.language || "en";
+    const d = this._pbData;
+    const cur = d?.currency || "EUR";
+    const money = (v) => `${Number(v || 0).toLocaleString(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${cur}`;
+    const kwhFmt = (v) => `${Number(v || 0).toLocaleString(lang, { minimumFractionDigits: 0, maximumFractionDigits: 1 })} kWh`;
+    const fmtPayback = (months) => {
+      if (months === null || months === undefined) return "—";
+      const y = Math.floor(Number(months) / 12);
+      const m = Number(months) % 12;
+      return t.pbYearsMo.replace("{y}", String(y)).replace("{m}", String(m));
+    };
+    const verdictBadge = (v) => {
+      if (v === "fast") return `<span class="badge ok" style="font-size:10px">${this._esc(t.pbVerdictFast)}</span>`;
+      if (v === "reasonable") return `<span class="badge muted-b" style="font-size:10px">${this._esc(t.pbVerdictReasonable)}</span>`;
+      if (v === "slow") return `<span class="badge warn" style="font-size:10px">${this._esc(t.pbVerdictSlow)}</span>`;
+      return `<span class="badge muted-b" style="font-size:10px">${this._esc(t.pbVerdictNone)}</span>`;
+    };
+
+    const scenarios = d?.scenarios || [];
+    const devices = d?.devices || [];
+    const sel = scenarios.find((x) => x.scenario_id === this._pbSelectedId) || null;
+    const selDev = devices.find((x) => x.statistic_id === this._pbForm.statistic_id) || null;
+    const canSave = !this._busy && Boolean(this._pbForm.statistic_id) && String(this._pbForm.purchase_price || "").trim() !== "" && String(this._pbForm.new_yearly_kwh || "").trim() !== "";
+    const pv = d?.pv || null;
+    const pvr = pv?.result || null;
+
+    return `
+      ${sel ? `
+        <div class="grid">
+          <div class="kpi">
+            <div class="kpi-label">${this._esc(t.pbKpiSavings)}</div>
+            <div class="kpi-val" style="color:${Number(sel.annual_savings) > 0 ? "#4caf50" : "var(--primary-text-color)"}">${this._esc(money(sel.annual_savings))}</div>
+            <div class="muted" style="font-size:12px;margin-top:4px">${this._esc(kwhFmt(sel.saved_yearly_kwh))}/${lang.startsWith("de") ? "Jahr" : "year"}</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">${this._esc(t.pbKpiPayback)}</div>
+            <div class="kpi-val">${this._esc(fmtPayback(sel.payback_months))}</div>
+            <div style="margin-top:4px">${verdictBadge(sel.verdict)}</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">${this._esc(t.pbKpi10y)}</div>
+            <div class="kpi-val" style="color:${Number(sel.net_10y) >= 0 ? "#4caf50" : "#db4437"}">${Number(sel.net_10y) > 0 ? "+" : ""}${this._esc(money(sel.net_10y))}</div>
+            <div class="muted" style="font-size:12px;margin-top:4px">${this._esc(t.pbKpi5ySub.replace("{v}", `${Number(sel.net_5y) > 0 ? "+" : ""}${money(sel.net_5y)}`))}</div>
+          </div>
+        </div>
+      ` : ""}
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3>${this._esc(t.pbDevTitle)}</h3>
+            <p class="muted" style="margin:4px 0 0;font-size:13px;max-width:780px">${this._esc(t.pbDevSubtitle)}</p>
+          </div>
+          <div class="header-actions">
+            <button class="btn primary" id="btn-pb-add" type="button" ${this._busy ? "disabled" : ""}>${this._esc(t.pbAddBtn)}</button>
+          </div>
+        </div>
+
+        ${!this._pbLoaded ? `<div class="muted">${this._esc(t.mrLoading)}</div>` :
+          scenarios.length === 0 ? `<div class="note-box" style="margin:0">${this._esc(t.pbEmptyList)}</div>` : `
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>${t.pbColName}</th>
+                    <th class="num-col">${t.pbColUsage}</th>
+                    <th class="num-col">${t.pbColPrice}</th>
+                    <th class="num-col">${t.pbColSavings}</th>
+                    <th class="num-col">${t.pbColPayback}</th>
+                    <th style="width:170px;text-align:right">${t.bcColActions}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${scenarios.map((it) => {
+                    const isSel = it.scenario_id === this._pbSelectedId;
+                    return `
+                      <tr data-pb-select="${this._esc(it.scenario_id)}" style="cursor:pointer;${isSel ? "background:rgba(3,169,244,0.08)" : ""}">
+                        <td>
+                          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px">
+                            <strong>${this._esc(it.name)}</strong>
+                            ${verdictBadge(it.verdict)}
+                          </div>
+                        </td>
+                        <td class="mono num-col">${this._esc(`${Number(it.current_yearly_kwh).toLocaleString(lang, { maximumFractionDigits: 0 })} → ${Number(it.new_yearly_kwh).toLocaleString(lang, { maximumFractionDigits: 0 })}`)}</td>
+                        <td class="mono num-col">${this._esc(money(it.purchase_price))}</td>
+                        <td class="mono num-col" style="color:${Number(it.annual_savings) > 0 ? "#4caf50" : ""}">${this._esc(money(it.annual_savings))}</td>
+                        <td class="mono num-col">${this._esc(fmtPayback(it.payback_months))}</td>
+                        <td style="text-align:right;white-space:nowrap">
+                          <button class="btn" type="button" data-pb-edit="${this._esc(it.scenario_id)}" style="padding:4px 10px;font-size:12px">${this._esc(t.bcEditBtn)}</button>
+                          <button class="btn danger" type="button" data-pb-del="${this._esc(it.scenario_id)}" style="padding:4px 10px;font-size:12px;margin-left:4px">${this._esc(t.bcDeleteBtn)}</button>
+                        </td>
+                      </tr>
+                    `;
+                  }).join("")}
+                </tbody>
+              </table>
+            </div>
+          `}
+        <div class="muted" style="font-size:12px;margin-top:10px">${this._esc(t.pbDisclaimer)}</div>
+      </div>
+
+      ${this._pbFormOpen ? `
+        <div class="card" style="margin-top:16px">
+          <h4 style="margin-bottom:12px">${this._esc(this._pbEditingId ? t.pbFormTitleEdit : t.pbFormTitleNew)}</h4>
+          <div class="form-grid" style="margin-top:0">
+            <label style="grid-column:1 / -1">${this._esc(t.pbDeviceLabel)}
+              <select id="pb-device">
+                <option value="" ${!this._pbForm.statistic_id ? "selected" : ""}>${this._esc(t.pbDevicePlaceholder)}</option>
+                ${devices.map((dv) => `<option value="${this._esc(dv.statistic_id)}" ${this._pbForm.statistic_id === dv.statistic_id ? "selected" : ""}>${this._esc(`${dv.name} (~${Number(dv.yearly_kwh).toLocaleString(lang, { maximumFractionDigits: 0 })} kWh/J. · ${money(dv.yearly_cost)})`)}</option>`).join("")}
+              </select>
+            </label>
+            <label>${this._esc(t.pbNameLabel)}
+              <input id="pb-name" type="text" placeholder="${this._esc(t.pbNamePlaceholder)}" value="${this._esc(this._pbForm.name)}"/>
+            </label>
+            <label>${this._esc(t.pbPurchaseLabel.replace("{cur}", cur))}
+              <input id="pb-price" type="number" step="1" min="0" placeholder="600" value="${this._esc(this._pbForm.purchase_price)}"/>
+            </label>
+            <label>${this._esc(t.pbNewKwhLabel)}
+              <input id="pb-new-kwh" type="number" step="1" min="0" placeholder="120" value="${this._esc(this._pbForm.new_yearly_kwh)}"/>
+            </label>
+            <label>${this._esc(t.pbPriceOverrideLabel.replace("{cur}", cur))}
+              <input id="pb-unit-price" type="number" step="0.001" min="0" placeholder="${this._esc(String(d?.unit_price ?? 0.30))}" value="${this._esc(this._pbForm.unit_price_override)}"/>
+            </label>
+          </div>
+          ${selDev ? `
+            <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:10px">
+              <span class="muted" style="font-size:12px">${this._esc(t.pbQuickLabel)}:</span>
+              ${[30, 50, 70].map((pct) => `<button class="btn" type="button" data-pb-quick="${pct}" style="padding:3px 10px;font-size:12px">−${pct} % (${Math.round(selDev.yearly_kwh * (1 - pct / 100))} kWh)</button>`).join("")}
+            </div>
+          ` : ""}
+          <div class="toolbar" style="margin-top:14px;margin-bottom:0">
+            <button class="btn primary" id="btn-pb-save" type="button" ${canSave ? "" : "disabled"}>${this._esc(t.pbSaveBtn)}</button>
+            <button class="btn" id="btn-pb-cancel" type="button">${this._esc(t.bcCancelBtn)}</button>
+          </div>
+        </div>
+      ` : ""}
+
+      <div class="card" style="margin-top:16px">
+        <h3 style="margin-bottom:4px">${this._esc(t.pbPvTitle)}</h3>
+        <p class="muted" style="margin:0 0 14px;font-size:13px;max-width:780px">${this._esc(t.pbPvSubtitle)}</p>
+        ${!pv || !pv.has_solar ? `
+          <div class="note-box" style="margin:0">${this._esc(t.pbPvNotConfigured)}</div>
+        ` : `
+          ${pvr ? `
+            <div class="grid">
+              <div class="kpi">
+                <div class="kpi-label">${this._esc(t.pbPvSelfCons)}</div>
+                <div class="kpi-val">${this._esc(Number(pvr.self_consumption_pct).toLocaleString(lang, { maximumFractionDigits: 1 }))} %</div>
+                <div class="muted" style="font-size:12px;margin-top:4px">${this._esc(kwhFmt(pvr.self_consumed_kwh))} / ${this._esc(kwhFmt(pvr.solar_kwh))}</div>
+              </div>
+              <div class="kpi">
+                <div class="kpi-label">${this._esc(t.pbPvAutarky)}</div>
+                <div class="kpi-val">${this._esc(Number(pvr.autarky_pct).toLocaleString(lang, { maximumFractionDigits: 1 }))} %</div>
+                <div class="muted" style="font-size:12px;margin-top:4px">${this._esc(t.pbPvSaved)}: ${this._esc(money(pvr.total_savings))}</div>
+              </div>
+              <div class="kpi">
+                <div class="kpi-label">${this._esc(t.pbPvAmortized)}</div>
+                <div class="kpi-val">${pvr.net_investment > 0 ? `${this._esc(Number(pvr.amortized_pct).toLocaleString(lang, { maximumFractionDigits: 1 }))} %` : "—"}</div>
+                <div class="muted" style="font-size:12px;margin-top:4px">${pvr.remaining_years !== null ? this._esc(t.pbPvRemYears.replace("{y}", Number(pvr.remaining_years).toLocaleString(lang, { maximumFractionDigits: 1 }))) : ""}</div>
+              </div>
+            </div>
+            ${pvr.battery_efficiency_pct !== null ? `
+              <div class="note-box" style="margin:0 0 14px">${this._esc(t.pbPvBatteryLoss.replace("{kwh}", kwhFmt(pvr.battery_loss_kwh)).replace("{cost}", money(pvr.battery_loss_cost)).replace("{eff}", Number(pvr.battery_efficiency_pct).toLocaleString(lang, { maximumFractionDigits: 1 })))}</div>
+            ` : ""}
+          ` : ""}
+          <div class="form-grid" style="margin-top:0">
+            <label>${this._esc(t.pbPvInvLabel.replace("{cur}", cur))}
+              <input id="pb-pv-inv" type="number" step="100" min="0" placeholder="15000" value="${this._esc(this._pbPvForm.investment_cost)}"/>
+            </label>
+            <label>${this._esc(t.pbPvSubsidyLabel.replace("{cur}", cur))}
+              <input id="pb-pv-sub" type="number" step="100" min="0" placeholder="0" value="${this._esc(this._pbPvForm.subsidy)}"/>
+            </label>
+            <label>${this._esc(t.pbPvFitLabel.replace("{cur}", cur))}
+              <input id="pb-pv-fit" type="number" step="0.001" min="0" placeholder="0.08" value="${this._esc(this._pbPvForm.feed_in_tariff)}"/>
+            </label>
+            <label>${this._esc(t.pbPvCommLabel)}
+              <input id="pb-pv-comm" type="date" value="${this._esc(this._pbPvForm.commission_date)}"/>
+            </label>
+          </div>
+          <div class="toolbar" style="margin-top:12px;margin-bottom:0">
+            <button class="btn primary" id="btn-pb-pv-save" type="button" ${this._busy ? "disabled" : ""}>${this._esc(t.pbPvSaveBtn)}</button>
+          </div>
+        `}
+      </div>
+    `;
   }
 
   _renderTariffSim(t) {
@@ -5465,6 +5892,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     else if (this._tab === "device_costs") body = this._renderDeviceCosts(t);
     else if (this._tab === "bill_check") body = this._renderBillCheck(t);
     else if (this._tab === "tariff_sim") body = this._renderTariffSim(t);
+    else if (this._tab === "payback") body = this._renderPayback(t);
     else if (this._tab === "base_fee") body = this._renderBaseFees(t);
     else if (this._tab === "backups") body = this._renderBackups(t);
     else if (this._tab === "settings") body = this._renderSettings(t);
@@ -5619,7 +6047,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">v${this._esc(this._overview?.version || "1.0.3")}</span>
+            <span class="alpha">v${this._esc(this._overview?.version || "1.1.0")}</span>
           </div>
         </div>
       </header>
@@ -5647,6 +6075,9 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
                 ${navBtn("tariff_sim")}
                 ${navBtn("cost_backfill")}
                 ${navBtn("base_fee", feeWarnCount)}
+              </div>
+              <div class="nav-group">
+                ${navBtn("payback")}
               </div>
               <div class="nav-group">
                 <div class="nav-group-title">${this._esc(t.navGroupSystem)}</div>
@@ -5692,6 +6123,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           tariff_sim: "Tariff Simulator",
           cost_backfill: "Historic Costs",
           base_fee: "Base Fees",
+          payback: "Payback",
           backups: "Backups & Undo",
           settings: "Settings",
         };
@@ -6385,6 +6817,73 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     });
     const tsRun = this.shadowRoot.querySelector("#btn-ts-run");
     if (tsRun) tsRun.addEventListener("click", () => this._saveTariffSim());
+    const pbAdd = this.shadowRoot.querySelector("#btn-pb-add");
+    if (pbAdd) pbAdd.addEventListener("click", () => this._openPaybackForm());
+    const pbCancel = this.shadowRoot.querySelector("#btn-pb-cancel");
+    if (pbCancel) pbCancel.addEventListener("click", () => { this._pbFormOpen = false; this._pbEditingId = null; this._render(); });
+    const pbSave = this.shadowRoot.querySelector("#btn-pb-save");
+    if (pbSave) pbSave.addEventListener("click", () => this._savePaybackScenario());
+    const pbDev = this.shadowRoot.querySelector("#pb-device");
+    if (pbDev) pbDev.addEventListener("change", (e) => {
+      this._pbForm.statistic_id = e.target.value;
+      if (!this._pbForm.name && e.target.value) {
+        const dv = (this._pbData?.devices || []).find((x) => x.statistic_id === e.target.value);
+        if (dv) this._pbForm.name = dv.name;
+      }
+      this._render();
+    });
+    const bindPb = (sel, key) => {
+      const el = this.shadowRoot.querySelector(sel);
+      if (el) el.addEventListener("input", (e) => {
+        this._pbForm[key] = e.target.value;
+        const btn = this.shadowRoot.querySelector("#btn-pb-save");
+        if (btn) btn.disabled = this._busy || !this._pbForm.statistic_id || String(this._pbForm.purchase_price || "").trim() === "" || String(this._pbForm.new_yearly_kwh || "").trim() === "";
+      });
+    };
+    bindPb("#pb-name", "name");
+    bindPb("#pb-price", "purchase_price");
+    bindPb("#pb-new-kwh", "new_yearly_kwh");
+    bindPb("#pb-unit-price", "unit_price_override");
+    this.shadowRoot.querySelectorAll("[data-pb-quick]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const pct = Number(btn.dataset.pbQuick);
+        const dv = (this._pbData?.devices || []).find((x) => x.statistic_id === this._pbForm.statistic_id);
+        if (dv) {
+          this._pbForm.new_yearly_kwh = String(Math.round(dv.yearly_kwh * (1 - pct / 100)));
+          this._render();
+        }
+      });
+    });
+    this.shadowRoot.querySelectorAll("[data-pb-select]").forEach((row) => {
+      row.addEventListener("click", (e) => {
+        if (e.target.closest("button")) return;
+        this._pbSelectedId = row.dataset.pbSelect;
+        this._render();
+      });
+    });
+    this.shadowRoot.querySelectorAll("[data-pb-edit]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const found = (this._pbData?.scenarios || []).find((x) => x.scenario_id === btn.dataset.pbEdit);
+        if (found) this._openPaybackForm(found);
+      });
+    });
+    this.shadowRoot.querySelectorAll("[data-pb-del]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        this._deletePaybackScenario(btn.dataset.pbDel);
+      });
+    });
+    const bindPbPv = (sel, key) => {
+      const el = this.shadowRoot.querySelector(sel);
+      if (el) el.addEventListener("input", (e) => { this._pbPvForm[key] = e.target.value; });
+    };
+    bindPbPv("#pb-pv-inv", "investment_cost");
+    bindPbPv("#pb-pv-sub", "subsidy");
+    bindPbPv("#pb-pv-fit", "feed_in_tariff");
+    bindPbPv("#pb-pv-comm", "commission_date");
+    const pbPvSave = this.shadowRoot.querySelector("#btn-pb-pv-save");
+    if (pbPvSave) pbPvSave.addEventListener("click", () => this._savePaybackPv());
     const dcFlat = this.shadowRoot.querySelector("#dc-flat-price");
     if (dcFlat) dcFlat.addEventListener("change", (e) => { this._dcFlatPrice = e.target.value; });
     const dcHide = this.shadowRoot.querySelector("#dc-hide-zero");

@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.1.0 (2026-12-26)
+
+### Added
+- **Payback & Amortization / Amortisierung (own top-level sidebar item):**
+  - **Device Replacement calculator:** Works immediately for every household — pick any measured device (auto-fills real yearly kWh & electricity price), enter purchase price & new yearly usage (with quick `−30 % / −50 % / −70 %` buttons), save/edit/delete multiple scenarios, and inspect annual savings, payback duration, verdict badge, and 5/10-year net balance.
+  - **PV & Battery payback:** Activates automatically once solar/battery sources exist in the Energy Dashboard — shows self-consumption, autarky, saved grid cost + feed-in revenue, **battery efficiency & losses (kWh & EUR)**, amortized `%`, and estimated remaining payback time.
+  - New `modules/payback/calculator.py`, WebSocket commands (`payback_overview`, `payback_save_pv`, `payback_save_scenario`, `payback_delete_scenario`), unit test `test_payback_device_and_pv_battery`, updated **What's New** (`v1.1.0`), `.github/ISSUE_TEMPLATE/02_bug_report.yml`, and **README.md**.
+
 ## v1.0.3 (2026-12-26)
 
 ### Improved

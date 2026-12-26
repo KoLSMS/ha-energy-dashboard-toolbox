@@ -42,6 +42,8 @@ from .const import (
     CONF_BILL_CHECK_ENTRIES,
     CONF_SIM_TARIFFS,
     CONF_PERIOD_OFF_PEAK_START,
+    CONF_PAYBACK_INVESTMENTS,
+    CONF_PAYBACK_SCENARIOS,
     CONF_PERIOD_PRICE,
     CONF_PERIOD_START,
     CONF_SHOW_SENSOR_IDS,
@@ -131,6 +133,10 @@ from .modules.meter_reading.reconciler import (
 )
 from .modules.meter_replace.merger import plan_meter_merge, unit_family
 from .modules.overtracking.analyzer import find_overtracking_hours, kwh_to_unit
+from .modules.payback.calculator import (
+    compute_device_replacement_payback,
+    compute_pv_battery_payback,
+)
 from .modules.spike_cleaner.detector import detect_anomalies
 from .modules.spike_cleaner.planner import build_fix_plan
 from .modules.tariff_sim.calculator import simulate_tariff
@@ -311,6 +317,10 @@ def async_register_websocket_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_cost_backfill_run)
     websocket_api.async_register_command(hass, ws_device_costs_report)
     websocket_api.async_register_command(hass, ws_energy_report)
+    websocket_api.async_register_command(hass, ws_payback_overview)
+    websocket_api.async_register_command(hass, ws_payback_save_pv)
+    websocket_api.async_register_command(hass, ws_payback_save_scenario)
+    websocket_api.async_register_command(hass, ws_payback_delete_scenario)
     websocket_api.async_register_command(hass, ws_bill_check_get)
     websocket_api.async_register_command(hass, ws_bill_check_list)
     websocket_api.async_register_command(hass, ws_bill_check_save)
@@ -4149,3 +4159,314 @@ async def ws_meter_reading_apply(
             "mode": plan.mode,
         },
     )
+
+
+async def _build_payback_payload(hass: HomeAssistant) -> dict[str, Any]:
+    ed_data = await async_get_energy_dashboard_data(hass)
+    entries = extract_source_entries(ed_data)
+    entry = _get_entry(hass)
+    opts = dict(entry.options) if entry else {}
+    currency = hass.config.currency or "EUR"
+
+    grid_entries = [
+        e for e in entries
+        if e["category"] == "grid_from" and not _is_base_fee_source(e.get("statistic_id"), e.get("cost_statistic_id"))
+    ]
+    solar_ids = sorted({str(e["statistic_id"]) for e in entries if e["category"] == "solar"})
+    grid_to_ids = sorted({str(e["statistic_id"]) for e in entries if e["category"] == "grid_to"})
+    grid_from_ids = sorted({str(e["statistic_id"]) for e in grid_entries})
+    battery_in_ids = sorted({str(e["statistic_id"]) for e in entries if e["category"] == "battery" and e.get("subtype") != "to"})
+    battery_out_ids = sorted({str(e.get("statistic_id"]) for e in entries if e["category"] == "battery" and e.get("subtype") == "to"})
+    device_ids = sorted({str(e["statistic_id"]) for e in entries if e["category"] == "device_consumption"})
+    cost_ids = sorted(
+        {
+            str(e.get("cost_statistic_id") or f"{e['statistic_id']}_cost")
+            for e in grid_entries
+            if e.get("cost_statistic_id") or e.get("entity_energy_price") or e.get("number_energy_price") is not None
+        }
+    )
+
+    now_utc = dt_util.utcnow()
+    year_ago = now_utc - timedelta(days=365)
+    pv_cfg = dict(opts.get(CONF_PAYBACK_INVESTMENTS) or {})
+    comm_str = str(pv_cfg.get("commission_date") or "").strip()
+    pv_start_utc = year_ago
+    if comm_str:
+        try:
+            cd = date.fromisoformat(comm_str)
+            pv_start_utc = dt_util.as_utc(dt_util.start_of_local_day(datetime(cd.year, cd.month, cd.day)))
+        except ValueError:
+            pass
+
+    fetch_start = min(year_ago, pv_start_utc) - timedelta(hours=1)
+    all_ids = sorted(
+        set(solar_ids) | set(grid_to_ids) | set(grid_from_ids) | set(battery_in_ids) | set(battery_out_ids) | set(device_ids) | set(cost_ids)
+    )
+    series_map = await async_load_statistics_series(
+        hass, all_ids, start_time=fetch_start, end_time=now_utc, table=TABLE_STATISTICS
+    )
+
+    def _sum_kwh(sids: list[str], start_ts: float) -> float:
+        tot = 0.0
+        for sid in sids:
+            ser = series_map.get(sid)
+            if not ser:
+                continue
+            deltas = {ts: val for ts, val in _series_to_deltas(ser.points).items() if ts >= start_ts}
+            if deltas:
+                tot += max(0.0, unit_to_kwh(sum_net_deltas(deltas), ser.unit_of_measurement))
+        return tot
+
+    def _days_cov(sid: str, start_ts: float) -> int:
+        ser = series_map.get(sid)
+        if not ser:
+            return 0
+        days = {
+            dt_util.as_local(datetime.fromtimestamp(p.start_ts, tz=timezone.utc)).date().isoformat()
+            for p in ser.points
+            if p.start_ts >= start_ts and (p.sum is not None or p.state is not None)
+        }
+        return len(days)
+
+    # Resolve current electricity unit price (fallback order: avg recorded -> ED flat/entity -> 0.30)
+    grid_kwh_1y = _sum_kwh(grid_from_ids, year_ago.timestamp())
+    grid_cost_1y = 0.0
+    for cid in cost_ids:
+        ser = series_map.get(cid)
+        if ser:
+            deltas = {ts: val for ts, val in _series_to_deltas(ser.points).items() if ts >= year_ago.timestamp()}
+            if deltas:
+                grid_cost_1y += max(0.0, sum_net_deltas(deltas))
+    unit_price = (grid_cost_1y / grid_kwh_1y) if grid_kwh_1y > 1.0 and grid_cost_1y > 0 else 0.0
+    if unit_price <= 0:
+        for ge in grid_entries:
+            if ge.get("number_energy_price") is not None:
+                try:
+                    val = float(ge["number_energy_price"])
+                    if val > 0:
+                        unit_price = val
+                        break
+                except (TypeError, ValueError):
+                    pass
+            pe = ge.get("entity_energy_price")
+            if pe and (st := hass.states.get(str(pe))) is not None:
+                try:
+                    val = float(st.state)
+                    if val > 0:
+                        unit_price = val
+                        break
+                except (TypeError, ValueError):
+                    pass
+    if unit_price <= 0:
+        unit_price = 0.30
+
+    devices_out: list[dict[str, Any]] = []
+    dev_by_id: dict[str, dict[str, Any]] = {}
+    for sid in device_ids:
+        if sid not in series_map:
+            continue
+        kwh_raw = _sum_kwh([sid], year_ago.timestamp())
+        days = _days_cov(sid, year_ago.timestamp())
+        if kwh_raw <= 0.05 or days < 1:
+            continue
+        yearly_kwh = kwh_raw if days >= 330 else (kwh_raw * 365.0 / max(1, days))
+        st_obj = hass.states.get(sid)
+        fname = str(st_obj.attributes.get("friendly_name") or sid) if st_obj else sid
+        row = {
+            "statistic_id": sid,
+            "name": fname,
+            "yearly_kwh": round(yearly_kwh, 2),
+            "yearly_cost": round(yearly_kwh * unit_price, 2),
+            "days_covered": days,
+        }
+        devices_out.append(row)
+        dev_by_id[sid] = row
+    devices_out.sort(key=lambda r: float(r["yearly_kwh"]), reverse=True)
+
+    # Saved device replacement scenarios
+    raw_scenarios = [s for s in (opts.get(CONF_PAYBACK_SCENARIOS) or []) if isinstance(s, dict) and s.get("scenario_id")]
+    scenarios_out: list[dict[str, Any]] = []
+    for sc in raw_scenarios:
+        sid = str(sc.get("statistic_id") or "")
+        dev_info = dev_by_id.get(sid)
+        cur_yearly_kwh = float(dev_info["yearly_kwh"]) if dev_info else float(sc.get("fallback_yearly_kwh") or 0.0)
+        eff_price = float(sc.get("unit_price_override") or unit_price)
+        res = compute_device_replacement_payback(
+            current_yearly_kwh=cur_yearly_kwh,
+            unit_price=eff_price,
+            purchase_price=float(sc.get("purchase_price") or 0.0),
+            new_yearly_kwh=float(sc.get("new_yearly_kwh") or 0.0),
+        )
+        scenarios_out.append(
+            {
+                "scenario_id": str(sc["scenario_id"]),
+                "name": str(sc.get("name") or (dev_info["name"] if dev_info else sid)),
+                "statistic_id": sid,
+                "unit_price": round(eff_price, 4),
+                "days_covered": dev_info["days_covered"] if dev_info else 0,
+                **res,
+            }
+        )
+
+    # PV & battery payback
+    has_solar = bool(solar_ids)
+    has_battery = bool(battery_in_ids or battery_out_ids)
+    pv_result = None
+    if has_solar:
+        sol_kwh = _sum_kwh(solar_ids, pv_start_utc.timestamp())
+        exp_kwh = _sum_kwh(grid_to_ids, pv_start_utc.timestamp())
+        imp_kwh = _sum_kwh(grid_from_ids, pv_start_utc.timestamp())
+        b_in_kwh = _sum_kwh(battery_in_ids, pv_start_utc.timestamp())
+        b_out_kwh = _sum_kwh(battery_out_ids, pv_start_utc.timestamp())
+        months_cov = max(0.1, (now_utc - pv_start_utc).total_seconds() / (86400.0 * 30.4375))
+        pv_result = compute_pv_battery_payback(
+            solar_kwh=sol_kwh,
+            grid_to_kwh=exp_kwh,
+            grid_from_kwh=imp_kwh,
+            battery_charge_kwh=b_in_kwh,
+            battery_discharge_kwh=b_out_kwh,
+            unit_price=unit_price,
+            feed_in_tariff=float(pv_cfg.get("feed_in_tariff") or 0.08),
+            investment_cost=float(pv_cfg.get("investment_cost") or 0.0),
+            subsidy=float(pv_cfg.get("subsidy") or 0.0),
+            months_covered=months_cov,
+        )
+
+    return {
+        "currency": currency,
+        "unit_price": round(unit_price, 4),
+        "devices": devices_out,
+        "scenarios": scenarios_out,
+        "pv": {
+            "has_solar": has_solar,
+            "has_battery": has_battery,
+            "has_grid_to": bool(grid_to_ids),
+            "investment_cost": float(pv_cfg.get("investment_cost") or 0.0),
+            "subsidy": float(pv_cfg.get("subsidy") or 0.0),
+            "feed_in_tariff": float(pv_cfg.get("feed_in_tariff") or 0.08),
+            "commission_date": comm_str or None,
+            "result": pv_result,
+        },
+    }
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/payback_overview"})
+@websocket_api.async_response
+async def ws_payback_overview(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Return device replacement scenarios, eligible devices, and PV/battery payback summary."""
+    connection.send_result(msg["id"], await _build_payback_payload(hass))
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/payback_save_pv",
+        vol.Optional("investment_cost", default=0.0): vol.Coerce(float),
+        vol.Optional("subsidy", default=0.0): vol.Coerce(float),
+        vol.Optional("feed_in_tariff", default=0.08): vol.Coerce(float),
+        vol.Optional("commission_date"): vol.Any(str, None),
+    }
+)
+@websocket_api.async_response
+async def ws_payback_save_pv(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Persist PV/battery investment settings."""
+    entry = _get_entry(hass)
+    if entry is None:
+        connection.send_error(msg["id"], "not_found", "Config entry not found.")
+        return
+    opts = dict(entry.options)
+    opts[CONF_PAYBACK_INVESTMENTS] = {
+        "investment_cost": max(0.0, float(msg.get("investment_cost") or 0.0)),
+        "subsidy": max(0.0, float(msg.get("subsidy") or 0.0)),
+        "feed_in_tariff": max(0.0, float(msg.get("feed_in_tariff") or 0.0)),
+        "commission_date": str(msg["commission_date"]).strip() if msg.get("commission_date") else None,
+    }
+    hass.config_entries.async_update_entry(entry, options=opts)
+    connection.send_result(msg["id"], await _build_payback_payload(hass))
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/payback_save_scenario",
+        vol.Optional("scenario_id"): vol.Any(str, None),
+        vol.Required("name"): str,
+        vol.Required("statistic_id"): str,
+        vol.Required("purchase_price"): vol.Coerce(float),
+        vol.Required("new_yearly_kwh"): vol.Coerce(float),
+        vol.Optional("unit_price_override"): vol.Any(vol.Coerce(float), None),
+    }
+)
+@websocket_api.async_response
+async def ws_payback_save_scenario(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Create or update a saved device replacement payback scenario."""
+    import uuid
+
+    entry = _get_entry(hass)
+    if entry is None:
+        connection.send_error(msg["id"], "not_found", "Config entry not found.")
+        return
+    sc_id = str(msg.get("scenario_id") or "").strip() or f"pb_{uuid.uuid4().hex[:8]}"
+    record = {
+        "scenario_id": sc_id,
+        "name": str(msg["name"]).strip() or "Replacement",
+        "statistic_id": str(msg["statistic_id"]).strip(),
+        "purchase_price": max(0.0, float(msg["purchase_price"])),
+        "new_yearly_kwh": max(0.0, float(msg["new_yearly_kwh"])),
+        "unit_price_override": float(msg["unit_price_override"]) if msg.get("unit_price_override") not in (None, "") else None,
+    }
+    opts = dict(entry.options)
+    items = [dict(s) for s in (opts.get(CONF_PAYBACK_SCENARIOS) or []) if isinstance(s, dict) and s.get("scenario_id")]
+    replaced = False
+    for idx, cur in enumerate(items):
+        if str(cur.get("scenario_id")) == sc_id:
+            items[idx] = record
+            replaced = True
+            break
+    if not replaced:
+        items.append(record)
+    opts[CONF_PAYBACK_SCENARIOS] = items
+    hass.config_entries.async_update_entry(entry, options=opts)
+    payload = await _build_payback_payload(hass)
+    payload["scenario_id"] = sc_id
+    connection.send_result(msg["id"], payload)
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/payback_delete_scenario",
+        vol.Required("scenario_id"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_payback_delete_scenario(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Delete a saved device replacement payback scenario."""
+    entry = _get_entry(hass)
+    if entry is None:
+        connection.send_error(msg["id"], "not_found", "Config entry not found.")
+        return
+    sc_id = str(msg["scenario_id"]).strip()
+    opts = dict(entry.options)
+    opts[CONF_PAYBACK_SCENARIOS] = [
+        dict(s) for s in (opts.get(CONF_PAYBACK_SCENARIOS) or []) if isinstance(s, dict) and str(s.get("scenario_id")) != sc_id
+    ]
+    hass.config_entries.async_update_entry(entry, options=opts)
+    connection.send_result(msg["id"], await _build_payback_payload(hass))

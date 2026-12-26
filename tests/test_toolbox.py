@@ -60,6 +60,10 @@ from custom_components.energy_dashboard_toolbox.modules.meter_replace.merger imp
 from custom_components.energy_dashboard_toolbox.modules.overtracking.analyzer import (
     find_overtracking_hours,
 )
+from custom_components.energy_dashboard_toolbox.modules.payback.calculator import (
+    compute_device_replacement_payback,
+    compute_pv_battery_payback,
+)
 from custom_components.energy_dashboard_toolbox.modules.spike_cleaner.detector import (
     detect_anomalies,
 )
@@ -571,3 +575,38 @@ def test_compute_bill_check_seasonal_vs_linear() -> None:
     assert seas["forecast_method"] == "seasonal"
     # First 6 months = 590, full year = 1080 -> projected usage should match ~1080 (not ~1189 linear)
     assert 1070 <= seas["projected_usage"] <= 1095
+
+
+def test_payback_device_and_pv_battery() -> None:
+    dev = compute_device_replacement_payback(
+        current_yearly_kwh=400.0,
+        unit_price=0.35,
+        purchase_price=420.0,
+        new_yearly_kwh=100.0,
+    )
+    assert dev["saved_yearly_kwh"] == 300.0
+    assert dev["annual_savings"] == 105.0
+    assert dev["payback_years"] == 4.0
+    assert dev["verdict"] == "fast"
+    assert dev["net_10y"] == 630.0
+
+    pv = compute_pv_battery_payback(
+        solar_kwh=5000.0,
+        grid_to_kwh=3000.0,
+        grid_from_kwh=2000.0,
+        battery_charge_kwh=1000.0,
+        battery_discharge_kwh=850.0,
+        unit_price=0.30,
+        feed_in_tariff=0.08,
+        investment_cost=12000.0,
+        subsidy=2000.0,
+        months_covered=12.0,
+    )
+    assert pv["self_consumed_kwh"] == 2000.0
+    assert pv["self_consumption_pct"] == 40.0
+    assert pv["autarky_pct"] == 50.0
+    assert pv["total_savings"] == 840.0  # 2000*0.30 + 3000*0.08
+    assert pv["battery_loss_kwh"] == 150.0
+    assert pv["battery_efficiency_pct"] == 85.0
+    assert pv["net_investment"] == 10000.0
+    assert pv["amortized_pct"] == 8.4
