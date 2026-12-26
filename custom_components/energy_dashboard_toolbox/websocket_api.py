@@ -404,8 +404,38 @@ async def ws_overview(
                 ),
             },
             "unlinked_base_fees": unlinked_fees,
+            "expiring_tariffs": _find_expiring_tariffs((entry.options.get(CONF_SIM_TARIFFS) or []) if entry else []),
         },
     )
+
+
+def _find_expiring_tariffs(raw_tariffs: list[Any], within_days: int = 90) -> list[dict[str, Any]]:
+    """Return current saved tariffs whose valid_to date is within within_days (or past)."""
+    today = dt_util.now().date()
+    expiring: list[dict[str, Any]] = []
+    for cfg in raw_tariffs:
+        if not isinstance(cfg, dict) or not cfg.get("is_current"):
+            continue
+        raw_to = str(cfg.get("valid_to") or "").strip()
+        if not raw_to:
+            continue
+        try:
+            end_day = date.fromisoformat(raw_to)
+        except ValueError:
+            continue
+        days_left = (end_day - today).days
+        if days_left <= within_days:
+            expiring.append(
+                {
+                    "tariff_id": str(cfg.get("tariff_id") or ""),
+                    "name": str(cfg.get("name") or ""),
+                    "energy_type": str(cfg.get("energy_type") or "electricity"),
+                    "valid_to": raw_to,
+                    "days_left": days_left,
+                }
+            )
+    expiring.sort(key=lambda x: int(x["days_left"]))
+    return expiring
 
 
 @websocket_api.require_admin

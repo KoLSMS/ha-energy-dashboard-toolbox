@@ -3,30 +3,30 @@
 const WHATS_NEW_STORAGE_KEY = "energy_dashboard_toolbox_seen_whats_new";
 // Only bump `id` for major feature updates (not small bugfixes) so users aren't spammed.
 const WHATS_NEW = {
-  id: "0.13.0",
+  id: "0.14.0",
   en: {
-    title: "What's new in v0.13.0",
-    subtitle: "New Meter Reading tool under Repair:",
+    title: "What's new in v0.14.0",
+    subtitle: "CSV Export, Contract Reminders & clearer navigation:",
     items: [
-      "Enter a real reading from your physical electricity, gas, or water meter to compare it directly against Home Assistant.",
-      "Book the difference either at one date or spread evenly across a period — with an automatic backup and 1-click Undo.",
-      "Also includes saved comparison tariffs in the Tariff Simulator from v0.12.0-beta.2.",
+      "Export your Cost Analysis (Devices or Areas) directly as an Excel-friendly CSV file.",
+      "Automatic reminder on Overview whenever your current tariff's end date is within 90 days.",
+      "Includes the new Meter Reading Reconciliation tool, current tariff baseline/term/bonus in Tariff Simulator, and clearer sidebar dividers.",
     ],
-    ctaTab: "meter_reading",
-    ctaLabel: "Open Meter Reading →",
+    ctaTab: "device_costs",
+    ctaLabel: "Open Cost Analysis →",
     closeLabel: "Got it",
     reopenTitle: "What's new",
   },
   de: {
-    title: "Was ist neu in v0.13.0",
-    subtitle: "Neuer Zählerstands-Abgleich unter REPARATUR:",
+    title: "Was ist neu in v0.14.0",
+    subtitle: "CSV-Export, Vertragsablauf-Hinweis & klarere Menüleiste:",
     items: [
-      "Trage deinen echten Zählerstand (Strom, Gas oder Wasser) ein und vergleiche ihn direkt mit Home Assistant.",
-      "Buche die Abweichung wahlweise einmalig an einem Datum oder gleichmäßig über einen Zeitraum verteilt – inkl. automatischem Backup & 1-Klick-Undo.",
-      "Zudem sind ab v0.12.0-beta.2 mehrere Vergleichstarife im Tarif-Simulator speicherbar.",
+      "Exportiere deine Kostenauswertung (Geräte oder Bereiche) direkt als Excel-taugliche CSV-Datei.",
+      "Automatischer Hinweis auf der Übersicht, sobald dein aktueller Vertrag in den nächsten 90 Tagen ausläuft.",
+      "Enthält außerdem den neuen Zählerstands-Abgleich, den aktuellen Tarif inkl. Laufzeit & Bonus im Tarif-Simulator sowie die klarere Sidebar-Gliederung.",
     ],
-    ctaTab: "meter_reading",
-    ctaLabel: "Zählerstands-Abgleich öffnen →",
+    ctaTab: "device_costs",
+    ctaLabel: "Kostenauswertung öffnen →",
     closeLabel: "Verstanden",
     reopenTitle: "Was ist neu",
   },
@@ -483,6 +483,9 @@ const STRINGS = {
     dcHideZero: "Hide 0 kWh devices",
     dcFlatPriceLabel: "Unit price ({cur}/kWh)",
     dcRefreshBtn: "Update",
+    dcExportCsvBtn: "Export CSV",
+    hintContractExpiring: "{type} contract ends in {d} days →",
+    hintContractExpired: "{type} contract expired ({date}) →",
     dcUsingProfile: "Using your unit prices from Historic Costs.",
     dcUsingEnergyDash: "Using the current unit price from your Energy Dashboard.",
     dcUsingAverage: "Using the average unit price derived from your Energy Dashboard costs.",
@@ -1072,6 +1075,9 @@ const STRINGS = {
     dcHideZero: "0-kWh-Geräte ausblenden",
     dcFlatPriceLabel: "Arbeitspreis ({cur}/kWh)",
     dcRefreshBtn: "Aktualisieren",
+    dcExportCsvBtn: "CSV-Export",
+    hintContractExpiring: "{type}-Vertrag läuft in {d} Tagen aus →",
+    hintContractExpired: "{type}-Vertrag abgelaufen ({date}) →",
     dcUsingProfile: "Verwendet automatisch deine Arbeitspreise aus „Historische Kosten“.",
     dcUsingEnergyDash: "Verwendet automatisch deinen aktuellen Arbeitspreis aus dem Energiedashboard.",
     dcUsingAverage: "Verwendet automatisch den Durchschnittspreis aus deinen echten Energiedashboard-Kosten.",
@@ -3666,6 +3672,74 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     `;
   }
 
+  _exportDeviceCostsCsv() {
+    const rep = this._dcReport;
+    if (!rep) return;
+    const isDe = (this._hass?.language || "en").startsWith("de");
+    const sep = isDe ? ";" : ",";
+    const cur = rep.currency || "EUR";
+    const fmtNum = (v, d = 2) => {
+      if (v === null || v === undefined || Number.isNaN(Number(v))) return "";
+      const s = Number(v).toFixed(d);
+      return isDe ? s.replace(".", ",") : s;
+    };
+    const esc = (v) => {
+      const s = String(v ?? "");
+      return (s.includes(sep) || s.includes('"') || s.includes("\n"))
+        ? `"${s.replace(/"/g, '""')}"`
+        : s;
+    };
+    const rows = [];
+    if (this._dcView === "areas") {
+      rows.push(isDe
+        ? ["Bereich", "Geräte", "Verbrauch (kWh)", `Kosten (${cur})`, "Anteil (%)", "Trend (%)", "Dauerläufer", "Nacht-Standby"]
+        : ["Area", "Devices", "Usage (kWh)", `Cost (${cur})`, "Share (%)", "Trend (%)", "Always-on", "Night standby"]);
+      const list = Array.isArray(rep.areas) ? rep.areas : [];
+      for (const a of list) {
+        rows.push([
+          a.area_name || "",
+          a.device_count ?? "",
+          fmtNum(a.kwh, 2),
+          fmtNum(a.cost, 2),
+          fmtNum(a.share_pct, 1),
+          fmtNum(a.trend_pct, 1),
+          a.always_on_count ?? 0,
+          a.night_standby_count ?? 0,
+        ]);
+      }
+    } else {
+      rows.push(isDe
+        ? ["Gerät", "Verbrauch (kWh)", `Kosten (${cur})`, "Anteil (%)", "Trend (%)", `Hochrechnung/Jahr (${cur})`, "Muster", "Statistic ID"]
+        : ["Device", "Usage (kWh)", `Cost (${cur})`, "Share (%)", "Trend (%)", `Yearly projection (${cur})`, "Pattern", "Statistic ID"]);
+      const list = this._dcHideZero
+        ? (rep.devices || []).filter((d) => Number(d.kwh) > 0)
+        : (rep.devices || []);
+      for (const d of list) {
+        rows.push([
+          this._sensorName(d.statistic_id),
+          fmtNum(d.kwh, 2),
+          fmtNum(d.cost, 2),
+          fmtNum(d.share_pct, 1),
+          fmtNum(d.trend_pct, 1),
+          fmtNum(d.yearly_projection, 2),
+          d.pattern || "",
+          d.statistic_id || "",
+        ]);
+      }
+    }
+    const csv = "\uFEFF" + rows.map((r) => r.map(esc).join(sep)).join("\r\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    const stamp = new Date().toISOString().slice(0, 10);
+    a.href = url;
+    a.download = `energy-toolbox-${this._dcView}-${rep.range_key || "report"}-${stamp}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
   _renderDeviceCosts(t) {
     const lang = this._hass?.language || "en";
     const rep = this._dcReport;
@@ -3801,6 +3875,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           ` : ""}
           <label class="chk"><input id="dc-hide-zero" type="checkbox" ${this._dcHideZero ? "checked" : ""}/> ${t.dcHideZero}</label>
           <button class="btn primary" id="btn-dc-refresh" ${this._busy ? "disabled" : ""}>${this._busy ? t.dcLoading : t.dcRefreshBtn}</button>
+          ${rep ? `<button class="btn" id="btn-dc-csv" type="button">${this._esc(t.dcExportCsvBtn)}</button>` : ""}
         </div>
 
         ${rep ? `<div class="muted" style="font-size:12px;margin:-4px 0 12px">${this._esc(
@@ -4402,6 +4477,17 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
             : t.hintOverMany.replace("{n}", String(overCount))
         )}</button>`
       );
+    }
+    const expiringTariffs = Array.isArray(this._overview?.expiring_tariffs)
+      ? this._overview.expiring_tariffs
+      : [];
+    for (const et of expiringTariffs) {
+      const etName = t.bcTypes?.[et.energy_type] || et.energy_type;
+      const days = Number(et.days_left);
+      const label = days < 0
+        ? t.hintContractExpired.replace("{type}", etName).replace("{date}", et.valid_to)
+        : t.hintContractExpiring.replace("{type}", etName).replace("{d}", String(days));
+      hintLinks.push(`<button class="hint-link-btn" data-goto-tariff-sim="1">${this._esc(label)}</button>`);
     }
     const categoryOrder = [
       "grid_from",
@@ -5123,7 +5209,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.13.0-beta.5")}</span>
+            <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.14.0-beta.1")}</span>
           </div>
         </div>
       </header>
@@ -5355,6 +5441,9 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     });
     this.shadowRoot.querySelectorAll("[data-goto-ot]").forEach((btn) => {
       btn.addEventListener("click", () => this._switchTab("overtracking"));
+    });
+    this.shadowRoot.querySelectorAll("[data-goto-tariff-sim]").forEach((btn) => {
+      btn.addEventListener("click", () => this._switchTab("tariff_sim"));
     });
     const toggleOtOv = this.shadowRoot.querySelector("#btn-toggle-ot-overview");
     if (toggleOtOv) toggleOtOv.addEventListener("click", async () => {
@@ -5855,6 +5944,8 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       if (fp) this._dcFlatPrice = fp.value;
       this._loadDeviceCosts();
     });
+    const dcCsv = this.shadowRoot.querySelector("#btn-dc-csv");
+    if (dcCsv) dcCsv.addEventListener("click", () => this._exportDeviceCostsCsv());
     this.shadowRoot.querySelectorAll("[data-dc-toggle]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const sid = btn.dataset.dcToggle;

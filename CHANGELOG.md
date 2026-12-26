@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.14.0-beta.1 (2026-12-26)
+
+### Added
+- **Contract expiry reminders on Overview / Vertragsablauf-Hinweis:** When a saved tariff marked as **current tariff** has a `valid until` date within the next 90 days (or already expired), the **Hints** card shows a calm direct link to **Tariff Simulator** (`expiring_tariffs` in `ws_overview`).
+- **CSV Export in Cost Analysis / CSV-Export in der Kostenauswertung:** One-click Excel-friendly UTF-8 BOM CSV download (semicolon-separated for DE, comma-separated for EN) for either **Devices** or **Areas** view.
+- Updated **What's New** splash dialog to **`v0.14.0`**.
+- Updated **README.md** to cover Meter Reading, Tariff Simulator (current tariff, term, bonus, validity dates, contract expiry reminders), CSV Export, and the improved sidebar navigation.
+
 ## v0.13.0-beta.5 (2026-12-26)
 
 ### Improved
