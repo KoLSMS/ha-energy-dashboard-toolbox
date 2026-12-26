@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.9.0-beta.5 (2026-12-26)
+
+### Improved
+- **Meter Replacement (`⇄` swap button placement):** Moved the compact swap button directly between the **Old sensor** and **New sensor** dropdowns (stacks vertically rotated on mobile).
+- **Cost Analysis (`Untracked` visibility):** Increased the `untracked` / `nicht erfasst` sub-line on the Device Usage and Device Cost KPI cards to `14px` with stronger contrast so it stands out immediately.
+- **Cost Analysis (`Insights & Saving Tips` placement):** Moved the insights box from the bottom of the page up **above** the device table so key findings are visible without scrolling.
+
 ## v0.9.0-beta.4 (2026-12-25)
 
 ### Fixed

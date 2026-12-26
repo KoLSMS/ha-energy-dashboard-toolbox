@@ -1474,13 +1474,14 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
 
         ${!this._mrLoaded ? `<div class="muted">${this._esc(t.mrLoading)}</div>` :
           !this._mrSources.length ? `<div class="preview-box warn">${this._esc(t.mrNoSources)}</div>` : `
-            <div class="form-grid" style="margin-top:0">
+            <div class="mr-picker-row">
               <label>${t.mrOldLabel}
                 <select id="mr-old">
                   <option value="" ${!this._mrOldId ? "selected" : ""}>${this._esc(t.mrSelectPlaceholder)}</option>
                   ${this._mrSources.map((s) => `<option value="${this._esc(s.statistic_id)}" ${this._mrOldId === s.statistic_id ? "selected" : ""}>${this._esc(optionLabel(s))}</option>`).join("")}
                 </select>
               </label>
+              <button class="btn mr-swap-btn" id="btn-mr-swap" type="button" title="${this._esc(t.mrSwapBtn)}" aria-label="${this._esc(t.mrSwapBtn)}" ${this._busy || (!this._mrOldId && !this._mrNewId) ? "disabled" : ""}>⇄</button>
               <label>${t.mrNewLabel}
                 <select id="mr-new">
                   <option value="" ${!this._mrNewId ? "selected" : ""}>${this._esc(t.mrSelectPlaceholder)}</option>
@@ -1490,7 +1491,6 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
             </div>
             <div class="toolbar">
               <button class="btn primary" id="btn-mr-preview" ${canPreview ? "" : "disabled"}>${t.mrPreviewBtn}</button>
-              ${(this._mrOldId || this._mrNewId) ? `<button class="btn" id="btn-mr-swap" ${this._busy ? "disabled" : ""}>⇄ ${this._esc(t.mrSwapBtn)}</button>` : ""}
               ${p ? `<button class="btn danger" id="btn-mr-apply" ${canApply ? "" : "disabled"}>${t.mrApplyBtn}</button>` : ""}
             </div>
 
@@ -2405,12 +2405,12 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         <div class="kpi">
           <div class="kpi-label">${t.dcKpiDevKwh}</div>
           <div class="kpi-val">${rep ? this._esc(fmtKwh(rep.devices_total_kwh)) : "—"}</div>
-          ${rep && untrackedKwh > 0.005 ? `<div class="muted" style="font-size:12px;margin-top:4px">${this._esc(t.dcUntrackedSub.replace("{val}", fmtKwh(untrackedKwh)))}</div>` : ""}
+          ${rep && untrackedKwh > 0.005 ? `<div class="kpi-untracked">${this._esc(t.dcUntrackedSub.replace("{val}", fmtKwh(untrackedKwh)))}</div>` : ""}
         </div>
         <div class="kpi">
           <div class="kpi-label">${t.dcKpiDevCost}</div>
           <div class="kpi-val">${rep ? this._esc(fmtMoney(rep.devices_total_cost)) : "—"}</div>
-          ${rep && untrackedCost > 0.005 ? `<div class="muted" style="font-size:12px;margin-top:4px">${this._esc(t.dcUntrackedSub.replace("{val}", fmtMoney(untrackedCost)))}</div>` : ""}
+          ${rep && untrackedCost > 0.005 ? `<div class="kpi-untracked">${this._esc(t.dcUntrackedSub.replace("{val}", fmtMoney(untrackedCost)))}</div>` : ""}
         </div>
       </div>
 
@@ -2458,6 +2458,38 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
             : rep.uses_profile_prices ? t.dcUsingProfile
             : t.dcNoPriceHint
         )}</div>` : ""}
+
+        ${(() => {
+          const ins = rep?.insights;
+          if (!ins) return "";
+          const bullets = [];
+          if (ins.always_on_count > 0 && ins.always_on_yearly_cost > 0) {
+            bullets.push((ins.always_on_count === 1 ? t.dcInsightAlwaysOnOne : t.dcInsightAlwaysOnMany)
+              .replace("{n}", String(ins.always_on_count))
+              .replace("{v}", fmtMoney(ins.always_on_yearly_cost)));
+          }
+          for (const al of (ins.trend_alerts || [])) {
+            bullets.push(t.dcInsightTrend
+              .replace("{name}", this._sensorName(al.statistic_id))
+              .replace("{days}", String(rep?.baseline_days || this._dcBaselineDays || 90))
+              .replace("{pct}", Number(al.trend_pct).toLocaleString(lang, { maximumFractionDigits: 0 }))
+              .replace("{delta}", fmtMoney(al.monthly_delta_cost)));
+          }
+          if ((ins.night_standby_devices || []).length > 0) {
+            const listStr = ins.night_standby_devices
+              .map((x) => `${this._sensorName(x.statistic_id)} (~${fmtMoney(x.yearly_cost)}/${lang.startsWith("de") ? "Jahr" : "yr"})`)
+              .join(", ");
+            bullets.push(t.dcInsightNight.replace("{list}", listStr));
+          }
+          return `
+            <div class="note-box" style="margin:0 0 14px">
+              <div style="font-weight:500;margin-bottom:6px">${this._esc(t.dcInsightsTitle)}</div>
+              ${bullets.length
+                ? `<ul style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px">${bullets.map((b) => `<li>${this._esc(b)}</li>`).join("")}</ul>`
+                : `<div class="muted">${this._esc(t.dcInsightNone)}</div>`}
+            </div>
+          `;
+        })()}
 
         ${!rep ? `<div class="muted">${this._esc(t.dcLoading)}</div>` :
           tableRows.length === 0 ? `<div class="preview-box">${this._esc(t.dcEmpty)}</div>` : `
@@ -2534,37 +2566,6 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
               </table>
             </div>
           `}
-        ${(() => {
-          const ins = rep?.insights;
-          if (!ins) return "";
-          const bullets = [];
-          if (ins.always_on_count > 0 && ins.always_on_yearly_cost > 0) {
-            bullets.push((ins.always_on_count === 1 ? t.dcInsightAlwaysOnOne : t.dcInsightAlwaysOnMany)
-              .replace("{n}", String(ins.always_on_count))
-              .replace("{v}", fmtMoney(ins.always_on_yearly_cost)));
-          }
-          for (const al of (ins.trend_alerts || [])) {
-            bullets.push(t.dcInsightTrend
-              .replace("{name}", this._sensorName(al.statistic_id))
-              .replace("{days}", String(rep?.baseline_days || this._dcBaselineDays || 90))
-              .replace("{pct}", Number(al.trend_pct).toLocaleString(lang, { maximumFractionDigits: 0 }))
-              .replace("{delta}", fmtMoney(al.monthly_delta_cost)));
-          }
-          if ((ins.night_standby_devices || []).length > 0) {
-            const listStr = ins.night_standby_devices
-              .map((x) => `${this._sensorName(x.statistic_id)} (~${fmtMoney(x.yearly_cost)}/${lang.startsWith("de") ? "Jahr" : "yr"})`)
-              .join(", ");
-            bullets.push(t.dcInsightNight.replace("{list}", listStr));
-          }
-          return `
-            <div class="note-box" style="margin:16px 0 0">
-              <div style="font-weight:500;margin-bottom:6px">${this._esc(t.dcInsightsTitle)}</div>
-              ${bullets.length
-                ? `<ul style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px">${bullets.map((b) => `<li>${this._esc(b)}</li>`).join("")}</ul>`
-                : `<div class="muted">${this._esc(t.dcInsightNone)}</div>`}
-            </div>
-          `;
-        })()}
       </div>
     `;
   }
@@ -3588,6 +3589,11 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         .modal-card { background: var(--card-background-color); border: 1px solid var(--divider-color); border-radius: 16px; padding: 22px 24px; max-width: 520px; width: 100%; box-shadow: 0 12px 32px rgba(0,0,0,0.32); }
         .modal-card h2 { margin: 0 0 6px; font-size: 20px; font-weight: 500; }
         .modal-list { margin: 14px 0 20px; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; font-size: 14px; line-height: 1.45; }
+        .kpi-untracked { font-size: 14px; font-weight: 500; color: var(--primary-text-color); margin-top: 6px; opacity: 0.85; }
+        .mr-picker-row { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 10px; align-items: end; margin-bottom: 14px; }
+        .mr-picker-row label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--secondary-text-color); min-width: 0; }
+        .mr-picker-row select { width: 100%; box-sizing: border-box; }
+        .mr-swap-btn { width: 38px; height: 34px; padding: 0; display: inline-flex; align-items: center; justify-content: center; font-size: 16px; line-height: 1; flex-shrink: 0; }
         .modal-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
         @media (max-width: 870px) {
           :host { padding: 0 12px 24px; }
@@ -3600,6 +3606,8 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           .sub { display: none; }
         }
         @media (max-width: 820px) {
+          .mr-picker-row { grid-template-columns: minmax(0, 1fr); }
+          .mr-swap-btn { justify-self: center; transform: rotate(90deg); }
           .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
           .grid .kpi:nth-child(3) { grid-column: 1 / -1; }
           .overview-table { table-layout: auto; }
@@ -3619,7 +3627,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.9.0-beta.4")}</span>
+            <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.9.0-beta.5")}</span>
           </div>
         </div>
       </header>
