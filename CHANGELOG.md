@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.1.1 (2026-12-26)
+
+### Fixed
+- **Hotfix `SyntaxError` in `websocket_api.py` (line 4179):** Fixed `e.get("statistic_id"])` → `e["statistic_id"]` in `_build_payback_payload()`.
+
 ## v1.1.0 (2026-12-26)
 
 ### Added

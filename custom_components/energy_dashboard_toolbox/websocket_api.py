@@ -4176,7 +4176,7 @@ async def _build_payback_payload(hass: HomeAssistant) -> dict[str, Any]:
     grid_to_ids = sorted({str(e["statistic_id"]) for e in entries if e["category"] == "grid_to"})
     grid_from_ids = sorted({str(e["statistic_id"]) for e in grid_entries})
     battery_in_ids = sorted({str(e["statistic_id"]) for e in entries if e["category"] == "battery" and e.get("subtype") != "to"})
-    battery_out_ids = sorted({str(e.get("statistic_id"]) for e in entries if e["category"] == "battery" and e.get("subtype") == "to"})
+    battery_out_ids = sorted({str(e["statistic_id"]) for e in entries if e["category"] == "battery" and e.get("subtype") == "to"})
     device_ids = sorted({str(e["statistic_id"]) for e in entries if e["category"] == "device_consumption"})
     cost_ids = sorted(
         {

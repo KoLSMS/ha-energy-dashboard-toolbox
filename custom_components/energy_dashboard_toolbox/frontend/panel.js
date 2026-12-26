@@ -6047,7 +6047,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">v${this._esc(this._overview?.version || "1.1.0")}</span>
+            <span class="alpha">v${this._esc(this._overview?.version || "1.1.1")}</span>
           </div>
         </div>
       </header>
