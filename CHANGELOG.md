@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.12.0-beta.2 (2026-12-26)
+
+### Improved
+- **Saved comparison tariffs list in Tariff Simulator / Tarif-Simulator:**
+  - Save, edit, and delete multiple named tariffs (e.g. *Provider A*, *Provider B*, electricity/gas/water, flat or HT/NT) and compare them side by side — automatically sorted cheapest first with a **`Best` / `Günstigster`** badge.
+  - Clearly labels whether **Current cost (HA)** includes a base fee (`incl. base fee` / `excl. base fee`) so comparisons are always transparent.
+  - New WebSocket commands: `tariff_sim_list`, `tariff_sim_save`, `tariff_sim_delete`.
+
 ## v0.12.0-beta.1 (2026-12-26)
 
 ### Added

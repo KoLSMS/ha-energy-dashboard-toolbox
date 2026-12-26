@@ -241,6 +241,24 @@ const STRINGS = {
     tsColAlt: "Simulated",
     tsColDiff: "Difference",
     tsDisclaimer: "Note: Simulations are non-binding estimates based on your recorded Home Assistant statistics.",
+    tsAddBtn: "+ Add tariff",
+    tsSavedTitle: "Saved comparison tariffs",
+    tsEmptyList: "No comparison tariffs saved yet. Click \"+ Add tariff\" to compare providers side by side.",
+    tsNameLabel: "Provider / Tariff name",
+    tsNamePlaceholder: "e.g. Provider A – Eco 12",
+    tsFormTitleNew: "New comparison tariff",
+    tsFormTitleEdit: "Edit comparison tariff",
+    tsColName: "Tariff",
+    tsColTariff: "Rates",
+    tsColTotal: "Total",
+    tsColYearlyDiff: "Diff. / year",
+    tsBestBadge: "Best",
+    tsSaveBtn: "Save & compare",
+    tsSavedToast: "Tariff saved.",
+    tsDeletedToast: "Tariff deleted.",
+    tsConfirmDelete: "Delete this saved tariff?",
+    tsKpiCurrentWithBase: "Current cost (incl. base fee)",
+    tsKpiCurrentNoBase: "Current cost (excl. base fee)",
     bcFrom: "From",
     bcUntil: "Until",
     bcMonthlyLabel: "Monthly prepayment ({cur}/month)",
@@ -761,6 +779,24 @@ const STRINGS = {
     tsColAlt: "Vergleich",
     tsColDiff: "Differenz",
     tsDisclaimer: "Hinweis: Simulationen sind unverbindliche Schätzwerte auf Basis deiner aufgezeichneten Home-Assistant-Statistiken.",
+    tsAddBtn: "+ Tarif hinzufügen",
+    tsSavedTitle: "Gespeicherte Vergleichstarife",
+    tsEmptyList: "Noch keine Vergleichstarife gespeichert. Klicke auf „+ Tarif hinzufügen“, um mehrere Anbieter direkt nebeneinander zu vergleichen.",
+    tsNameLabel: "Anbieter / Tarifname",
+    tsNamePlaceholder: "z. B. Anbieter A – Ökostrom 12",
+    tsFormTitleNew: "Neuer Vergleichstarif",
+    tsFormTitleEdit: "Vergleichstarif bearbeiten",
+    tsColName: "Tarif",
+    tsColTariff: "Konditionen",
+    tsColTotal: "Gesamtkosten",
+    tsColYearlyDiff: "Diff. / Jahr",
+    tsBestBadge: "Günstigster",
+    tsSaveBtn: "Speichern & vergleichen",
+    tsSavedToast: "Vergleichstarif gespeichert.",
+    tsDeletedToast: "Vergleichstarif gelöscht.",
+    tsConfirmDelete: "Diesen gespeicherten Tarif löschen?",
+    tsKpiCurrentWithBase: "Aktuelle Kosten (inkl. Grundgebühr)",
+    tsKpiCurrentNoBase: "Aktuelle Kosten (ohne Grundgebühr)",
     bcFrom: "Von",
     bcUntil: "Bis",
     bcMonthlyLabel: "Monatlicher Abschlag ({cur}/Monat)",
@@ -1158,7 +1194,11 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this._tsShowHtNt = false;
     this._tsShowMonthly = false;
     this._tsResult = null;
-    this._tsForm = { unit_price: "", base_fee: "", nt_price: "", nt_start: "22", nt_end: "6" };
+    this._tsItems = [];
+    this._tsSelectedId = null;
+    this._tsEditingId = null;
+    this._tsFormOpen = false;
+    this._tsForm = { name: "", unit_price: "", base_fee: "", nt_price: "", nt_start: "22", nt_end: "6" };
     this._busy = false;
     this._toast = null;
     this._strategy = "remove_spike";
@@ -1583,6 +1623,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     if (tab === "cost_backfill") { this._loadCostProfiles(); if (!this._baseFees.length) this._loadBaseFees(); }
     if (tab === "device_costs" && !this._dcReport) this._loadDeviceCosts();
     if (tab === "bill_check") this._loadBillCheck(this._bcType);
+    if (tab === "tariff_sim") this._loadTariffSimList();
     if (tab === "spike_cleaner" && !this._scanLoaded) this._loadLastScan();
     if (tab === "overtracking" && !this._otLoaded) this._loadLastOvertracking();
     if (tab === "meter_replace" && !this._mrLoaded) this._loadMeterReplaceSources();
@@ -2963,7 +3004,53 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     `;
   }
 
-  async _runTariffSim() {
+  async _loadTariffSimList(rangeKey = this._tsRange) {
+    this._tsRange = rangeKey;
+    this._busy = true;
+    this._render();
+    try {
+      const res = await this._hass.callWS({
+        type: "energy_dashboard_toolbox/tariff_sim_list",
+        range_key: rangeKey,
+      });
+      this._tsItems = res.items || [];
+      if (!this._tsSelectedId || !this._tsItems.some((x) => x.tariff_id === this._tsSelectedId)) {
+        this._tsSelectedId = this._tsItems.length ? this._tsItems[0].tariff_id : null;
+      }
+      this._tsResult = this._tsItems.find((x) => x.tariff_id === this._tsSelectedId) || null;
+    } catch (err) {
+      this._showToast(err.message || String(err), true);
+    } finally {
+      this._busy = false;
+      this._render();
+    }
+  }
+
+  _openTariffForm(item = null) {
+    if (item) {
+      this._tsEditingId = item.tariff_id;
+      this._tsType = item.energy_type || "electricity";
+      this._tsForm = {
+        name: item.name || "",
+        unit_price: item.alt_unit_price !== undefined ? String(item.alt_unit_price) : "",
+        base_fee: Number(item.alt_base_fee_monthly || 0) > 0 ? String(item.alt_base_fee_monthly) : "",
+        nt_price: item.alt_off_peak_price !== null && item.alt_off_peak_price !== undefined ? String(item.alt_off_peak_price) : "",
+        nt_start: item.alt_off_peak_start !== null && item.alt_off_peak_start !== undefined ? String(item.alt_off_peak_start) : "22",
+        nt_end: item.alt_off_peak_end !== null && item.alt_off_peak_end !== undefined ? String(item.alt_off_peak_end) : "6",
+      };
+      this._tsShowHtNt = item.alt_off_peak_price !== null && item.alt_off_peak_price !== undefined;
+    } else {
+      this._tsEditingId = null;
+      this._tsType = "electricity";
+      this._tsForm = { name: "", unit_price: "", base_fee: "", nt_price: "", nt_start: "22", nt_end: "6" };
+      this._tsShowHtNt = false;
+    }
+    this._tsFormOpen = true;
+    this._render();
+  }
+
+  async _saveTariffSim() {
+    const t = this._t();
     const parseOpt = (val) => {
       const s = String(val ?? "").trim().replace(",", ".");
       if (s === "") return null;
@@ -2980,8 +3067,10 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this._busy = true;
     this._render();
     try {
-      this._tsResult = await this._hass.callWS({
-        type: "energy_dashboard_toolbox/tariff_simulate",
+      const res = await this._hass.callWS({
+        type: "energy_dashboard_toolbox/tariff_sim_save",
+        tariff_id: this._tsEditingId || null,
+        name: String(this._tsForm.name || "").trim() || "Tariff",
         energy_type: this._tsType,
         range_key: this._tsRange,
         alt_unit_price: unitPrice,
@@ -2990,6 +3079,41 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         alt_off_peak_start: ntStart,
         alt_off_peak_end: ntEnd,
       });
+      this._tsItems = res.items || [];
+      this._tsSelectedId = res.tariff_id || (this._tsItems.length ? this._tsItems[0].tariff_id : null);
+      this._tsResult = this._tsItems.find((x) => x.tariff_id === this._tsSelectedId) || null;
+      this._tsFormOpen = false;
+      this._tsEditingId = null;
+      this._showToast(t.tsSavedToast);
+    } catch (err) {
+      this._showToast(err.message || String(err), true);
+    } finally {
+      this._busy = false;
+      this._render();
+    }
+  }
+
+  async _deleteTariffSim(tariffId) {
+    const t = this._t();
+    if (!window.confirm(t.tsConfirmDelete)) return;
+    this._busy = true;
+    this._render();
+    try {
+      const res = await this._hass.callWS({
+        type: "energy_dashboard_toolbox/tariff_sim_delete",
+        tariff_id: tariffId,
+        range_key: this._tsRange,
+      });
+      this._tsItems = res.items || [];
+      if (this._tsSelectedId === tariffId) {
+        this._tsSelectedId = this._tsItems.length ? this._tsItems[0].tariff_id : null;
+      }
+      if (this._tsEditingId === tariffId) {
+        this._tsEditingId = null;
+        this._tsFormOpen = false;
+      }
+      this._tsResult = this._tsItems.find((x) => x.tariff_id === this._tsSelectedId) || null;
+      this._showToast(t.tsDeletedToast);
     } catch (err) {
       this._showToast(err.message || String(err), true);
     } finally {
@@ -3000,28 +3124,33 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
 
   _renderTariffSim(t) {
     const lang = this._hass?.language || "en";
-    const r = this._tsResult;
+    const r = this._tsResult || this._tsItems.find((x) => x.tariff_id === this._tsSelectedId) || null;
     const cur = r?.currency || this._ovMonthCost?.currency || "EUR";
-    const unit = r?.unit || (this._tsType === "electricity" ? "kWh" : "m³");
-    const fmtMoney = (v) => `${Number(v || 0).toLocaleString(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${cur}`;
-    const fmtUsage = (v) => `${Number(v || 0).toLocaleString(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${unit}`;
-    const fmtPrice = (v) => v === null || v === undefined ? "—" : `${Number(v).toLocaleString(lang, { minimumFractionDigits: 3, maximumFractionDigits: 4 })} ${cur}`;
+    const formUnit = this._tsType === "electricity" ? "kWh" : "m³";
+    const unit = r?.unit || formUnit;
+    const fmtMoney = (v, c = cur) => `${Number(v || 0).toLocaleString(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${c}`;
+    const fmtUsage = (v, u = unit) => `${Number(v || 0).toLocaleString(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${u}`;
+    const fmtPrice = (v, c = cur) => v === null || v === undefined ? "—" : `${Number(v).toLocaleString(lang, { minimumFractionDigits: 3, maximumFractionDigits: 4 })} ${c}`;
     const isSaving = r && Number(r.diff) <= 0;
     const diffAbs = r ? Math.abs(Number(r.diff || 0)) : 0;
     const yearlyAbs = r ? Math.abs(Number(r.yearly_diff || 0)) : 0;
-    const canRun = !this._busy && String(this._tsForm.unit_price || "").trim() !== "";
+    const hasCurBaseFee = Boolean(r && Number(r.current_base_fee_cost || 0) > 0);
+    const canSave = !this._busy && String(this._tsForm.unit_price || "").trim() !== "";
+    const bestId = this._tsItems.find((x) => x.has_sources)?.tariff_id || null;
 
     return `
       ${r && r.has_sources ? `
         <div class="grid">
           <div class="kpi">
-            <div class="kpi-label">${t.tsKpiCurrent}</div>
+            <div class="kpi-label">${hasCurBaseFee ? t.tsKpiCurrentWithBase : t.tsKpiCurrentNoBase}</div>
             <div class="kpi-val">${this._esc(fmtMoney(r.current_total_cost))}</div>
             <div class="muted" style="font-size:12px;margin-top:4px">${this._esc(t.tsKpiAvgSub.replace("{v}", fmtPrice(r.current_avg_price)).replace("{unit}", unit))}</div>
-            ${Number(r.current_base_fee_cost) > 0 ? `<div class="muted" style="font-size:12px;margin-top:2px">${this._esc(t.tsKpiBaseSub.replace("{fee}", fmtMoney(r.current_base_fee_cost)))}</div>` : ""}
+            ${hasCurBaseFee
+              ? `<div class="muted" style="font-size:12px;margin-top:2px">${this._esc(t.tsKpiBaseSub.replace("{fee}", fmtMoney(r.current_base_fee_cost)))}</div>`
+              : `<div class="hint-links"><button class="hint-link-btn" data-goto-fees="1">${this._esc(t.dcAddBaseFeeLink)}</button></div>`}
           </div>
           <div class="kpi">
-            <div class="kpi-label">${t.tsKpiAlt}</div>
+            <div class="kpi-label">${this._esc(r.name || t.tsKpiAlt)}</div>
             <div class="kpi-val">${this._esc(fmtMoney(r.alt_total_cost))}</div>
             <div class="muted" style="font-size:12px;margin-top:4px">${this._esc(t.tsKpiAvgSub.replace("{v}", fmtPrice(r.alt_avg_price)).replace("{unit}", unit))}</div>
             ${Number(r.alt_base_fee_cost) > 0 ? `<div class="muted" style="font-size:12px;margin-top:2px">${this._esc(t.tsKpiBaseSub.replace("{fee}", fmtMoney(r.alt_base_fee_cost)))}</div>` : ""}
@@ -3036,15 +3165,17 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       ` : ""}
 
       <div class="card">
-        <h3 style="margin-bottom:4px">${t.tsTitle}</h3>
-        <p class="muted" style="margin:0 0 12px;font-size:13px;max-width:780px">${this._esc(t.tsSubtitle)}</p>
+        <div class="card-header">
+          <div>
+            <h3>${t.tsTitle}</h3>
+            <p class="muted" style="margin:4px 0 0;font-size:13px;max-width:780px">${this._esc(t.tsSubtitle)}</p>
+          </div>
+          <div class="header-actions">
+            <button class="btn primary" id="btn-ts-add" type="button" ${this._busy ? "disabled" : ""}>${this._esc(t.tsAddBtn)}</button>
+          </div>
+        </div>
 
         <div class="toolbar">
-          <label>${t.bcTypeLabel}:
-            <select id="ts-type">
-              ${["electricity", "gas", "water"].map((et) => `<option value="${et}" ${this._tsType === et ? "selected" : ""}>${this._esc(t.bcTypes[et])}</option>`).join("")}
-            </select>
-          </label>
           <label>${t.dcRangeLabel}:
             <select id="ts-range">
               ${["last_12_months", "this_year", "last_year", "last_30_days"].map((rk) => `<option value="${rk}" ${this._tsRange === rk ? "selected" : ""}>${this._esc(t.tsRanges[rk])}</option>`).join("")}
@@ -3052,43 +3183,57 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </label>
         </div>
 
-        ${r && !r.has_sources ? `<div class="preview-box warn" style="margin-bottom:12px">${this._esc(t.bcNotConfigured.replace("{type}", t.bcTypes[this._tsType]))}</div>` : ""}
-        ${!r ? `<div class="note-box" style="margin:0 0 12px">${this._esc(t.tsHintEnter)}</div>` : ""}
-
-        <div class="form-grid" style="margin-top:0">
-          <label>${this._esc(t.tsUnitPriceLabel.replace("{cur}", cur).replace("{unit}", unit))}
-            <input id="ts-price" type="number" step="0.0001" min="0" placeholder="${this._tsType === "electricity" ? "0.28" : "0.09"}" value="${this._esc(this._tsForm.unit_price)}"/>
-          </label>
-          <label>${this._esc(t.tsBaseFeeLabel.replace("{cur}", cur))}
-            <input id="ts-base" type="number" step="0.01" min="0" placeholder="12.50" value="${this._esc(this._tsForm.base_fee)}"/>
-          </label>
-        </div>
-
-        <div style="margin-top:12px">
-          <button class="btn" id="btn-ts-toggle-htnt" type="button">${this._tsShowHtNt ? "▾" : "▸"} ${this._esc(t.tsHtNtToggle)}</button>
-        </div>
-        ${this._tsShowHtNt ? `
-          <div class="form-grid" style="margin-top:10px">
-            <label>${this._esc(t.tsOffPeakPriceLabel.replace("{cur}", cur).replace("{unit}", unit))}
-              <input id="ts-nt-price" type="number" step="0.0001" min="0" placeholder="0.21" value="${this._esc(this._tsForm.nt_price)}"/>
-            </label>
-            <label>${this._esc(t.tsOffPeakStartLabel)}
-              <input id="ts-nt-start" type="number" min="0" max="23" value="${this._esc(this._tsForm.nt_start)}"/>
-            </label>
-            <label>${this._esc(t.tsOffPeakEndLabel)}
-              <input id="ts-nt-end" type="number" min="0" max="23" value="${this._esc(this._tsForm.nt_end)}"/>
-            </label>
+        ${this._tsItems.length === 0 ? `
+          <div class="note-box" style="margin:0">${this._esc(t.tsEmptyList)}</div>
+        ` : `
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>${t.tsColName}</th>
+                  <th>${t.bcColType}</th>
+                  <th>${t.tsColTariff}</th>
+                  <th class="num-col">${t.tsColTotal}</th>
+                  <th class="num-col">${t.tsColYearlyDiff}</th>
+                  <th style="width:170px;text-align:right">${t.bcColActions}</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${this._tsItems.map((it) => {
+                  const sel = it.tariff_id === this._tsSelectedId;
+                  const isBest = it.tariff_id === bestId && this._tsItems.length > 1;
+                  const u = it.unit || (it.energy_type === "electricity" ? "kWh" : "m³");
+                  const rateDesc = `${fmtPrice(it.alt_unit_price, it.currency)}/${u}${it.alt_off_peak_price !== null && it.alt_off_peak_price !== undefined ? ` (NT: ${fmtPrice(it.alt_off_peak_price, it.currency)})` : ""}${Number(it.alt_base_fee_monthly || 0) > 0 ? ` + ${fmtMoney(it.alt_base_fee_monthly, it.currency)}/${lang.startsWith("de") ? "Mon." : "mo"}` : ""}`;
+                  const sav = Number(it.yearly_diff || 0) <= 0;
+                  return `
+                    <tr data-ts-select="${this._esc(it.tariff_id)}" style="cursor:pointer;${sel ? "background:rgba(3,169,244,0.08)" : ""}">
+                      <td>
+                        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px">
+                          <strong>${this._esc(it.name)}</strong>
+                          ${isBest ? `<span class="badge ok" style="font-size:10px">${this._esc(t.tsBestBadge)}</span>` : ""}
+                        </div>
+                      </td>
+                      <td>${this._esc(t.bcTypes[it.energy_type] || it.energy_type)}</td>
+                      <td class="mono" style="font-size:12px">${this._esc(rateDesc)}</td>
+                      <td class="mono num-col">${it.has_sources ? this._esc(fmtMoney(it.alt_total_cost, it.currency)) : "—"}</td>
+                      <td class="mono num-col" style="color:${!it.has_sources ? "" : sav ? "#4caf50" : "#db4437"}">${it.has_sources ? `${Number(it.yearly_diff) > 0 ? "+" : ""}${this._esc(fmtMoney(it.yearly_diff, it.currency))}` : "—"}</td>
+                      <td style="text-align:right;white-space:nowrap">
+                        <button class="btn" type="button" data-ts-edit="${this._esc(it.tariff_id)}" style="padding:4px 10px;font-size:12px">${this._esc(t.bcEditBtn)}</button>
+                        <button class="btn danger" type="button" data-ts-del="${this._esc(it.tariff_id)}" style="padding:4px 10px;font-size:12px;margin-left:4px">${this._esc(t.bcDeleteBtn)}</button>
+                      </td>
+                    </tr>
+                  `;
+                }).join("")}
+              </tbody>
+            </table>
           </div>
-        ` : ""}
+        `}
 
-        <div class="toolbar" style="margin-top:12px">
-          <button class="btn primary" id="btn-ts-run" type="button" ${canRun ? "" : "disabled"}>${this._busy ? t.tsCalculating : t.tsCalcBtn}</button>
-        </div>
-        <div class="muted" style="font-size:12px">${this._esc(t.tsDisclaimer)}</div>
+        <div class="muted" style="font-size:12px;margin-top:10px">${this._esc(t.tsDisclaimer)}</div>
 
         ${r && r.has_sources && Array.isArray(r.monthly) && r.monthly.length > 0 ? `
           <div style="margin-top:14px">
-            <button class="btn" id="btn-ts-toggle-monthly" type="button">${this._tsShowMonthly ? "▾" : "▸"} ${this._esc(t.tsMonthlyToggle)} (${r.monthly.length})</button>
+            <button class="btn" id="btn-ts-toggle-monthly" type="button">${this._tsShowMonthly ? "▾" : "▸"} ${this._esc(t.tsMonthlyToggle)} (${r.monthly.length}) — ${this._esc(r.name)}</button>
           </div>
           ${this._tsShowMonthly ? `
             <div class="table-wrap" style="margin-top:10px">
@@ -3118,6 +3263,48 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           ` : ""}
         ` : ""}
       </div>
+
+      ${this._tsFormOpen ? `
+        <div class="card" style="margin-top:16px">
+          <h4 style="margin-bottom:12px">${this._esc(this._tsEditingId ? t.tsFormTitleEdit : t.tsFormTitleNew)}</h4>
+          <div class="form-grid" style="margin-top:0">
+            <label>${t.tsNameLabel}
+              <input id="ts-name" type="text" placeholder="${this._esc(t.tsNamePlaceholder)}" value="${this._esc(this._tsForm.name)}"/>
+            </label>
+            <label>${t.bcTypeLabel}
+              <select id="ts-type">
+                ${["electricity", "gas", "water"].map((et) => `<option value="${et}" ${this._tsType === et ? "selected" : ""}>${this._esc(t.bcTypes[et])}</option>`).join("")}
+              </select>
+            </label>
+            <label>${this._esc(t.tsUnitPriceLabel.replace("{cur}", cur).replace("{unit}", formUnit))}
+              <input id="ts-price" type="number" step="0.0001" min="0" placeholder="${this._tsType === "electricity" ? "0.28" : "0.09"}" value="${this._esc(this._tsForm.unit_price)}"/>
+            </label>
+            <label>${this._esc(t.tsBaseFeeLabel.replace("{cur}", cur))}
+              <input id="ts-base" type="number" step="0.01" min="0" placeholder="12.50" value="${this._esc(this._tsForm.base_fee)}"/>
+            </label>
+          </div>
+          <div style="margin-top:12px">
+            <button class="btn" id="btn-ts-toggle-htnt" type="button">${this._tsShowHtNt ? "▾" : "▸"} ${this._esc(t.tsHtNtToggle)}</button>
+          </div>
+          ${this._tsShowHtNt ? `
+            <div class="form-grid" style="margin-top:10px">
+              <label>${this._esc(t.tsOffPeakPriceLabel.replace("{cur}", cur).replace("{unit}", formUnit))}
+                <input id="ts-nt-price" type="number" step="0.0001" min="0" placeholder="0.21" value="${this._esc(this._tsForm.nt_price)}"/>
+              </label>
+              <label>${this._esc(t.tsOffPeakStartLabel)}
+                <input id="ts-nt-start" type="number" min="0" max="23" value="${this._esc(this._tsForm.nt_start)}"/>
+              </label>
+              <label>${this._esc(t.tsOffPeakEndLabel)}
+                <input id="ts-nt-end" type="number" min="0" max="23" value="${this._esc(this._tsForm.nt_end)}"/>
+              </label>
+            </div>
+          ` : ""}
+          <div class="toolbar" style="margin-top:14px;margin-bottom:0">
+            <button class="btn primary" id="btn-ts-run" type="button" ${canSave ? "" : "disabled"}>${this._busy ? t.tsCalculating : t.tsSaveBtn}</button>
+            <button class="btn" id="btn-ts-cancel" type="button">${t.bcCancelBtn}</button>
+          </div>
+        </div>
+      ` : ""}
     `;
   }
 
@@ -4573,7 +4760,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.12.0-beta.1")}</span>
+            <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.12.0-beta.2")}</span>
           </div>
         </div>
       </header>
@@ -5191,17 +5378,47 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       this._bcShowInvoice = !this._bcShowInvoice;
       this._render();
     });
+    const tsAdd = this.shadowRoot.querySelector("#btn-ts-add");
+    if (tsAdd) tsAdd.addEventListener("click", () => this._openTariffForm(null));
+    const tsCancel = this.shadowRoot.querySelector("#btn-ts-cancel");
+    if (tsCancel) tsCancel.addEventListener("click", () => {
+      this._tsFormOpen = false;
+      this._tsEditingId = null;
+      this._render();
+    });
+    this.shadowRoot.querySelectorAll("[data-ts-select]").forEach((row) => {
+      row.addEventListener("click", (e) => {
+        if (e.target.closest("[data-ts-edit]") || e.target.closest("[data-ts-del]")) return;
+        this._tsSelectedId = row.dataset.tsSelect;
+        this._tsResult = this._tsItems.find((x) => x.tariff_id === this._tsSelectedId) || null;
+        this._render();
+      });
+    });
+    this.shadowRoot.querySelectorAll("[data-ts-edit]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const it = this._tsItems.find((x) => x.tariff_id === btn.dataset.tsEdit);
+        if (it) {
+          this._tsSelectedId = it.tariff_id;
+          this._tsResult = it;
+          this._openTariffForm(it);
+        }
+      });
+    });
+    this.shadowRoot.querySelectorAll("[data-ts-del]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        this._deleteTariffSim(btn.dataset.tsDel);
+      });
+    });
     const tsType = this.shadowRoot.querySelector("#ts-type");
     if (tsType) tsType.addEventListener("change", (e) => {
       this._tsType = e.target.value;
-      this._tsResult = null;
       this._render();
     });
     const tsRange = this.shadowRoot.querySelector("#ts-range");
     if (tsRange) tsRange.addEventListener("change", (e) => {
-      this._tsRange = e.target.value;
-      this._tsResult = null;
-      this._render();
+      this._loadTariffSimList(e.target.value);
     });
     const bindTsField = (sel, key) => {
       const el = this.shadowRoot.querySelector(sel);
@@ -5213,6 +5430,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         }
       });
     };
+    bindTsField("#ts-name", "name");
     bindTsField("#ts-price", "unit_price");
     bindTsField("#ts-base", "base_fee");
     bindTsField("#ts-nt-price", "nt_price");
@@ -5229,7 +5447,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       this._render();
     });
     const tsRun = this.shadowRoot.querySelector("#btn-ts-run");
-    if (tsRun) tsRun.addEventListener("click", () => this._runTariffSim());
+    if (tsRun) tsRun.addEventListener("click", () => this._saveTariffSim());
     const dcFlat = this.shadowRoot.querySelector("#dc-flat-price");
     if (dcFlat) dcFlat.addEventListener("change", (e) => { this._dcFlatPrice = e.target.value; });
     const dcHide = this.shadowRoot.querySelector("#dc-hide-zero");

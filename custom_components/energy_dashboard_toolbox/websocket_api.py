@@ -40,6 +40,7 @@ from .const import (
     CONF_PERIOD_OFF_PEAK_PRICE,
     CONF_BILL_CHECKS,
     CONF_BILL_CHECK_ENTRIES,
+    CONF_SIM_TARIFFS,
     CONF_PERIOD_OFF_PEAK_START,
     CONF_PERIOD_PRICE,
     CONF_PERIOD_START,
@@ -303,6 +304,9 @@ def async_register_websocket_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_bill_check_save)
     websocket_api.async_register_command(hass, ws_bill_check_delete)
     websocket_api.async_register_command(hass, ws_tariff_simulate)
+    websocket_api.async_register_command(hass, ws_tariff_sim_list)
+    websocket_api.async_register_command(hass, ws_tariff_sim_save)
+    websocket_api.async_register_command(hass, ws_tariff_sim_delete)
     websocket_api.async_register_command(hass, ws_whats_new_ack)
     websocket_api.async_register_command(hass, ws_meter_replace_sources)
     websocket_api.async_register_command(hass, ws_meter_replace_preview)
@@ -3099,3 +3103,272 @@ async def ws_tariff_simulate(
     result["has_sources"] = True
     result["range_key"] = range_key
     connection.send_result(msg["id"], result)
+
+
+async def _compute_single_tariff_sim(
+    hass: HomeAssistant,
+    cfg: dict[str, Any],
+    range_key: str,
+) -> dict[str, Any]:
+    energy_type = str(cfg.get("energy_type") or "electricity")
+    now_local = dt_util.now()
+    end_dt = dt_util.as_utc(now_local)
+    if range_key == "this_year":
+        start_dt = dt_util.as_utc(dt_util.start_of_local_day(datetime(now_local.year, 1, 1)))
+    elif range_key == "last_year":
+        start_dt = dt_util.as_utc(dt_util.start_of_local_day(datetime(now_local.year - 1, 1, 1)))
+        end_dt = dt_util.as_utc(dt_util.start_of_local_day(datetime(now_local.year, 1, 1)))
+    elif range_key == "last_30_days":
+        start_dt = dt_util.as_utc(now_local - timedelta(days=30))
+    else:
+        start_dt = dt_util.as_utc(now_local - timedelta(days=365))
+
+    ed_data = await async_get_energy_dashboard_data(hass)
+    entries = extract_source_entries(ed_data)
+    cat = "grid_from" if energy_type == "electricity" else energy_type
+    all_cat_entries = [e for e in entries if e["category"] == cat]
+    ext_fee_entries = [
+        e for e in all_cat_entries if _is_base_fee_source(e.get("statistic_id"), e.get("cost_statistic_id"))
+    ]
+    real_entries = [
+        e for e in all_cat_entries if not _is_base_fee_source(e.get("statistic_id"), e.get("cost_statistic_id"))
+    ]
+    unit = "kWh" if energy_type == "electricity" else "m³"
+    base_meta = {
+        "tariff_id": str(cfg.get("tariff_id") or ""),
+        "name": str(cfg.get("name") or ""),
+        "energy_type": energy_type,
+        "alt_unit_price": float(cfg.get("alt_unit_price") or 0.0),
+        "alt_base_fee_monthly": float(cfg.get("alt_base_fee_monthly") or 0.0),
+        "alt_off_peak_price": cfg.get("alt_off_peak_price"),
+        "alt_off_peak_start": cfg.get("alt_off_peak_start"),
+        "alt_off_peak_end": cfg.get("alt_off_peak_end"),
+        "range_key": range_key,
+    }
+    if not real_entries:
+        return {**base_meta, "has_sources": False, "unit": unit, "currency": hass.config.currency or "EUR"}
+
+    source_ids = sorted({str(e["statistic_id"]) for e in real_entries})
+    cost_ids: list[str] = []
+    for ge in real_entries:
+        cid = ge.get("cost_statistic_id") or (
+            f"{ge['statistic_id']}_cost"
+            if (ge.get("entity_energy_price") or ge.get("number_energy_price") is not None)
+            else None
+        )
+        if cid:
+            cost_ids.append(str(cid))
+    ext_fee_cost_ids = [str(fe["cost_statistic_id"]) for fe in ext_fee_entries if fe.get("cost_statistic_id")]
+    all_ids = sorted(set(source_ids) | set(cost_ids) | set(ext_fee_cost_ids))
+
+    fetch_start = start_dt - timedelta(hours=1)
+    min_ts = start_dt.timestamp()
+    max_ts = end_dt.timestamp()
+    series_map = await async_load_statistics_series(
+        hass, all_ids, start_time=fetch_start, end_time=end_dt, table=TABLE_STATISTICS
+    )
+
+    hourly_usage: dict[float, float] = {}
+    for sid in source_ids:
+        if sid not in series_map:
+            continue
+        raw = _series_to_deltas(series_map[sid].points)
+        u = series_map[sid].unit_of_measurement
+        for ts, val in raw.items():
+            if min_ts <= ts < max_ts:
+                conv = unit_to_kwh(val, u) if energy_type == "electricity" else _volume_to_m3(val, u)
+                hourly_usage[ts] = hourly_usage.get(ts, 0.0) + conv
+
+    hourly_cost: dict[float, float] = {}
+    net_recorded_cost = 0.0
+    for cid in sorted(set(cost_ids)):
+        if cid not in series_map:
+            continue
+        raw = _series_to_deltas(series_map[cid].points)
+        filt = {ts: val for ts, val in raw.items() if min_ts <= ts < max_ts}
+        net_recorded_cost += sum_net_deltas(filt)
+        for ts, val in filt.items():
+            if val > 0:
+                hourly_cost[ts] = hourly_cost.get(ts, 0.0) + val
+
+    recorded_bf = 0.0
+    for fid in sorted(set(ext_fee_cost_ids)):
+        if fid not in series_map:
+            continue
+        raw = _series_to_deltas(series_map[fid].points)
+        recorded_bf += sum_net_deltas({ts: val for ts, val in raw.items() if min_ts <= ts < max_ts})
+
+    if net_recorded_cost <= 0 and sum(v for v in hourly_usage.values() if v > 0) > 0:
+        flat_cur: float | None = None
+        for ge in real_entries:
+            if ge.get("number_energy_price") is not None:
+                try:
+                    val = float(ge["number_energy_price"])
+                    if val > 0:
+                        flat_cur = val
+                        break
+                except (TypeError, ValueError):
+                    pass
+            ent_price_id = ge.get("entity_energy_price")
+            if ent_price_id and (st := hass.states.get(str(ent_price_id))) is not None:
+                try:
+                    val = float(st.state)
+                    if val > 0:
+                        flat_cur = val
+                        break
+                except (TypeError, ValueError):
+                    pass
+        if flat_cur is not None:
+            for ts, val in hourly_usage.items():
+                if val > 0:
+                    hourly_cost[ts] = val * flat_cur
+            net_recorded_cost = sum(hourly_cost.values())
+
+    entry = _get_entry(hass)
+    opts = dict(entry.options) if entry else {}
+    fee_configs = [item for item in (opts.get(CONF_BASE_FEES) or []) if isinstance(item, dict)]
+    start_day = dt_util.as_local(start_dt).date()
+    end_day = dt_util.as_local(end_dt).date()
+    cur_bf = recorded_bf if recorded_bf > 0 else estimate_base_fee_for_type(start_day, end_day, energy_type, fee_configs)
+    period_months = max(0.01, (end_dt - start_dt).total_seconds() / (86400.0 * 30.4375))
+    cur_total_override = (net_recorded_cost + cur_bf) if net_recorded_cost > 0 else None
+
+    res = simulate_tariff(
+        energy_type=energy_type,
+        unit=unit,
+        currency=hass.config.currency or "EUR",
+        hourly_usage=hourly_usage,
+        hourly_current_cost=hourly_cost,
+        to_local=dt_util.as_local,
+        period_months=period_months,
+        current_base_fee_cost=cur_bf,
+        current_total_cost_override=cur_total_override,
+        alt_unit_price=max(0.0, float(cfg.get("alt_unit_price") or 0.0)),
+        alt_base_fee_monthly=max(0.0, float(cfg.get("alt_base_fee_monthly") or 0.0)),
+        alt_off_peak_price=float(cfg["alt_off_peak_price"]) if cfg.get("alt_off_peak_price") not in (None, "") else None,
+        alt_off_peak_start=int(cfg["alt_off_peak_start"]) if cfg.get("alt_off_peak_start") not in (None, "") else None,
+        alt_off_peak_end=int(cfg["alt_off_peak_end"]) if cfg.get("alt_off_peak_end") not in (None, "") else None,
+    )
+    return {**base_meta, **res, "has_sources": True}
+
+
+async def _compute_all_sim_tariffs(hass: HomeAssistant, range_key: str) -> list[dict[str, Any]]:
+    entry = _get_entry(hass)
+    opts = dict(entry.options) if entry else {}
+    raw = opts.get(CONF_SIM_TARIFFS) or []
+    items: list[dict[str, Any]] = []
+    for cfg in raw:
+        if isinstance(cfg, dict) and cfg.get("tariff_id"):
+            items.append(await _compute_single_tariff_sim(hass, cfg, range_key))
+    items.sort(key=lambda x: (not bool(x.get("has_sources")), float(x.get("alt_total_cost") or 99999999.0)))
+    return items
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/tariff_sim_list",
+        vol.Optional("range_key", default="last_12_months"): vol.In(
+            ["last_12_months", "this_year", "last_year", "last_30_days"]
+        ),
+    }
+)
+@websocket_api.async_response
+async def ws_tariff_sim_list(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """List all saved comparison tariffs with live simulation results."""
+    rk = str(msg["range_key"])
+    items = await _compute_all_sim_tariffs(hass, rk)
+    connection.send_result(msg["id"], {"range_key": rk, "items": items})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/tariff_sim_save",
+        vol.Optional("tariff_id"): vol.Any(str, None),
+        vol.Required("name"): str,
+        vol.Optional("energy_type", default="electricity"): vol.In(["electricity", "gas", "water"]),
+        vol.Optional("range_key", default="last_12_months"): vol.In(
+            ["last_12_months", "this_year", "last_year", "last_30_days"]
+        ),
+        vol.Required("alt_unit_price"): vol.Coerce(float),
+        vol.Optional("alt_base_fee_monthly", default=0.0): vol.Coerce(float),
+        vol.Optional("alt_off_peak_price"): vol.Any(vol.Coerce(float), None),
+        vol.Optional("alt_off_peak_start"): vol.Any(vol.Coerce(int), None),
+        vol.Optional("alt_off_peak_end"): vol.Any(vol.Coerce(int), None),
+    }
+)
+@websocket_api.async_response
+async def ws_tariff_sim_save(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Create or update a saved comparison tariff."""
+    import uuid
+
+    entry = _get_entry(hass)
+    if entry is None:
+        connection.send_error(msg["id"], "not_found", "Config entry not found.")
+        return
+    tid = str(msg.get("tariff_id") or "").strip() or f"ts_{uuid.uuid4().hex[:8]}"
+    record = {
+        "tariff_id": tid,
+        "name": str(msg["name"]).strip() or "Tariff",
+        "energy_type": str(msg["energy_type"]),
+        "alt_unit_price": max(0.0, float(msg["alt_unit_price"])),
+        "alt_base_fee_monthly": max(0.0, float(msg.get("alt_base_fee_monthly") or 0.0)),
+        "alt_off_peak_price": float(msg["alt_off_peak_price"]) if msg.get("alt_off_peak_price") not in (None, "") else None,
+        "alt_off_peak_start": int(msg["alt_off_peak_start"]) if msg.get("alt_off_peak_start") not in (None, "") else None,
+        "alt_off_peak_end": int(msg["alt_off_peak_end"]) if msg.get("alt_off_peak_end") not in (None, "") else None,
+    }
+    opts = dict(entry.options)
+    tariffs = [dict(t) for t in (opts.get(CONF_SIM_TARIFFS) or []) if isinstance(t, dict) and t.get("tariff_id")]
+    replaced = False
+    for idx, cur in enumerate(tariffs):
+        if str(cur.get("tariff_id")) == tid:
+            tariffs[idx] = record
+            replaced = True
+            break
+    if not replaced:
+        tariffs.append(record)
+    opts[CONF_SIM_TARIFFS] = tariffs
+    hass.config_entries.async_update_entry(entry, options=opts)
+    rk = str(msg["range_key"])
+    items = await _compute_all_sim_tariffs(hass, rk)
+    connection.send_result(msg["id"], {"tariff_id": tid, "range_key": rk, "items": items})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/tariff_sim_delete",
+        vol.Required("tariff_id"): str,
+        vol.Optional("range_key", default="last_12_months"): vol.In(
+            ["last_12_months", "this_year", "last_year", "last_30_days"]
+        ),
+    }
+)
+@websocket_api.async_response
+async def ws_tariff_sim_delete(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Delete a saved comparison tariff."""
+    entry = _get_entry(hass)
+    if entry is None:
+        connection.send_error(msg["id"], "not_found", "Config entry not found.")
+        return
+    tid = str(msg["tariff_id"]).strip()
+    opts = dict(entry.options)
+    tariffs = [dict(t) for t in (opts.get(CONF_SIM_TARIFFS) or []) if isinstance(t, dict) and str(t.get("tariff_id")) != tid]
+    opts[CONF_SIM_TARIFFS] = tariffs
+    hass.config_entries.async_update_entry(entry, options=opts)
+    rk = str(msg["range_key"])
+    items = await _compute_all_sim_tariffs(hass, rk)
+    connection.send_result(msg["id"], {"range_key": rk, "items": items})
