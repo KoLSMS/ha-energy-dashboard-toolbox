@@ -15,6 +15,10 @@
   An extensible all-in-one toolkit for the Home Assistant <strong>Energy Dashboard</strong> with its own built-in <strong>sidebar panel</strong>.
 </p>
 
+<p align="center">
+  <a href="https://kolsms.info/projekte/ha-energy-dashboard-toolbox.html">Project website</a>
+</p>
+
 > [!NOTE]
 > **Inspiration & Special Thanks:**  
 > Just like my earlier focused integrations — [Energy Cost Backfill & Fix](https://github.com/KoLSMS/ha-energy-cost-backfill), [Energy Base Fee](https://github.com/KoLSMS/ha-energy-base-fee), and [Energy Spike & Anomaly Cleaner](https://github.com/KoLSMS/ha-energy-spike-cleaner) — this project was inspired by [simon42](https://www.youtube.com/@simon42). Watching his Home Assistant videos over the years sparked the motivation to build clean, UI-based tools for the Energy Dashboard, and **Energy Dashboard Toolbox** takes that idea a step further as an extensible all-in-one solution with its own sidebar panel. Thank you for all the incredible Home Assistant content!
