@@ -535,3 +535,39 @@ def test_simulate_tariff_cancels_negative_cost_corrections() -> None:
     assert res["monthly"][0]["month"] == "2026-07"
     assert res["monthly"][0]["current_cost"] == 1.2
     assert res["current_total_cost"] == 1.2
+
+
+def test_compute_bill_check_seasonal_vs_linear() -> None:
+    # Linear fallback when no prior-year data is provided
+    lin = compute_bill_check(
+        energy_type="gas",
+        unit="m³",
+        currency="EUR",
+        start_day=date(2026, 1, 1),
+        end_day=date(2026, 12, 31),
+        today=date(2026, 6, 30),
+        monthly_prepayment=100.0,
+        ha_usage=600.0,
+        ha_energy_cost=600.0,
+        ha_base_fee_cost=120.0,
+    )
+    assert lin["forecast_method"] == "linear"
+
+    # Seasonal weighting using winter-heavy heating profile (12 months)
+    prior = {1: 200, 2: 180, 3: 120, 4: 60, 5: 20, 6: 10, 7: 10, 8: 10, 9: 30, 10: 90, 11: 150, 12: 200}
+    seas = compute_bill_check(
+        energy_type="gas",
+        unit="m³",
+        currency="EUR",
+        start_day=date(2026, 1, 1),
+        end_day=date(2026, 12, 31),
+        today=date(2026, 6, 30),
+        monthly_prepayment=100.0,
+        ha_usage=590.0,
+        ha_energy_cost=590.0,
+        ha_base_fee_cost=120.0,
+        prior_year_monthly_usage=prior,
+    )
+    assert seas["forecast_method"] == "seasonal"
+    # First 6 months = 590, full year = 1080 -> projected usage should match ~1080 (not ~1189 linear)
+    assert 1070 <= seas["projected_usage"] <= 1095

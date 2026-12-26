@@ -99,6 +99,7 @@ def compute_bill_check(
     invoice_unit_price: float | None = None,
     invoice_base_fee_monthly: float | None = None,
     has_sources: bool = True,
+    prior_year_monthly_usage: dict[int, float] | None = None,
 ) -> dict[str, Any]:
     """Compute prepayment balance, yearly/period projection, and optional invoice diff."""
     if end_day < start_day:
@@ -115,11 +116,44 @@ def compute_bill_check(
         elapsed_days = (today - start_day).days + 1
 
     ha_total_cost = max(0.0, ha_energy_cost) + max(0.0, ha_base_fee_cost)
+    forecast_method = "actual" if is_complete else "linear"
     if is_complete:
         projected_usage = max(0.0, ha_usage)
         projected_energy_cost = max(0.0, ha_energy_cost)
     elif elapsed_days >= 1:
         scale = period_days / elapsed_days
+        if prior_year_monthly_usage:
+            valid_months = {
+                int(m): float(v)
+                for m, v in prior_year_monthly_usage.items()
+                if 1 <= int(m) <= 12 and float(v) > 0
+            }
+            if len(valid_months) >= 6:
+                avg_m = sum(valid_months.values()) / len(valid_months)
+                total_w = 0.0
+                elapsed_w = 0.0
+                cur_y, cur_m = start_day.year, start_day.month
+                while (cur_y, cur_m) <= (end_day.year, end_day.month):
+                    days_in_m = monthrange(cur_y, cur_m)[1]
+                    m_first = date(cur_y, cur_m, 1)
+                    m_last = date(cur_y, cur_m, days_in_m)
+                    eff_start = max(start_day, m_first)
+                    eff_end = min(end_day, m_last)
+                    w = valid_months.get(cur_m, avg_m)
+                    cov_days = (eff_end - eff_start).days + 1
+                    total_w += w * (cov_days / days_in_m)
+                    if eff_start <= today:
+                        el_end = min(today, eff_end)
+                        el_days = (el_end - eff_start).days + 1
+                        elapsed_w += w * (el_days / days_in_m)
+                    if cur_m == 12:
+                        cur_y += 1
+                        cur_m = 1
+                    else:
+                        cur_m += 1
+                if elapsed_w > 0 and total_w >= elapsed_w:
+                    scale = total_w / elapsed_w
+                    forecast_method = "seasonal"
         projected_usage = max(0.0, ha_usage) * scale
         projected_energy_cost = max(0.0, ha_energy_cost) * scale
     else:
@@ -197,6 +231,7 @@ def compute_bill_check(
         "ha_total_cost": round(ha_total_cost, 2),
         "projected_usage": round(projected_usage, 2),
         "projected_total_cost": round(projected_total_cost, 2),
+        "forecast_method": forecast_method,
         "balance": round(balance, 2),
         "recommended_monthly": round(recommended_monthly, 2),
         "invoice_usage": round(float(invoice_usage), 2) if has_inv_usage else None,

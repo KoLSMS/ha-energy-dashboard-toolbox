@@ -3,30 +3,30 @@
 const WHATS_NEW_STORAGE_KEY = "energy_dashboard_toolbox_seen_whats_new";
 // Only bump `id` for major feature updates (not small bugfixes) so users aren't spammed.
 const WHATS_NEW = {
-  id: "0.15.0",
+  id: "1.0.0",
   en: {
-    title: "What's new in v0.15.0",
-    subtitle: "New printable Energy Report (PDF):",
+    title: "Welcome to v1.0.0",
+    subtitle: "First stable release — now with Silent Sensor Watchdog & Seasonal Forecast:",
     items: [
-      "Create a clean, A4-formatted annual or monthly report covering electricity, gas, and water together — complete with year-over-year comparison.",
-      "Includes electricity breakdown, top devices & areas, current contracts & prepayments, and data quality summary.",
-      "Open it directly via \"Report / PDF\" on Overview or Cost Analysis — save as PDF straight from your browser's print dialog.",
+      "Silent Sensor & Price Watchdog flags unavailable sensors, stale statistics (default: 48 h), and broken price sensors (0 / unavailable) directly on Overview.",
+      "Prepayments & Bills now automatically switches to a seasonal forecast whenever at least 6 months of prior-year data are available.",
+      "Future releases follow SemVer (v1.0.x for fixes, v1.1.0+ for optional additions like CSV import or dynamic tariffs).",
     ],
-    ctaTab: "device_costs",
-    ctaLabel: "Open Cost Analysis →",
+    ctaTab: "overview",
+    ctaLabel: "Open Overview →",
     closeLabel: "Got it",
     reopenTitle: "What's new",
   },
   de: {
-    title: "Was ist neu in v0.15.0",
-    subtitle: "Neue druckbare Energiebilanz (PDF):",
+    title: "Willkommen bei v1.0.0",
+    subtitle: "Erstes stabiles Release – neu mit Sensor-Wächter & saisonaler Prognose:",
     items: [
-      "Erstelle mit einem Klick eine saubere A4-Jahres- oder Monatsbilanz über Strom, Gas und Wasser – inkl. Vorjahresvergleich.",
-      "Enthält Strom-Aufteilung, Top-Verbraucher (Geräte & Bereiche), Verträge & Abschläge sowie den Stand der Datenqualität.",
-      "Direkt erreichbar über „Bericht / PDF“ in der Übersicht oder Kostenauswertung – im Browser einfach als PDF speichern.",
+      "Der Stille Sensor- & Preis-Wächter meldet nicht verfügbare Sensoren, ausgebliebene Daten (Standard: 48 Std.) und defekte Preis-Sensoren (0 / unavailable) direkt auf der Übersicht.",
+      "Abschlag & Rechnung nutzt jetzt automatisch eine saisonale Prognose, sobald mindestens 6 Monate Vorjahresdaten vorliegen.",
+      "Künftige Updates folgen sauber SemVer (v1.0.x für Fixes, v1.1.0+ für optionale Ergänzungen wie CSV-Import oder dynamische Tarife).",
     ],
-    ctaTab: "device_costs",
-    ctaLabel: "Kostenauswertung öffnen →",
+    ctaTab: "overview",
+    ctaLabel: "Übersicht öffnen →",
     closeLabel: "Verstanden",
     reopenTitle: "Was ist neu",
   },
@@ -176,6 +176,17 @@ const STRINGS = {
     bcKpiActualTotalNoBase: "Total cost (excl. base fee)",
     bcKpiBaseSub: "incl. {fee} base fee",
     bcKpiRangeSub: "{start} – {end} · ~{usage}",
+    bcForecastSeasonal: "Basis: seasonal (prior year)",
+    bcForecastLinear: "Basis: linear",
+    silentTitle: "Silent Sensor & Price Watchdog",
+    silentHintOne: "1 sensor / price sensor needs attention →",
+    silentHintMany: "{n} sensors / price sensors need attention →",
+    silentReasonUnavailable: "Unavailable",
+    silentReasonUnknown: "Unknown",
+    silentReasonStale: "No new data for {h} h",
+    silentReasonPriceUnavail: "Price sensor unavailable",
+    silentReasonPriceZero: "Price sensor is 0",
+    setStaleSensorHours: "Silent sensor alert after (hours, 0 = off)",
     bcKpiPrepay: "Prepayments in period",
     bcKpiPrepaySub: "{m} months × {v}",
     bcKpiPrepayNone: "Not set yet",
@@ -788,6 +799,17 @@ const STRINGS = {
     bcKpiActualTotalNoBase: "Gesamtkosten (ohne Grundgebühr)",
     bcKpiBaseSub: "inkl. {fee} Grundgebühr",
     bcKpiRangeSub: "{start} – {end} · ca. {usage}",
+    bcForecastSeasonal: "Basis: saisonal (Vorjahr)",
+    bcForecastLinear: "Basis: linear",
+    silentTitle: "Stiller Sensor- & Preis-Wächter",
+    silentHintOne: "1 Sensor / Preis-Sensor auffällig →",
+    silentHintMany: "{n} Sensoren / Preis-Sensoren auffällig →",
+    silentReasonUnavailable: "Nicht verfügbar",
+    silentReasonUnknown: "Unbekannt",
+    silentReasonStale: "Seit {h} Std. keine neuen Daten",
+    silentReasonPriceUnavail: "Preis-Sensor nicht verfügbar",
+    silentReasonPriceZero: "Preis-Sensor ist 0",
+    setStaleSensorHours: "Warnung bei fehlenden Daten nach (Std., 0 = aus)",
     bcKpiPrepay: "Abschläge im Zeitraum",
     bcKpiPrepaySub: "{m} Monate × {v}",
     bcKpiPrepayNone: "Noch nicht hinterlegt",
@@ -1728,6 +1750,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       type: "energy_dashboard_toolbox/settings_update",
       lookback_days: Number(formEl.querySelector("#opt-lookback").value),
       stale_scan_days: Number(formEl.querySelector("#opt-stale").value),
+      stale_sensor_hours: Number(formEl.querySelector("#opt-stale-sensor")?.value ?? 48),
       detect_negative_jumps: Boolean(formEl.querySelector("#opt-det-neg").checked),
       detect_zero_drops: Boolean(formEl.querySelector("#opt-det-zero").checked),
       outlier_enabled: Boolean(formEl.querySelector("#opt-det-out").checked),
@@ -1757,6 +1780,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         type: "energy_dashboard_toolbox/settings_update",
         lookback_days: 0,
         stale_scan_days: 7,
+        stale_sensor_hours: 48,
         detect_negative_jumps: true,
         detect_zero_drops: true,
         outlier_enabled: true,
@@ -3190,7 +3214,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           <div class="kpi">
             <div class="kpi-label">${d.is_complete ? (hasBaseFee ? t.bcKpiActualTotal : t.bcKpiActualTotalNoBase) : (hasBaseFee ? t.bcKpiForecast : t.bcKpiForecastNoBase)}</div>
             <div class="kpi-val">${this._esc(fmtMoney(d.projected_total_cost))}</div>
-            <div class="muted" style="font-size:12px;margin-top:4px">${this._esc(t.bcKpiRangeSub.replace("{start}", fmtIsoDate(d.start)).replace("{end}", fmtIsoDate(d.end)).replace("{usage}", fmtUsage(d.projected_usage)))}</div>
+            <div class="muted" style="font-size:12px;margin-top:4px">${this._esc(t.bcKpiRangeSub.replace("{start}", fmtIsoDate(d.start)).replace("{end}", fmtIsoDate(d.end)).replace("{usage}", fmtUsage(d.projected_usage)))}${!d.is_complete ? ` · ${this._esc(d.forecast_method === "seasonal" ? t.bcForecastSeasonal : t.bcForecastLinear)}` : ""}</div>
             ${hasBaseFee
               ? `<div class="muted" style="font-size:12px;margin-top:2px">${this._esc(t.bcKpiBaseSub.replace("{fee}", fmtMoney(d.ha_base_fee_cost)))}</div>`
               : `<div class="hint-links"><button class="hint-link-btn" data-goto-fees="1">${this._esc(t.dcAddBaseFeeLink)}</button></div>`}
@@ -4812,6 +4836,18 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         : t.hintContractExpiring.replace("{type}", etName).replace("{d}", String(days));
       hintLinks.push(`<button class="hint-link-btn" data-goto-tariff-sim="1">${this._esc(label)}</button>`);
     }
+    const silentSensors = Array.isArray(this._overview?.silent_sensors)
+      ? this._overview.silent_sensors
+      : [];
+    if (silentSensors.length > 0) {
+      hintLinks.push(
+        `<a class="hint-link-btn" href="#silent-sensors-box" id="link-silent-sensors" style="text-decoration:none">${this._esc(
+          silentSensors.length === 1
+            ? t.silentHintOne
+            : t.silentHintMany.replace("{n}", String(silentSensors.length))
+        )}</a>`
+      );
+    }
     const categoryOrder = [
       "grid_from",
       "grid_to",
@@ -4853,6 +4889,35 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           <div class="kpi-link">${this._esc(t.kpiCostMonthLink)}</div>
         </div>
       </div>
+      ${silentSensors.length > 0 ? `
+        <div class="card" id="silent-sensors-box" style="margin-bottom:16px">
+          <details open>
+            <summary style="cursor:pointer;font-size:14px;font-weight:600;list-style:none;display:flex;align-items:center;justify-content:space-between">
+              <span>${this._esc(t.silentTitle)}</span>
+              <span class="badge warn" style="font-size:11px">${silentSensors.length}</span>
+            </summary>
+            <div class="table-wrap" style="margin-top:10px">
+              <table>
+                <tbody>
+                  ${silentSensors.map((ss) => {
+                    const reasonTxt = ss.reason === "unavailable" ? t.silentReasonUnavailable
+                      : ss.reason === "unknown" ? t.silentReasonUnknown
+                      : ss.reason === "price_unavailable" ? t.silentReasonPriceUnavail
+                      : ss.reason === "price_zero" ? t.silentReasonPriceZero
+                      : t.silentReasonStale.replace("{h}", String(ss.hours_stale ?? 0));
+                    return `
+                      <tr>
+                        <td><strong>${this._esc(this._sensorName(ss.statistic_id))}</strong> <span class="muted mono" style="font-size:11px">${this._esc(ss.statistic_id)}</span></td>
+                        <td style="text-align:right"><span class="badge warn" style="font-size:11px">${this._esc(reasonTxt)}</span></td>
+                      </tr>
+                    `;
+                  }).join("")}
+                </tbody>
+              </table>
+            </div>
+          </details>
+        </div>
+      ` : ""}
       <div class="card">
         <div class="card-header" style="margin-bottom:8px">
           <h3 style="margin:0">${t.healthTitle}</h3>
@@ -5314,6 +5379,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           <div class="form-grid">
             <label>${t.lookbackDays}<input id="opt-lookback" type="number" min="0" max="3650" value="${opts.lookback_days}"/></label>
             <label>${t.setStaleDays}<input id="opt-stale" type="number" min="0" max="365" value="${opts.stale_scan_days}"/></label>
+            <label>${t.setStaleSensorHours}<input id="opt-stale-sensor" type="number" min="0" max="720" value="${opts.stale_sensor_hours ?? 48}"/></label>
             <label>${t.setOutlierMin}<input id="opt-out-min" type="number" step="0.1" min="0" max="10000" value="${opts.outlier_min_abs_delta}"/></label>
           </div>
           <label class="chk block"><input id="opt-det-neg" type="checkbox" ${opts.detect_negative_jumps ? "checked" : ""}/> ${t.setDetectNeg}</label>
@@ -5535,7 +5601,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.15.0-beta.1")}</span>
+            <span class="alpha">v${this._esc(this._overview?.version || "1.0.0")}</span>
           </div>
         </div>
       </header>

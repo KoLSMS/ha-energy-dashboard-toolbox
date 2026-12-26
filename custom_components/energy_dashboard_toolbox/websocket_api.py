@@ -47,6 +47,7 @@ from .const import (
     CONF_SHOW_SENSOR_IDS,
     CONF_WHATS_NEW_SEEN_ID,
     CONF_STALE_SCAN_DAYS,
+    CONF_STALE_SENSOR_HOURS,
     CONF_STARTUP_REMINDER_ENABLED,
     DEFAULT_BACKUP_RETENTION_COUNT,
     DEFAULT_BACKUP_RETENTION_DAYS,
@@ -59,6 +60,7 @@ from .const import (
     DEFAULT_OVERTRACKING_MIN_KWH,
     DEFAULT_SHOW_SENSOR_IDS,
     DEFAULT_STALE_SCAN_DAYS,
+    DEFAULT_STALE_SENSOR_HOURS,
     DEFAULT_STARTUP_REMINDER_ENABLED,
     DEFAULT_STRATEGY,
     DOMAIN,
@@ -224,6 +226,7 @@ def _current_options(hass: HomeAssistant) -> dict[str, Any]:
             opts.get(CONF_BACKUP_RETENTION_DAYS, DEFAULT_BACKUP_RETENTION_DAYS)
         ),
         CONF_STALE_SCAN_DAYS: int(opts.get(CONF_STALE_SCAN_DAYS, DEFAULT_STALE_SCAN_DAYS)),
+        CONF_STALE_SENSOR_HOURS: int(opts.get(CONF_STALE_SENSOR_HOURS, DEFAULT_STALE_SENSOR_HOURS)),
         CONF_DETECT_NEGATIVE_JUMPS: bool(
             opts.get(CONF_DETECT_NEGATIVE_JUMPS, DEFAULT_DETECT_NEGATIVE_JUMPS)
         ),
@@ -406,8 +409,116 @@ async def ws_overview(
             },
             "unlinked_base_fees": unlinked_fees,
             "expiring_tariffs": _find_expiring_tariffs((entry.options.get(CONF_SIM_TARIFFS) or []) if entry else []),
+            "silent_sensors": await _check_silent_sensors(
+                hass,
+                extract_source_entries(await async_get_energy_dashboard_data(hass)),
+                int(options.get(CONF_STALE_SENSOR_HOURS, DEFAULT_STALE_SENSOR_HOURS)),
+            ),
         },
     )
+
+
+async def _check_silent_sensors(
+    hass: HomeAssistant,
+    ed_entries: list[dict[str, Any]],
+    stale_hours: int,
+) -> list[dict[str, Any]]:
+    """Detect unavailable, stale, or broken-price sensors configured in the Energy Dashboard."""
+    if stale_hours < 0:
+        stale_hours = DEFAULT_STALE_SENSOR_HOURS
+    results: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    now_ts = dt_util.utcnow().timestamp()
+    real_sids: list[str] = []
+
+    for e in ed_entries:
+        sid = str(e.get("statistic_id") or "")
+        if not sid or _is_base_fee_source(sid, e.get("cost_statistic_id")):
+            continue
+        if sid not in seen_ids:
+            seen_ids.add(sid)
+            real_sids.append(sid)
+            st = hass.states.get(sid)
+            if st is not None and st.state in ("unavailable", "unknown"):
+                results.append(
+                    {
+                        "statistic_id": sid,
+                        "category": str(e.get("category") or ""),
+                        "reason": st.state,
+                        "hours_stale": None,
+                        "is_price": False,
+                    }
+                )
+        price_ent = e.get("entity_energy_price")
+        if price_ent:
+            pid = str(price_ent)
+            if pid not in seen_ids:
+                seen_ids.add(pid)
+                pst = hass.states.get(pid)
+                if pst is None or pst.state in ("unavailable", "unknown"):
+                    results.append(
+                        {
+                            "statistic_id": pid,
+                            "category": str(e.get("category") or ""),
+                            "reason": "price_unavailable",
+                            "hours_stale": None,
+                            "is_price": True,
+                        }
+                    )
+                else:
+                    try:
+                        if float(pst.state) <= 0:
+                            results.append(
+                                {
+                                    "statistic_id": pid,
+                                    "category": str(e.get("category") or ""),
+                                    "reason": "price_zero",
+                                    "hours_stale": None,
+                                    "is_price": True,
+                                }
+                            )
+                    except (TypeError, ValueError):
+                        pass
+
+    if stale_hours > 0 and real_sids:
+        flagged = {r["statistic_id"] for r in results}
+        try:
+            from functools import partial
+            from homeassistant.components.recorder import get_instance
+            from homeassistant.components.recorder.statistics import get_last_statistics
+
+            instance = get_instance(hass)
+            for sid in real_sids:
+                if sid in flagged:
+                    continue
+                last_map = await instance.async_add_executor_job(
+                    partial(get_last_statistics, hass, 1, sid, True, {"start"})
+                )
+                rows = last_map.get(sid) or []
+                if not rows:
+                    continue
+                last_start = rows[0].get("start")
+                if last_start is None:
+                    continue
+                ts_val = last_start.timestamp() if hasattr(last_start, "timestamp") else float(last_start)
+                age_h = (now_ts - ts_val) / 3600.0
+                if age_h >= float(stale_hours):
+                    results.append(
+                        {
+                            "statistic_id": sid,
+                            "category": next(
+                                (str(x.get("category") or "") for x in ed_entries if str(x.get("statistic_id")) == sid),
+                                "",
+                            ),
+                            "reason": "stale",
+                            "hours_stale": int(round(age_h)),
+                            "is_price": False,
+                        }
+                    )
+        except Exception:  # pragma: no cover - defensive for stripped HA envs
+            pass
+
+    return results
 
 
 def _find_expiring_tariffs(raw_tariffs: list[Any], within_days: int = 90) -> list[dict[str, Any]]:
@@ -1037,6 +1148,7 @@ async def ws_backup_undo(
         vol.Optional(CONF_BACKUP_RETENTION_COUNT): vol.All(int, vol.Range(min=0, max=200)),
         vol.Optional(CONF_BACKUP_RETENTION_DAYS): vol.All(int, vol.Range(min=0, max=3650)),
         vol.Optional(CONF_STALE_SCAN_DAYS): vol.All(int, vol.Range(min=0, max=365)),
+        vol.Optional(CONF_STALE_SENSOR_HOURS): vol.All(int, vol.Range(min=0, max=720)),
         vol.Optional(CONF_DETECT_NEGATIVE_JUMPS): bool,
         vol.Optional(CONF_DETECT_ZERO_DROPS): bool,
         vol.Optional(CONF_OUTLIER_ENABLED): bool,
@@ -1067,6 +1179,7 @@ async def ws_settings_update(
         CONF_BACKUP_RETENTION_COUNT,
         CONF_BACKUP_RETENTION_DAYS,
         CONF_STALE_SCAN_DAYS,
+        CONF_STALE_SENSOR_HOURS,
         CONF_DETECT_NEGATIVE_JUMPS,
         CONF_DETECT_ZERO_DROPS,
         CONF_OUTLIER_ENABLED,
@@ -2735,6 +2848,29 @@ async def _compute_bill_check_payload(
     else:
         ha_base_fee_cost = estimated_bf
 
+    prior_year_monthly_usage: dict[int, float] = {}
+    if has_sources and today < end_day and source_ids:
+        try:
+            prev_end_dt = dt_util.as_utc(dt_util.start_of_local_day(datetime(start_day.year, start_day.month, 1)))
+            prev_start_dt = prev_end_dt - timedelta(days=366)
+            prev_series = await async_load_statistics_series(
+                hass, source_ids, start_time=prev_start_dt - timedelta(hours=1), end_time=prev_end_dt, table=TABLE_STATISTICS
+            )
+            for sid in source_ids:
+                ser = prev_series.get(sid)
+                if not ser:
+                    continue
+                raw_p = _series_to_deltas(ser.points)
+                u_p = ser.unit_of_measurement
+                for ts_p, val_p in raw_p.items():
+                    if ts_p < prev_start_dt.timestamp() or ts_p >= prev_end_dt.timestamp() or val_p <= 0:
+                        continue
+                    conv_p = unit_to_kwh(val_p, u_p) if energy_type == "electricity" else _volume_to_m3(val_p, u_p)
+                    m_num = dt_util.as_local(datetime.fromtimestamp(ts_p, tz=timezone.utc)).month
+                    prior_year_monthly_usage[m_num] = prior_year_monthly_usage.get(m_num, 0.0) + conv_p
+        except Exception:  # pragma: no cover
+            prior_year_monthly_usage = {}
+
     result = compute_bill_check(
         energy_type=energy_type,
         unit=unit,
@@ -2751,6 +2887,7 @@ async def _compute_bill_check_payload(
         invoice_unit_price=inv_unit_price,
         invoice_base_fee_monthly=inv_base_fee,
         has_sources=has_sources,
+        prior_year_monthly_usage=prior_year_monthly_usage or None,
     )
     result["available_types"] = {
         "electricity": any(

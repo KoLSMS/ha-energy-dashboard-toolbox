@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.0.0 (2026-12-26)
+
+First stable release of **Energy Dashboard Toolbox** — all core modules complete and ready for everyday use. Future updates follow SemVer (`v1.0.x` fixes, `v1.1.0+` optional additions).
+
+### Added
+- **Silent Sensor & Price Watchdog / Stiller Sensor- & Preis-Wächter:** Detects `unavailable` / `unknown` Energy Dashboard sources, stale statistics (configurable via Settings, default **`48 h`**, `0 = off`), and broken `entity_energy_price` sensors (`unavailable` / `0`). Shown calmly in the **Hints** card and a collapsible detail table on **Overview**.
+- **Seasonal Forecast in Prepayments & Bills / Saisonale Prognose in „Abschlag & Rechnung“:** Automatically weights the remaining billing period using your own prior-year monthly profile when ≥ 6 months of prior-year data exist (`Basis: seasonal (prior year)` vs. `Basis: linear`). Added unit test `test_compute_bill_check_seasonal_vs_linear`.
+
+### Changed
+- **Milestone `v1.0.0`:** Removed the `BETA` prefix from the panel header badge, updated **What's New** to **`v1.0.0`**, and switched **README.md** from beta warning to a stable release tip.
+
 ## v0.15.0-beta.1 (2026-12-26)
 
 ### Added

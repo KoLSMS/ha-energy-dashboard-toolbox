@@ -6,7 +6,7 @@ from typing import Final
 
 DOMAIN: Final = "energy_dashboard_toolbox"
 NAME: Final = "Energy Dashboard Toolbox"
-VERSION: Final = "0.15.0-beta.1"
+VERSION: Final = "1.0.0"
 
 PANEL_URL_PATH: Final = "energy-toolbox"
 PANEL_TITLE: Final = "Energy Toolbox"
@@ -44,6 +44,7 @@ CONF_DEFAULT_LOOKBACK_DAYS: Final = "lookback_days"
 CONF_DEFAULT_STRATEGY: Final = "default_strategy"
 CONF_UPDATE_STATE: Final = "update_state"
 CONF_STALE_SCAN_DAYS: Final = "stale_scan_days"
+CONF_STALE_SENSOR_HOURS: Final = "stale_sensor_hours"
 CONF_DETECT_NEGATIVE_JUMPS: Final = "detect_negative_jumps"
 CONF_DETECT_ZERO_DROPS: Final = "detect_zero_drops"
 CONF_OUTLIER_ENABLED: Final = "outlier_enabled"
@@ -60,6 +61,7 @@ DEFAULT_BACKUP_RETENTION_DAYS: Final = 90
 DEFAULT_LOOKBACK_DAYS: Final = 0  # 0 = scan entire available history
 DEFAULT_UPDATE_STATE: Final = False
 DEFAULT_STALE_SCAN_DAYS: Final = 7
+DEFAULT_STALE_SENSOR_HOURS: Final = 48
 DEFAULT_DETECT_NEGATIVE_JUMPS: Final = True
 DEFAULT_DETECT_ZERO_DROPS: Final = True
 DEFAULT_OUTLIER_ENABLED: Final = True
