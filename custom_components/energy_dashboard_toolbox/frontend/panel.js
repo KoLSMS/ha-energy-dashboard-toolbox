@@ -513,6 +513,7 @@ const STRINGS = {
       last_year: "Last year",
       this_month: "This month",
       last_month: "Last month",
+      last_30_days: "Last 30 days",
       last_12_months: "Last 12 months",
     },
     hintContractExpiring: "{type} contract ends in {d} days →",
@@ -1136,6 +1137,7 @@ const STRINGS = {
       last_year: "Letztes Jahr",
       this_month: "Dieser Monat",
       last_month: "Letzter Monat",
+      last_30_days: "Letzte 30 Tage",
       last_12_months: "Letzte 12 Monate",
     },
     hintContractExpiring: "{type}-Vertrag läuft in {d} Tagen aus →",
@@ -5612,7 +5614,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">v${this._esc(this._overview?.version || "1.0.1")}</span>
+            <span class="alpha">v${this._esc(this._overview?.version || "1.0.2")}</span>
           </div>
         </div>
       </header>
@@ -5773,7 +5775,16 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     const repOpenOv = this.shadowRoot.querySelector("#btn-open-report-ov");
     if (repOpenOv) repOpenOv.addEventListener("click", () => { this._showReport = true; this._render(); });
     const repOpenDc = this.shadowRoot.querySelector("#btn-open-report-dc");
-    if (repOpenDc) repOpenDc.addEventListener("click", () => { this._showReport = true; this._render(); });
+    if (repOpenDc) repOpenDc.addEventListener("click", () => {
+      const supported = ["this_year", "last_year", "this_month", "last_month", "last_30_days", "last_12_months"];
+      if (supported.includes(this._dcRange)) {
+        this._reportRange = this._dcRange;
+        this._openPrintableReport();
+      } else {
+        this._showReport = true;
+        this._render();
+      }
+    });
     const repClose = this.shadowRoot.querySelector("#btn-report-close");
     if (repClose) repClose.addEventListener("click", () => { this._showReport = false; this._render(); });
     const repBackdrop = this.shadowRoot.querySelector("#report-backdrop");

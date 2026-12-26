@@ -3631,7 +3631,7 @@ async def ws_tariff_sim_delete(
     {
         vol.Required("type"): f"{DOMAIN}/energy_report",
         vol.Optional("range_key", default="this_year"): vol.In(
-            ["this_year", "last_year", "this_month", "last_month", "last_12_months"]
+            ["this_year", "last_year", "this_month", "last_month", "last_30_days", "last_12_months"]
         ),
     }
 )
@@ -3672,6 +3672,12 @@ async def ws_energy_report(
         period_label = f"{start_local.year:04d}-{start_local.month:02d}"
         prev_start_local = datetime(start_local.year - 1, start_local.month, 1)
         prev_end_local = datetime(end_local.year - 1, end_local.month, 1)
+    elif range_key == "last_30_days":
+        start_local = now_local - timedelta(days=30)
+        end_local = now_local
+        period_label = "last_30_days"
+        prev_start_local = start_local - timedelta(days=365)
+        prev_end_local = end_local - timedelta(days=365)
     else:
         start_local = now_local - timedelta(days=365)
         end_local = now_local

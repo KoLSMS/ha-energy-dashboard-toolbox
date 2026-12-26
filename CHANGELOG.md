@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.0.2 (2026-12-26)
+
+### Improved
+- **Direct PDF report from Cost Analysis / Direkt-PDF ohne Doppelabfrage:** Clicking **`Report / PDF` (`Bericht / PDF`)** in **Cost Analysis** now directly generates the report for the already selected period (`this_month`, `last_month`, `last_30_days`, `this_year`, `last_year`) without asking for the period a second time. (The period picker modal stays on **Overview**, which has no period selector.)
+
 ## v1.0.1 (2026-12-26)
 
 ### Fixed
