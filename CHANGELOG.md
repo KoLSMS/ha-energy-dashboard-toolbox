@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.15.0-beta.1 (2026-12-26)
+
+### Added
+- **Printable Energy Report / PDF (`Energiebilanz`):**
+  - Clean A4 light-mode print/PDF summary covering **electricity, gas, and water together** with **year-over-year (YoY) comparison**, electricity breakdown (`untracked`), **Top 10 devices**, **Top 5 areas**, **current contracts & prepayments**, and **data quality snapshot**.
+  - Accessible directly via **`Report / PDF` (`Bericht / PDF`)** on both **Overview** and **Cost Analysis** — opens a standalone print view (`Save as PDF / Print`) with automatic HTML download fallback if popups are blocked.
+  - New WebSocket command `energy_report` and updated **What's New** dialog to **`v0.15.0`**.
+
 ## v0.14.0-beta.2 (2026-12-26)
 
 ### Fixed

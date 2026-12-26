@@ -3,14 +3,14 @@
 const WHATS_NEW_STORAGE_KEY = "energy_dashboard_toolbox_seen_whats_new";
 // Only bump `id` for major feature updates (not small bugfixes) so users aren't spammed.
 const WHATS_NEW = {
-  id: "0.14.0",
+  id: "0.15.0",
   en: {
-    title: "What's new in v0.14.0",
-    subtitle: "CSV Export, Contract Reminders & clearer navigation:",
+    title: "What's new in v0.15.0",
+    subtitle: "New printable Energy Report (PDF):",
     items: [
-      "Export your Cost Analysis (Devices or Areas) directly as an Excel-friendly CSV file.",
-      "Automatic reminder on Overview whenever your current tariff's end date is within 90 days.",
-      "Includes the new Meter Reading Reconciliation tool, current tariff baseline/term/bonus in Tariff Simulator, and clearer sidebar dividers.",
+      "Create a clean, A4-formatted annual or monthly report covering electricity, gas, and water together — complete with year-over-year comparison.",
+      "Includes electricity breakdown, top devices & areas, current contracts & prepayments, and data quality summary.",
+      "Open it directly via \"Report / PDF\" on Overview or Cost Analysis — save as PDF straight from your browser's print dialog.",
     ],
     ctaTab: "device_costs",
     ctaLabel: "Open Cost Analysis →",
@@ -18,12 +18,12 @@ const WHATS_NEW = {
     reopenTitle: "What's new",
   },
   de: {
-    title: "Was ist neu in v0.14.0",
-    subtitle: "CSV-Export, Vertragsablauf-Hinweis & klarere Menüleiste:",
+    title: "Was ist neu in v0.15.0",
+    subtitle: "Neue druckbare Energiebilanz (PDF):",
     items: [
-      "Exportiere deine Kostenauswertung (Geräte oder Bereiche) direkt als Excel-taugliche CSV-Datei.",
-      "Automatischer Hinweis auf der Übersicht, sobald dein aktueller Vertrag in den nächsten 90 Tagen ausläuft.",
-      "Enthält außerdem den neuen Zählerstands-Abgleich, den aktuellen Tarif inkl. Laufzeit & Bonus im Tarif-Simulator sowie die klarere Sidebar-Gliederung.",
+      "Erstelle mit einem Klick eine saubere A4-Jahres- oder Monatsbilanz über Strom, Gas und Wasser – inkl. Vorjahresvergleich.",
+      "Enthält Strom-Aufteilung, Top-Verbraucher (Geräte & Bereiche), Verträge & Abschläge sowie den Stand der Datenqualität.",
+      "Direkt erreichbar über „Bericht / PDF“ in der Übersicht oder Kostenauswertung – im Browser einfach als PDF speichern.",
     ],
     ctaTab: "device_costs",
     ctaLabel: "Kostenauswertung öffnen →",
@@ -490,6 +490,20 @@ const STRINGS = {
     dcFlatPriceLabel: "Unit price ({cur}/kWh)",
     dcRefreshBtn: "Update",
     dcExportCsvBtn: "Export CSV",
+    repBtn: "Report / PDF",
+    repModalTitle: "Energy Report (Print / PDF)",
+    repModalSubtitle: "Generates a clean, light-mode A4 summary covering electricity, gas, and water — ready to print or save as PDF.",
+    repRangeLabel: "Period",
+    repOpenBtn: "Open print view / PDF",
+    repGenerating: "Generating report...",
+    repDownloadedToast: "Popup blocked — report downloaded as HTML (open & print as PDF).",
+    repRanges: {
+      this_year: "This year",
+      last_year: "Last year",
+      this_month: "This month",
+      last_month: "Last month",
+      last_12_months: "Last 12 months",
+    },
     hintContractExpiring: "{type} contract ends in {d} days →",
     hintContractExpired: "{type} contract expired ({date}) →",
     dcUsingProfile: "Using your unit prices from Historic Costs.",
@@ -1088,6 +1102,20 @@ const STRINGS = {
     dcFlatPriceLabel: "Arbeitspreis ({cur}/kWh)",
     dcRefreshBtn: "Aktualisieren",
     dcExportCsvBtn: "CSV-Export",
+    repBtn: "Bericht / PDF",
+    repModalTitle: "Energiebilanz (Druck / PDF)",
+    repModalSubtitle: "Erstellt eine saubere, helle A4-Übersicht über Strom, Gas und Wasser – direkt druckbar oder als PDF speicherbar.",
+    repRangeLabel: "Zeitraum",
+    repOpenBtn: "Druckansicht / PDF öffnen",
+    repGenerating: "Bericht wird erstellt...",
+    repDownloadedToast: "Popup blockiert – Bericht als HTML heruntergeladen (öffnen & als PDF drucken).",
+    repRanges: {
+      this_year: "Dieses Jahr",
+      last_year: "Letztes Jahr",
+      this_month: "Dieser Monat",
+      last_month: "Letzter Monat",
+      last_12_months: "Letzte 12 Monate",
+    },
     hintContractExpiring: "{type}-Vertrag läuft in {d} Tagen aus →",
     hintContractExpired: "{type}-Vertrag abgelaufen ({date}) →",
     dcUsingProfile: "Verwendet automatisch deine Arbeitspreise aus „Historische Kosten“.",
@@ -1271,6 +1299,9 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this._mrdDoneInfo = null;
     this._showWhatsNew = false;
     this._showFeedback = false;
+    this._showReport = false;
+    this._reportRange = "this_year";
+    this._reportBusy = false;
     this._whatsNewUnread = false;
     try {
       this._whatsNewUnread = window.localStorage.getItem(WHATS_NEW_STORAGE_KEY) !== WHATS_NEW.id;
@@ -3697,6 +3728,272 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     `;
   }
 
+  async _openPrintableReport() {
+    const t = this._t();
+    const isDe = (this._hass?.language || "en").startsWith("de");
+    const lang = this._hass?.language || "en";
+    this._reportBusy = true;
+    this._render();
+    try {
+      const data = await this._hass.callWS({
+        type: "energy_dashboard_toolbox/energy_report",
+        range_key: this._reportRange,
+      });
+      const cur = data.currency || "EUR";
+      const money = (v) => `${Number(v || 0).toLocaleString(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${cur}`;
+      const num = (v, u) => `${Number(v || 0).toLocaleString(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${u ? " " + u : ""}`;
+      const yoy = (pct) => {
+        if (pct === null || pct === undefined) return "—";
+        const n = Number(pct);
+        const arrow = n >= 5 ? "↗" : n <= -5 ? "↘" : "→";
+        return `${arrow} ${n > 0 ? "+" : ""}${n.toLocaleString(lang, { maximumFractionDigits: 1 })} %`;
+      };
+      const esc = (v) => this._esc(String(v ?? ""));
+      const etLabel = (k) => (t.bcTypes && t.bcTypes[k]) || k;
+      const periodTitle = t.repRanges[data.range_key] || data.period_label;
+      const genDate = new Date(data.generated_at || Date.now()).toLocaleString(lang);
+
+      const energiesRows = (data.energies || []).map((e) => `
+        <tr>
+          <td><strong>${esc(etLabel(e.energy_type))}</strong></td>
+          <td class="num">${esc(num(e.usage, e.unit))}</td>
+          <td class="num">${esc(money(e.energy_cost))}</td>
+          <td class="num">${esc(money(e.base_fee_cost))}</td>
+          <td class="num"><strong>${esc(money(e.total_cost))}</strong></td>
+          <td class="num">${esc(yoy(e.usage_yoy_pct))}</td>
+          <td class="num">${esc(yoy(e.cost_yoy_pct))}</td>
+        </tr>
+      `).join("");
+
+      const eb = data.electricity_breakdown || {};
+      const devRows = (data.top_devices || []).map((d, idx) => `
+        <tr>
+          <td class="num muted">${idx + 1}</td>
+          <td>${esc(d.name || d.statistic_id)}</td>
+          <td class="num">${esc(num(d.kwh, "kWh"))}</td>
+          <td class="num">${esc(money(d.cost))}</td>
+          <td class="num">${esc(Number(d.share_pct || 0).toLocaleString(lang, { maximumFractionDigits: 1 }))} %</td>
+        </tr>
+      `).join("");
+
+      const areaRows = (data.top_areas || []).map((a) => `
+        <tr>
+          <td>${esc(a.name)}</td>
+          <td class="num">${esc(a.device_count)}</td>
+          <td class="num">${esc(num(a.kwh, "kWh"))}</td>
+          <td class="num">${esc(money(a.cost))}</td>
+          <td class="num">${esc(Number(a.share_pct || 0).toLocaleString(lang, { maximumFractionDigits: 1 }))} %</td>
+        </tr>
+      `).join("");
+
+      const contractRows = (data.contracts || []).map((c) => `
+        <tr>
+          <td>${esc(etLabel(c.energy_type))}</td>
+          <td><strong>${esc(c.name)}</strong></td>
+          <td class="num">${esc(Number(c.alt_unit_price || 0).toLocaleString(lang, { minimumFractionDigits: 3, maximumFractionDigits: 4 }))} ${esc(cur)}/${c.energy_type === "electricity" ? "kWh" : "m³"}</td>
+          <td class="num">${esc(money(c.alt_base_fee_monthly))}/${isDe ? "Mon." : "mo"}</td>
+          <td class="num">${esc(c.valid_to || "—")}</td>
+        </tr>
+      `).join("");
+
+      const prepayRows = (data.prepayments || []).map((p) => `
+        <tr>
+          <td>${esc(etLabel(p.energy_type))}</td>
+          <td>${esc(p.start || "—")} – ${esc(p.end || "—")}</td>
+          <td class="num">${esc(money(p.monthly_prepayment))}/${isDe ? "Mon." : "mo"}</td>
+        </tr>
+      `).join("");
+
+      const q = data.quality || {};
+      const grandTotal = (data.energies || []).reduce((acc, e) => acc + Number(e.total_cost || 0), 0);
+
+      const html = `<!doctype html>
+<html lang="${isDe ? "de" : "en"}">
+<head>
+<meta charset="utf-8"/>
+<title>${esc(isDe ? "Energiebilanz" : "Energy Report")} – ${esc(data.period_label)}</title>
+<style>
+  @page { size: A4; margin: 14mm; }
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #1c2430; background: #f4f6f8; margin: 0; padding: 20px; line-height: 1.45; }
+  .toolbar { max-width: 210mm; margin: 0 auto 14px; display: flex; justify-content: flex-end; gap: 8px; }
+  .toolbar button { border: 1px solid #cbd5e1; background: #fff; color: #1c2430; padding: 8px 14px; border-radius: 6px; font-size: 13px; cursor: pointer; font-weight: 500; }
+  .toolbar button.primary { background: #03a9f4; border-color: #03a9f4; color: #fff; }
+  .page { max-width: 210mm; margin: 0 auto; background: #fff; padding: 24px 28px; border: 1px solid #e2e8f0; border-radius: 8px; }
+  header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #03a9f4; padding-bottom: 12px; margin-bottom: 18px; }
+  header h1 { margin: 0; font-size: 22px; }
+  header .meta { font-size: 11px; color: #64748b; text-align: right; }
+  .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 18px; }
+  .kpi { border: 1px solid #e2e8f0; border-radius: 6px; padding: 10px 12px; }
+  .kpi .lbl { font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b; }
+  .kpi .val { font-size: 19px; font-weight: 600; margin-top: 3px; }
+  .kpi .sub { font-size: 11px; color: #64748b; margin-top: 2px; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.05em; color: #334155; border-bottom: 1px solid #e2e8f0; padding-bottom: 4px; margin: 18px 0 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { padding: 6px 8px; border-bottom: 1px solid #f1f5f9; text-align: left; }
+  th { font-size: 10px; text-transform: uppercase; color: #64748b; border-bottom: 1px solid #cbd5e1; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .muted { color: #64748b; }
+  footer { margin-top: 22px; padding-top: 10px; border-top: 1px solid #e2e8f0; font-size: 10px; color: #64748b; display: flex; justify-content: space-between; }
+  @media print {
+    body { background: #fff; padding: 0; }
+    .toolbar { display: none !important; }
+    .page { border: none; border-radius: 0; padding: 0; max-width: none; }
+    tr, .kpi { break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+  <div class="toolbar">
+    <button class="primary" onclick="window.print()">${isDe ? "Als PDF speichern / Drucken" : "Save as PDF / Print"}</button>
+    <button onclick="window.close()">${isDe ? "Schließen" : "Close"}</button>
+  </div>
+  <div class="page">
+    <header>
+      <div>
+        <h1>${isDe ? "Energiebilanz" : "Energy Report"} · ${esc(periodTitle)}</h1>
+        <div class="muted" style="font-size:12px;margin-top:3px">${esc(data.start_date)} – ${esc(data.end_date)}</div>
+      </div>
+      <div class="meta">
+        <div>${isDe ? "Erstellt am" : "Generated"}: ${esc(genDate)}</div>
+        <div>Energy Dashboard Toolbox v${esc(data.toolbox_version)}</div>
+        <div>Home Assistant ${esc(data.ha_version)}</div>
+      </div>
+    </header>
+
+    <div class="kpis">
+      <div class="kpi">
+        <div class="lbl">${isDe ? "Gesamtkosten (alle Arten)" : "Total cost (all types)"}</div>
+        <div class="val">${esc(money(grandTotal))}</div>
+        <div class="sub">${isDe ? "inkl. erfasster Grundgebühren" : "incl. tracked base fees"}</div>
+      </div>
+      <div class="kpi">
+        <div class="lbl">${isDe ? "Strombezug / Geräte" : "Grid / Devices"}</div>
+        <div class="val">${esc(num(eb.grid_kwh, "kWh"))}</div>
+        <div class="sub">${isDe ? "nicht erfasst" : "untracked"}: ${esc(num(eb.untracked_kwh, "kWh"))} (${esc(money(eb.untracked_cost))})</div>
+      </div>
+      <div class="kpi">
+        <div class="lbl">${isDe ? "Datenqualität" : "Data quality"}</div>
+        <div class="val">${esc(q.monitored_sensors || 0)} ${isDe ? "Sensoren" : "sensors"}</div>
+        <div class="sub">${esc(q.anomaly_count || 0)} ${isDe ? "Auffälligkeiten" : "anomalies"} · ${esc(q.overtracking_count || 0)} ${isDe ? "Übererfassung" : "over-tracking"} · ${esc(q.backup_count || 0)} Backups</div>
+      </div>
+    </div>
+
+    ${energiesRows ? `
+      <h2>${isDe ? "Übersicht nach Energieart" : "Overview by Energy Type"}</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>${isDe ? "Energieart" : "Energy"}</th>
+            <th class="num">${isDe ? "Verbrauch" : "Usage"}</th>
+            <th class="num">${isDe ? "Energiekosten" : "Energy cost"}</th>
+            <th class="num">${isDe ? "Grundgebühr" : "Base fee"}</th>
+            <th class="num">${isDe ? "Gesamt" : "Total"}</th>
+            <th class="num">${isDe ? "Verbrauch vs. Vorjahr" : "Usage YoY"}</th>
+            <th class="num">${isDe ? "Kosten vs. Vorjahr" : "Cost YoY"}</th>
+          </tr>
+        </thead>
+        <tbody>${energiesRows}</tbody>
+      </table>
+    ` : ""}
+
+    ${devRows ? `
+      <h2>${isDe ? "Top-10-Verbraucher (Geräte)" : "Top 10 Consumers (Devices)"}</h2>
+      <table>
+        <thead>
+          <tr>
+            <th class="num" style="width:28px">#</th>
+            <th>${isDe ? "Gerät" : "Device"}</th>
+            <th class="num">${isDe ? "Verbrauch" : "Usage"}</th>
+            <th class="num">${isDe ? "Kosten (ca.)" : "Cost (est.)"}</th>
+            <th class="num">${isDe ? "Anteil" : "Share"}</th>
+          </tr>
+        </thead>
+        <tbody>${devRows}</tbody>
+      </table>
+    ` : ""}
+
+    ${areaRows ? `
+      <h2>${isDe ? "Top-5-Bereiche" : "Top 5 Areas"}</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>${isDe ? "Bereich" : "Area"}</th>
+            <th class="num">${isDe ? "Geräte" : "Devices"}</th>
+            <th class="num">${isDe ? "Verbrauch" : "Usage"}</th>
+            <th class="num">${isDe ? "Kosten (ca.)" : "Cost (est.)"}</th>
+            <th class="num">${isDe ? "Anteil" : "Share"}</th>
+          </tr>
+        </thead>
+        <tbody>${areaRows}</tbody>
+      </table>
+    ` : ""}
+
+    ${contractRows ? `
+      <h2>${isDe ? "Aktuelle Verträge" : "Current Contracts"}</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>${isDe ? "Art" : "Type"}</th>
+            <th>${isDe ? "Tarif" : "Tariff"}</th>
+            <th class="num">${isDe ? "Arbeitspreis" : "Unit price"}</th>
+            <th class="num">${isDe ? "Grundgebühr" : "Base fee"}</th>
+            <th class="num">${isDe ? "Gültig bis" : "Valid until"}</th>
+          </tr>
+        </thead>
+        <tbody>${contractRows}</tbody>
+      </table>
+    ` : ""}
+
+    ${prepayRows ? `
+      <h2>${isDe ? "Hinterlegte Abschläge" : "Saved Prepayments"}</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>${isDe ? "Art" : "Type"}</th>
+            <th>${isDe ? "Zeitraum" : "Period"}</th>
+            <th class="num">${isDe ? "Monatlicher Abschlag" : "Monthly prepayment"}</th>
+          </tr>
+        </thead>
+        <tbody>${prepayRows}</tbody>
+      </table>
+    ` : ""}
+
+    <footer>
+      <span>${isDe ? "Erstellt mit Energy Dashboard Toolbox · Unverbindliche Auswertung auf Basis aufgezeichneter Home-Assistant-Statistiken." : "Generated by Energy Dashboard Toolbox · Non-binding summary based on recorded Home Assistant statistics."}</span>
+      <span>${esc(data.period_label)}</span>
+    </footer>
+  </div>
+</body>
+</html>`;
+
+      const win = window.open("", "_blank");
+      if (win && win.document) {
+        win.document.open();
+        win.document.write(html);
+        win.document.close();
+        this._showReport = false;
+      } else {
+        const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `energy-report-${data.period_label}.html`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        this._showReport = false;
+        this._showToast(t.repDownloadedToast);
+      }
+    } catch (err) {
+      this._showToast(err.message || String(err), true);
+    } finally {
+      this._reportBusy = false;
+      this._render();
+    }
+  }
+
   _exportDeviceCostsCsv() {
     const rep = this._dcReport;
     if (!rep) return;
@@ -3901,6 +4198,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           <label class="chk"><input id="dc-hide-zero" type="checkbox" ${this._dcHideZero ? "checked" : ""}/> ${t.dcHideZero}</label>
           <button class="btn primary" id="btn-dc-refresh" ${this._busy ? "disabled" : ""}>${this._busy ? t.dcLoading : t.dcRefreshBtn}</button>
           ${rep ? `<button class="btn" id="btn-dc-csv" type="button">${this._esc(t.dcExportCsvBtn)}</button>` : ""}
+          <button class="btn" id="btn-open-report-dc" type="button">${this._esc(t.repBtn)}</button>
         </div>
 
         ${rep ? `<div class="muted" style="font-size:12px;margin:-4px 0 12px">${this._esc(
@@ -4556,7 +4854,10 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         </div>
       </div>
       <div class="card">
-        <h3>${t.healthTitle}</h3>
+        <div class="card-header" style="margin-bottom:8px">
+          <h3 style="margin:0">${t.healthTitle}</h3>
+          <button class="btn" id="btn-open-report-ov" type="button">${this._esc(t.repBtn)}</button>
+        </div>
         <div class="table-wrap">
           <table class="overview-table">
             <thead>
@@ -5234,7 +5535,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.14.0-beta.2")}</span>
+            <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.15.0-beta.1")}</span>
           </div>
         </div>
       </header>
@@ -5331,6 +5632,24 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </div>
         `;
       })() : ""}
+      ${this._showReport ? `
+        <div class="modal-backdrop" id="report-backdrop">
+          <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="report-title">
+            <h2 id="report-title">${this._esc(t.repModalTitle)}</h2>
+            <div class="muted" style="margin-bottom:14px">${this._esc(t.repModalSubtitle)}</div>
+            <label style="display:flex;flex-direction:column;gap:6px;margin-bottom:18px;font-size:13px">
+              <span>${this._esc(t.repRangeLabel)}</span>
+              <select id="report-range-select">
+                ${["this_year", "last_year", "this_month", "last_month", "last_12_months"].map((rk) => `<option value="${rk}" ${this._reportRange === rk ? "selected" : ""}>${this._esc(t.repRanges[rk])}</option>`).join("")}
+              </select>
+            </label>
+            <div class="modal-actions">
+              <button class="btn" id="btn-report-close" type="button">${this._esc(t.fbCloseBtn)}</button>
+              <button class="btn primary" id="btn-report-generate" type="button" ${this._reportBusy ? "disabled" : ""}>${this._esc(this._reportBusy ? t.repGenerating : t.repOpenBtn)}</button>
+            </div>
+          </div>
+        </div>
+      ` : ""}
       ${this._toast ? `<div class="toast ${this._toast.isError ? "err" : ""}">${this._esc(this._toast.message)}</div>` : ""}
     `;
 
@@ -5374,6 +5693,20 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     if (fbBackdrop) fbBackdrop.addEventListener("click", (e) => {
       if (e.target === fbBackdrop) { this._showFeedback = false; this._render(); }
     });
+    const repOpenOv = this.shadowRoot.querySelector("#btn-open-report-ov");
+    if (repOpenOv) repOpenOv.addEventListener("click", () => { this._showReport = true; this._render(); });
+    const repOpenDc = this.shadowRoot.querySelector("#btn-open-report-dc");
+    if (repOpenDc) repOpenDc.addEventListener("click", () => { this._showReport = true; this._render(); });
+    const repClose = this.shadowRoot.querySelector("#btn-report-close");
+    if (repClose) repClose.addEventListener("click", () => { this._showReport = false; this._render(); });
+    const repBackdrop = this.shadowRoot.querySelector("#report-backdrop");
+    if (repBackdrop) repBackdrop.addEventListener("click", (e) => {
+      if (e.target === repBackdrop) { this._showReport = false; this._render(); }
+    });
+    const repRangeSel = this.shadowRoot.querySelector("#report-range-select");
+    if (repRangeSel) repRangeSel.addEventListener("change", (e) => { this._reportRange = e.target.value; });
+    const repGen = this.shadowRoot.querySelector("#btn-report-generate");
+    if (repGen) repGen.addEventListener("click", () => this._openPrintableReport());
 
 
     this.shadowRoot.querySelectorAll("[data-tab]").forEach((btn) => {

@@ -307,6 +307,7 @@ def async_register_websocket_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_cost_backfill_delete)
     websocket_api.async_register_command(hass, ws_cost_backfill_run)
     websocket_api.async_register_command(hass, ws_device_costs_report)
+    websocket_api.async_register_command(hass, ws_energy_report)
     websocket_api.async_register_command(hass, ws_bill_check_get)
     websocket_api.async_register_command(hass, ws_bill_check_list)
     websocket_api.async_register_command(hass, ws_bill_check_save)
@@ -3379,7 +3380,6 @@ async def ws_tariff_sim_list(
     items = await _compute_all_sim_tariffs(hass, rk)
     connection.send_result(msg["id"], {"range_key": rk, "items": items})
 
-
 @websocket_api.require_admin
 @websocket_api.websocket_command(
     {
@@ -3487,6 +3487,294 @@ async def ws_tariff_sim_delete(
     rk = str(msg["range_key"])
     items = await _compute_all_sim_tariffs(hass, rk)
     connection.send_result(msg["id"], {"range_key": rk, "items": items})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/energy_report",
+        vol.Optional("range_key", default="this_year"): vol.In(
+            ["this_year", "last_year", "this_month", "last_month", "last_12_months"]
+        ),
+    }
+)
+@websocket_api.async_response
+async def ws_energy_report(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Build a printable cross-energy summary report (with YoY comparison, top devices/areas, contracts & quality)."""
+    from homeassistant.const import __version__ as ha_version
+
+    range_key = str(msg["range_key"])
+    now_local = dt_util.now()
+    if range_key == "this_year":
+        start_local = datetime(now_local.year, 1, 1)
+        end_local = now_local
+        period_label = str(now_local.year)
+        prev_start_local = datetime(now_local.year - 1, 1, 1)
+        prev_end_local = datetime(now_local.year - 1, now_local.month, min(now_local.day, 28))
+    elif range_key == "last_year":
+        start_local = datetime(now_local.year - 1, 1, 1)
+        end_local = datetime(now_local.year, 1, 1)
+        period_label = str(now_local.year - 1)
+        prev_start_local = datetime(now_local.year - 2, 1, 1)
+        prev_end_local = datetime(now_local.year - 1, 1, 1)
+    elif range_key == "this_month":
+        start_local = datetime(now_local.year, now_local.month, 1)
+        end_local = now_local
+        period_label = f"{now_local.year:04d}-{now_local.month:02d}"
+        prev_start_local = datetime(now_local.year - 1, now_local.month, 1)
+        prev_end_local = datetime(now_local.year - 1, now_local.month, min(now_local.day, 28))
+    elif range_key == "last_month":
+        this_m = datetime(now_local.year, now_local.month, 1)
+        prev_m_end = this_m - timedelta(days=1)
+        start_local = datetime(prev_m_end.year, prev_m_end.month, 1)
+        end_local = this_m
+        period_label = f"{start_local.year:04d}-{start_local.month:02d}"
+        prev_start_local = datetime(start_local.year - 1, start_local.month, 1)
+        prev_end_local = datetime(end_local.year - 1, end_local.month, 1)
+    else:
+        start_local = now_local - timedelta(days=365)
+        end_local = now_local
+        period_label = "last_12_months"
+        prev_start_local = start_local - timedelta(days=365)
+        prev_end_local = start_local
+
+    start_utc = dt_util.as_utc(dt_util.start_of_local_day(start_local) if start_local.tzinfo is None else start_local)
+    end_utc = dt_util.as_utc(dt_util.start_of_local_day(end_local) if end_local.tzinfo is None else end_local)
+    prev_start_utc = dt_util.as_utc(dt_util.start_of_local_day(prev_start_local) if prev_start_local.tzinfo is None else prev_start_local)
+    prev_end_utc = dt_util.as_utc(dt_util.start_of_local_day(prev_end_local) if prev_end_local.tzinfo is None else prev_end_local)
+
+    ed_data = await async_get_energy_dashboard_data(hass)
+    entries = extract_source_entries(ed_data)
+    entry = _get_entry(hass)
+    opts = dict(entry.options) if entry else {}
+    fee_configs = [item for item in (opts.get(CONF_BASE_FEES) or []) if isinstance(item, dict)]
+    currency = hass.config.currency or "EUR"
+
+    # Gather all needed statistic IDs once
+    ids_needed: set[str] = set()
+    device_ids = sorted(
+        {str(e["statistic_id"]) for e in entries if e["category"] == "device_consumption"}
+    )
+    ids_needed.update(device_ids)
+    cat_meta: dict[str, dict[str, list[str]]] = {}
+    for et in ("electricity", "gas", "water"):
+        cat = "grid_from" if et == "electricity" else et
+        all_e = [e for e in entries if e["category"] == cat]
+        ext_e = [e for e in all_e if _is_base_fee_source(e.get("statistic_id"), e.get("cost_statistic_id"))]
+        real_e = [e for e in all_e if not _is_base_fee_source(e.get("statistic_id"), e.get("cost_statistic_id"))]
+        s_ids = sorted({str(e["statistic_id"]) for e in real_e})
+        c_ids = sorted(
+            {
+                str(e.get("cost_statistic_id") or f"{e['statistic_id']}_cost")
+                for e in real_e
+                if e.get("cost_statistic_id") or e.get("entity_energy_price") or e.get("number_energy_price") is not None
+            }
+        )
+        f_ids = sorted({str(e["cost_statistic_id"]) for e in ext_e if e.get("cost_statistic_id")})
+        ids_needed.update(s_ids)
+        ids_needed.update(c_ids)
+        ids_needed.update(f_ids)
+        cat_meta[et] = {"sources": s_ids, "costs": c_ids, "fees": f_ids}
+
+    series_map = await async_load_statistics_series(
+        hass, sorted(ids_needed), start_time=prev_start_utc - timedelta(hours=1), end_time=end_utc, table=TABLE_STATISTICS
+    )
+
+    def _window_sum(sids: list[str], w_start: float, w_end: float, conv_et: str | None = None) -> float:
+        total = 0.0
+        for sid in sids:
+            ser = series_map.get(sid)
+            if not ser:
+                continue
+            deltas = {ts: val for ts, val in _series_to_deltas(ser.points).items() if w_start <= ts < w_end}
+            if not deltas:
+                continue
+            val = sum_net_deltas(deltas)
+            if conv_et == "electricity":
+                val = unit_to_kwh(val, ser.unit_of_measurement)
+            elif conv_et in ("gas", "water"):
+                val = _volume_to_m3(val, ser.unit_of_measurement)
+            total += val
+        return total
+
+    min_ts, max_ts = start_utc.timestamp(), end_utc.timestamp()
+    pmin_ts, pmax_ts = prev_start_utc.timestamp(), prev_end_utc.timestamp()
+    cur_sd, cur_ed = dt_util.as_local(start_utc).date(), dt_util.as_local(end_utc).date()
+    prev_sd, prev_ed = dt_util.as_local(prev_start_utc).date(), dt_util.as_local(prev_end_utc).date()
+
+    energies_out: list[dict[str, Any]] = []
+    elec_cur_usage = 0.0
+    elec_cur_energy_cost = 0.0
+    elec_cur_bf = 0.0
+    for et in ("electricity", "gas", "water"):
+        meta = cat_meta[et]
+        if not meta["sources"]:
+            continue
+        unit = "kWh" if et == "electricity" else "m³"
+        u_cur = max(0.0, _window_sum(meta["sources"], min_ts, max_ts, et))
+        c_cur = max(0.0, _window_sum(meta["costs"], min_ts, max_ts, None))
+        rec_bf_cur = max(0.0, _window_sum(meta["fees"], min_ts, max_ts, None))
+        bf_cur = rec_bf_cur if rec_bf_cur > 0 else estimate_base_fee_for_type(cur_sd, cur_ed, et, fee_configs)
+        tot_cur = c_cur + bf_cur
+
+        u_prev = max(0.0, _window_sum(meta["sources"], pmin_ts, pmax_ts, et))
+        c_prev = max(0.0, _window_sum(meta["costs"], pmin_ts, pmax_ts, None))
+        rec_bf_prev = max(0.0, _window_sum(meta["fees"], pmin_ts, pmax_ts, None))
+        bf_prev = rec_bf_prev if rec_bf_prev > 0 else estimate_base_fee_for_type(prev_sd, prev_ed, et, fee_configs)
+        tot_prev = c_prev + bf_prev
+
+        if et == "electricity":
+            elec_cur_usage = u_cur
+            elec_cur_energy_cost = c_cur
+            elec_cur_bf = bf_cur
+
+        usage_yoy = round(((u_cur - u_prev) / u_prev) * 100.0, 1) if u_prev > 0.01 else None
+        cost_yoy = round(((tot_cur - tot_prev) / tot_prev) * 100.0, 1) if tot_prev > 0.01 else None
+        energies_out.append(
+            {
+                "energy_type": et,
+                "unit": unit,
+                "usage": round(u_cur, 2),
+                "energy_cost": round(c_cur, 2),
+                "base_fee_cost": round(bf_cur, 2),
+                "total_cost": round(tot_cur, 2),
+                "prev_usage": round(u_prev, 2) if u_prev > 0.01 else None,
+                "prev_total_cost": round(tot_prev, 2) if tot_prev > 0.01 else None,
+                "usage_yoy_pct": usage_yoy,
+                "cost_yoy_pct": cost_yoy,
+            }
+        )
+
+    # Top devices & areas (using average unit price of electricity grid)
+    avg_price = (elec_cur_energy_cost / elec_cur_usage) if elec_cur_usage > 0 else 0.0
+    dev_rows: list[dict[str, Any]] = []
+    dev_total_kwh = 0.0
+    for sid in device_ids:
+        ser = series_map.get(sid)
+        if not ser:
+            continue
+        deltas = {ts: val for ts, val in _series_to_deltas(ser.points).items() if min_ts <= ts < max_ts}
+        if not deltas:
+            continue
+        kwh = max(0.0, unit_to_kwh(sum_net_deltas(deltas), ser.unit_of_measurement))
+        if kwh <= 0.001:
+            continue
+        dev_total_kwh += kwh
+        st_obj = hass.states.get(sid)
+        fname = str(st_obj.attributes.get("friendly_name") or sid) if st_obj else sid
+        dev_rows.append(
+            {
+                "statistic_id": sid,
+                "name": fname,
+                "kwh": round(kwh, 2),
+                "cost": round(kwh * avg_price, 2),
+            }
+        )
+    dev_rows.sort(key=lambda r: float(r["kwh"]), reverse=True)
+    for dr_item in dev_rows:
+        dr_item["share_pct"] = round((dr_item["kwh"] / dev_total_kwh) * 100.0, 1) if dev_total_kwh > 0 else 0.0
+
+    # Resolve top areas
+    areas_out: list[dict[str, Any]] = []
+    try:
+        from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er
+
+        ent_reg, dev_reg, area_reg = er.async_get(hass), dr.async_get(hass), ar.async_get(hass)
+        area_buckets: dict[str, dict[str, Any]] = {}
+        for d_row in dev_rows:
+            ent = ent_reg.async_get(d_row["statistic_id"])
+            aid = ent.area_id if ent else None
+            if not aid and ent and ent.device_id:
+                dev = dev_reg.async_get(ent.device_id)
+                aid = dev.area_id if dev else None
+            aname = None
+            if aid:
+                a_ent = area_reg.async_get_area(aid)
+                aname = str(a_ent.name) if a_ent else None
+            if not aname:
+                continue
+            b = area_buckets.setdefault(aid, {"name": aname, "kwh": 0.0, "cost": 0.0, "device_count": 0})
+            b["kwh"] += d_row["kwh"]
+            b["cost"] += d_row["cost"]
+            b["device_count"] += 1
+        for b in area_buckets.values():
+            b["kwh"] = round(b["kwh"], 2)
+            b["cost"] = round(b["cost"], 2)
+            b["share_pct"] = round((b["kwh"] / dev_total_kwh) * 100.0, 1) if dev_total_kwh > 0 else 0.0
+        areas_out = sorted(area_buckets.values(), key=lambda x: float(x["kwh"]), reverse=True)[:5]
+    except Exception:  # pragma: no cover
+        pass
+
+    # Contracts summary from saved tariffs
+    raw_tariffs = [t for t in (opts.get(CONF_SIM_TARIFFS) or []) if isinstance(t, dict)]
+    current_contracts = [
+        {
+            "name": str(t.get("name") or ""),
+            "energy_type": str(t.get("energy_type") or "electricity"),
+            "alt_unit_price": float(t.get("alt_unit_price") or 0.0),
+            "alt_base_fee_monthly": float(t.get("alt_base_fee_monthly") or 0.0),
+            "valid_to": t.get("valid_to"),
+        }
+        for t in raw_tariffs
+        if t.get("is_current")
+    ]
+    raw_bc = [b for b in (opts.get(CONF_BILL_CHECK_ENTRIES) or []) if isinstance(b, dict)]
+    prepayments_out = [
+        {
+            "energy_type": str(b.get("energy_type") or "electricity"),
+            "start": b.get("start"),
+            "end": b.get("end"),
+            "monthly_prepayment": float(b.get("monthly_prepayment") or 0.0),
+        }
+        for b in raw_bc
+        if float(b.get("monthly_prepayment") or 0.0) > 0
+    ]
+
+    # Data quality summary
+    b_dir = _backup_dir(hass)
+    backups = await hass.async_add_executor_job(list_backups, b_dir)
+    last_scan = await hass.async_add_executor_job(_load_last_scan, _last_scan_path(hass))
+    over_scan = await hass.async_add_executor_job(_load_last_scan, _overtracking_path(hass))
+    untracked_kwh = max(0.0, elec_cur_usage - dev_total_kwh) if dev_total_kwh > 0 else 0.0
+
+    connection.send_result(
+        msg["id"],
+        {
+            "range_key": range_key,
+            "period_label": period_label,
+            "start_date": cur_sd.isoformat(),
+            "end_date": cur_ed.isoformat(),
+            "currency": currency,
+            "generated_at": dt_util.now().isoformat(),
+            "ha_version": ha_version,
+            "toolbox_version": VERSION,
+            "energies": energies_out,
+            "electricity_breakdown": {
+                "grid_kwh": round(elec_cur_usage, 2),
+                "grid_cost": round(elec_cur_energy_cost, 2),
+                "base_fee_cost": round(elec_cur_bf, 2),
+                "total_cost": round(elec_cur_energy_cost + elec_cur_bf, 2),
+                "devices_total_kwh": round(dev_total_kwh, 2),
+                "devices_total_cost": round(dev_total_kwh * avg_price, 2),
+                "untracked_kwh": round(untracked_kwh, 2),
+                "untracked_cost": round(untracked_kwh * avg_price, 2),
+            },
+            "top_devices": dev_rows[:10],
+            "top_areas": areas_out,
+            "contracts": current_contracts,
+            "prepayments": prepayments_out,
+            "quality": {
+                "monitored_sensors": len({str(e["statistic_id"]) for e in entries}),
+                "anomaly_count": len(last_scan["plan"]) if (last_scan and isinstance(last_scan.get("plan"), list)) else 0,
+                "overtracking_count": len(over_scan.get("items") or []) if over_scan else 0,
+                "backup_count": len(backups),
+            },
+        },
+    )
 
 
 def _local_date_hour_to_ts(hass: HomeAssistant, date_str: str, hour: int) -> float:
