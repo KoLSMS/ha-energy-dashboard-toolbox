@@ -210,8 +210,6 @@ const STRINGS = {
     fbFeatureBtn: "Request a feature (GitHub)",
     fbForumBtn: "Discuss in Home Assistant Forum",
     fbForumUrl: "https://community.home-assistant.io/t/custom-integration-energy-dashboard-toolbox-alpha-clean-statistics-fix-over-tracking-manage-base-fees/1040857",
-    fbCopyBtn: "Copy system info",
-    fbCopiedToast: "System info copied (no private names or sensor IDs).",
     fbCloseBtn: "Close",
     bcFrom: "From",
     bcUntil: "Until",
@@ -691,8 +689,6 @@ const STRINGS = {
     fbFeatureBtn: "Wunsch / Idee vorschlagen (GitHub)",
     fbForumBtn: "Im simon42-Forum diskutieren",
     fbForumUrl: "https://community.simon42.com/t/alpha-tester-gesucht-energy-dashboard-toolbox-alles-rund-ums-energiedashboard-in-einem-panel/98495",
-    fbCopyBtn: "Systeminfos kopieren",
-    fbCopiedToast: "Systeminfos kopiert (ohne private Namen oder Sensor-IDs).",
     fbCloseBtn: "Schließen",
     bcFrom: "Von",
     bcUntil: "Bis",
@@ -4179,7 +4175,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.10.0-beta.7")}</span>
+            <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.10.0-beta.8")}</span>
           </div>
         </div>
       </header>
@@ -4237,8 +4233,23 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         `;
       })() : ""}
       ${this._showFeedback ? (() => {
-        const ver = encodeURIComponent(String(this._overview?.version || "0.10.0-beta.7"));
-        const bugUrl = `https://github.com/KoLSMS/ha-energy-dashboard-toolbox/issues/new?template=02_bug_report.yml&version=${ver}`;
+        const ver = encodeURIComponent(`v${this._overview?.version || "0.10.0-beta.8"}`);
+        const haVer = encodeURIComponent(String(this._hass?.config?.version || ""));
+        const areaMap = {
+          overview: "Overview",
+          spike_cleaner: "Statistics Cleanup",
+          overtracking: "Fix Over-tracking",
+          meter_replace: "Meter Replacement",
+          device_costs: "Cost Analysis",
+          bill_check: "Bill Check",
+          cost_backfill: "Historic Costs",
+          base_fee: "Base Fees",
+          backups: "Backups & Undo",
+          settings: "Settings",
+        };
+        const areaParam = areaMap[this._tab] ? `&area=${encodeURIComponent(areaMap[this._tab])}` : "";
+        const haParam = haVer ? `&ha_version=${haVer}` : "";
+        const bugUrl = `https://github.com/KoLSMS/ha-energy-dashboard-toolbox/issues/new?template=02_bug_report.yml&integration_version=${ver}${haParam}${areaParam}`;
         const featUrl = `https://github.com/KoLSMS/ha-energy-dashboard-toolbox/issues/new?template=03_feature_request.yml`;
         return `
           <div class="modal-backdrop" id="feedback-backdrop">
@@ -4250,8 +4261,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
                 <a class="btn" href="${featUrl}" target="_blank" rel="noopener noreferrer" style="text-align:center;text-decoration:none">${this._esc(t.fbFeatureBtn)}</a>
                 <a class="btn" href="${t.fbForumUrl}" target="_blank" rel="noopener noreferrer" style="text-align:center;text-decoration:none">${this._esc(t.fbForumBtn)}</a>
               </div>
-              <div class="modal-actions" style="justify-content:space-between">
-                <button class="btn" id="btn-feedback-copy" type="button">${this._esc(t.fbCopyBtn)}</button>
+              <div class="modal-actions">
                 <button class="btn" id="btn-feedback-close" type="button">${this._esc(t.fbCloseBtn)}</button>
               </div>
             </div>
@@ -4300,21 +4310,6 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     const fbBackdrop = this.shadowRoot.querySelector("#feedback-backdrop");
     if (fbBackdrop) fbBackdrop.addEventListener("click", (e) => {
       if (e.target === fbBackdrop) { this._showFeedback = false; this._render(); }
-    });
-    const fbCopy = this.shadowRoot.querySelector("#btn-feedback-copy");
-    if (fbCopy) fbCopy.addEventListener("click", async () => {
-      const info = [
-        `Energy Dashboard Toolbox: v${this._overview?.version || "0.10.0-beta.7"}`,
-        `Home Assistant: ${this._hass?.config?.version || "unknown"}`,
-        `Language: ${this._hass?.language || "en"}`,
-        `Monitored sensors: ${(this._overview?.health?.sources || []).length}`,
-      ].join("\n");
-      try {
-        await navigator.clipboard.writeText(info);
-        this._showToast(t.fbCopiedToast);
-      } catch {
-        window.prompt(t.fbCopyBtn, info);
-      }
     });
 
 

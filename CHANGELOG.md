@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.10.0-beta.8 (2026-12-26)
+
+### Improved
+- **Direct GitHub Bug Report prefill in Feedback & Bugs:**
+  - Automatically prefills **`integration_version`**, **`ha_version`**, and the currently open **`area`** tab in the GitHub issue form.
+  - Added `Meter Replacement`, `Cost Analysis`, and `Bill Check` to `02_bug_report.yml`.
+  - Removed the now-redundant **Copy system info** button for a cleaner modal.
+
 ## v0.10.0-beta.7 (2026-12-26)
 
 ### Added

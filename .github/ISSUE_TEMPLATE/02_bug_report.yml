@@ -28,6 +28,9 @@ body:
         - Overview
         - Statistics Cleanup
         - Fix Over-tracking
+        - Meter Replacement
+        - Cost Analysis
+        - Bill Check
         - Historic Costs
         - Base Fees
         - Backups & Undo
