@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.1.2 (2026-12-26)
+
+### Fixed
+- **Sidebar alignment & Payback placement / Menüleiste sauber ausgerichtet:** Moved **Payback (`Amortisierung`)** next to **Overview (`Übersicht`)** in the top-level group (no longer orphaned between two dividers) and aligned group headers exactly with the `13px` left edge of top-level items (clean `22px` indent for sub-items).
+
 ## v1.1.1 (2026-12-26)
 
 ### Fixed

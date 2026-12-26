@@ -5917,9 +5917,10 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         .sidebar { width: 232px; flex-shrink: 0; background: var(--card-background-color); border: 1px solid var(--divider-color); border-radius: 12px; padding: 10px; box-sizing: border-box; display: flex; flex-direction: column; gap: 0; position: sticky; top: 16px; }
         .nav-group { display: flex; flex-direction: column; gap: 2px; }
         .nav-group + .nav-group { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--divider-color); }
-        .nav-group-title { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--primary-text-color); opacity: 0.72; padding: 2px 10px 6px; font-weight: 700; }
+        .nav-group-title { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--primary-text-color); opacity: 0.72; padding: 2px 10px 6px 13px; font-weight: 700; }
         .nav-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; background: none; border: none; border-left: 3px solid transparent; border-radius: 8px; padding: 7px 10px; cursor: pointer; font-size: 13px; color: var(--primary-text-color); text-align: left; box-sizing: border-box; transition: background 0.12s ease; }
-        .nav-group-title ~ .nav-item { padding-left: 18px; }
+        .nav-group:first-child .nav-item { font-weight: 500; }
+        .nav-group-title ~ .nav-item { padding-left: 22px; }
         .nav-item:hover { background: var(--secondary-background-color); }
         .nav-item.active { background: rgba(3,169,244,0.12); color: var(--primary-color); border-left-color: var(--primary-color); font-weight: 500; }
         .nav-badge { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: rgba(255,152,0,0.18); color: #ff9800; flex-shrink: 0; }
@@ -6047,7 +6048,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">v${this._esc(this._overview?.version || "1.1.1")}</span>
+            <span class="alpha">v${this._esc(this._overview?.version || "1.1.2")}</span>
           </div>
         </div>
       </header>
@@ -6060,7 +6061,10 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         return `
           <div class="app-shell">
             <aside class="sidebar">
-              <div class="nav-group">${navBtn("overview")}</div>
+              <div class="nav-group">
+                ${navBtn("overview")}
+                ${navBtn("payback")}
+              </div>
               <div class="nav-group">
                 <div class="nav-group-title">${this._esc(t.navGroupRepair)}</div>
                 ${navBtn("spike_cleaner", anomalyCount)}
@@ -6075,9 +6079,6 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
                 ${navBtn("tariff_sim")}
                 ${navBtn("cost_backfill")}
                 ${navBtn("base_fee", feeWarnCount)}
-              </div>
-              <div class="nav-group">
-                ${navBtn("payback")}
               </div>
               <div class="nav-group">
                 <div class="nav-group-title">${this._esc(t.navGroupSystem)}</div>
