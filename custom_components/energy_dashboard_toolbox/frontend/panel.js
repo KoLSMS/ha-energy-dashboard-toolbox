@@ -221,8 +221,8 @@ const STRINGS = {
       last_year: "Last year",
       last_30_days: "Last 30 days",
     },
-    tsUnitPriceLabel: "New unit price ({cur}/{unit})",
-    tsBaseFeeLabel: "New base fee ({cur}/month)",
+    tsUnitPriceLabel: "Unit price ({cur}/{unit})",
+    tsBaseFeeLabel: "Base fee ({cur}/month)",
     tsHtNtToggle: "Day / Night tariff (HT/NT, optional)",
     tsOffPeakPriceLabel: "Off-peak / NT price ({cur}/{unit})",
     tsOffPeakStartLabel: "NT starts (hour)",
@@ -248,8 +248,11 @@ const STRINGS = {
     tsEmptyList: "No comparison tariffs saved yet. Click \"+ Add tariff\" to compare providers side by side.",
     tsNameLabel: "Provider / Tariff name",
     tsNamePlaceholder: "e.g. Provider A – Eco 12",
-    tsFormTitleNew: "New comparison tariff",
-    tsFormTitleEdit: "Edit comparison tariff",
+    tsNamePlaceholderCurrent: "e.g. Current provider",
+    tsFormTitleNew: "New offer / comparison tariff",
+    tsFormTitleEdit: "Edit offer / comparison tariff",
+    tsFormTitleCurrentNew: "Current tariff",
+    tsFormTitleCurrentEdit: "Edit current tariff",
     tsColName: "Tariff",
     tsColTariff: "Rates",
     tsColTotal: "Total",
@@ -807,8 +810,8 @@ const STRINGS = {
       last_year: "Letztes Jahr",
       last_30_days: "Letzte 30 Tage",
     },
-    tsUnitPriceLabel: "Neuer Arbeitspreis ({cur}/{unit})",
-    tsBaseFeeLabel: "Neue Grundgebühr ({cur}/Monat)",
+    tsUnitPriceLabel: "Arbeitspreis ({cur}/{unit})",
+    tsBaseFeeLabel: "Grundgebühr ({cur}/Monat)",
     tsHtNtToggle: "Tag-/Nachttarif (HT/NT, optional)",
     tsOffPeakPriceLabel: "Nachttarif / NT-Preis ({cur}/{unit})",
     tsOffPeakStartLabel: "NT ab (Uhr)",
@@ -834,8 +837,11 @@ const STRINGS = {
     tsEmptyList: "Noch keine Vergleichstarife gespeichert. Klicke auf „+ Tarif hinzufügen“, um mehrere Anbieter direkt nebeneinander zu vergleichen.",
     tsNameLabel: "Anbieter / Tarifname",
     tsNamePlaceholder: "z. B. Anbieter A – Ökostrom 12",
-    tsFormTitleNew: "Neuer Vergleichstarif",
-    tsFormTitleEdit: "Vergleichstarif bearbeiten",
+    tsNamePlaceholderCurrent: "z. B. Aktueller Anbieter",
+    tsFormTitleNew: "Neues Vergleichsangebot",
+    tsFormTitleEdit: "Vergleichsangebot bearbeiten",
+    tsFormTitleCurrentNew: "Aktueller Tarif",
+    tsFormTitleCurrentEdit: "Aktuellen Tarif bearbeiten",
     tsColName: "Tarif",
     tsColTariff: "Konditionen",
     tsColTotal: "Gesamtkosten",
@@ -3599,10 +3605,17 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
 
       ${this._tsFormOpen ? `
         <div class="card" style="margin-top:16px">
-          <h4 style="margin-bottom:12px">${this._esc(this._tsEditingId ? t.tsFormTitleEdit : t.tsFormTitleNew)}</h4>
+          <h4 style="margin-bottom:10px">${this._esc(this._tsForm.is_current
+            ? (this._tsEditingId ? t.tsFormTitleCurrentEdit : t.tsFormTitleCurrentNew)
+            : (this._tsEditingId ? t.tsFormTitleEdit : t.tsFormTitleNew)
+          )}</h4>
+          <label class="chk block" style="margin-bottom:12px">
+            <input type="checkbox" id="ts-is-current" ${this._tsForm.is_current ? "checked" : ""}/>
+            <span>${this._esc(t.tsIsCurrentLabel)}</span>
+          </label>
           <div class="form-grid" style="margin-top:0">
             <label>${t.tsNameLabel}
-              <input id="ts-name" type="text" placeholder="${this._esc(t.tsNamePlaceholder)}" value="${this._esc(this._tsForm.name)}"/>
+              <input id="ts-name" type="text" placeholder="${this._esc(this._tsForm.is_current ? t.tsNamePlaceholderCurrent : t.tsNamePlaceholder)}" value="${this._esc(this._tsForm.name)}"/>
             </label>
             <label>${t.bcTypeLabel}
               <select id="ts-type">
@@ -3628,10 +3641,6 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
               <input id="ts-valid-to" type="date" value="${this._esc(this._tsForm.valid_to || "")}"/>
             </label>
           </div>
-          <label class="chk block" style="margin-top:12px">
-            <input type="checkbox" id="ts-is-current" ${this._tsForm.is_current ? "checked" : ""}/>
-            <span>${this._esc(t.tsIsCurrentLabel)}</span>
-          </label>
           <div style="margin-top:12px">
             <button class="btn" id="btn-ts-toggle-htnt" type="button">${this._tsShowHtNt ? "▾" : "▸"} ${this._esc(t.tsHtNtToggle)}</button>
           </div>
@@ -5110,7 +5119,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.13.0-beta.2")}</span>
+            <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.13.0-beta.3")}</span>
           </div>
         </div>
       </header>
@@ -5815,6 +5824,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     const tsIsCurrent = this.shadowRoot.querySelector("#ts-is-current");
     if (tsIsCurrent) tsIsCurrent.addEventListener("change", (e) => {
       this._tsForm.is_current = Boolean(e.target.checked);
+      this._render();
     });
     const tsToggleHtNt = this.shadowRoot.querySelector("#btn-ts-toggle-htnt");
     if (tsToggleHtNt) tsToggleHtNt.addEventListener("click", () => {

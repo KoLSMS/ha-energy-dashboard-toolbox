@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.13.0-beta.3 (2026-12-26)
+
+### Improved
+- **Clearer wording & form layout in Tariff Simulator / Tarif-Simulator:**
+  - Renamed **New unit price / New base fee** to neutral **Unit price / Base fee** (`Arbeitspreis` / `Grundgebühr`) so labels stay accurate for both current contracts and new offers.
+  - Moved the **This is my current tariff** checkbox to the **top** of the form; toggling it immediately switches the heading and name placeholder between **Current tariff** (`Aktueller Tarif`) and **New offer / comparison tariff** (`Neues Vergleichsangebot`).
+
 ## v0.13.0-beta.2 (2026-12-26)
 
 ### Added
