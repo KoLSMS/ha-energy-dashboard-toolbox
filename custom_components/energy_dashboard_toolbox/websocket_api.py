@@ -43,6 +43,7 @@ from .const import (
     CONF_PERIOD_PRICE,
     CONF_PERIOD_START,
     CONF_SHOW_SENSOR_IDS,
+    CONF_WHATS_NEW_SEEN_ID,
     CONF_STALE_SCAN_DAYS,
     CONF_STARTUP_REMINDER_ENABLED,
     DEFAULT_BACKUP_RETENTION_COUNT,
@@ -237,6 +238,7 @@ def _current_options(hass: HomeAssistant) -> dict[str, Any]:
         CONF_SHOW_SENSOR_IDS: bool(
             opts.get(CONF_SHOW_SENSOR_IDS, DEFAULT_SHOW_SENSOR_IDS)
         ),
+        CONF_WHATS_NEW_SEEN_ID: str(opts.get(CONF_WHATS_NEW_SEEN_ID) or ""),
     }
 
 
@@ -296,6 +298,7 @@ def async_register_websocket_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_device_costs_report)
     websocket_api.async_register_command(hass, ws_bill_check_get)
     websocket_api.async_register_command(hass, ws_bill_check_save)
+    websocket_api.async_register_command(hass, ws_whats_new_ack)
     websocket_api.async_register_command(hass, ws_meter_replace_sources)
     websocket_api.async_register_command(hass, ws_meter_replace_preview)
     websocket_api.async_register_command(hass, ws_meter_replace_execute)
@@ -1023,6 +1026,7 @@ async def ws_settings_update(
         CONF_STARTUP_REMINDER_ENABLED,
         CONF_MOOD_RED_THRESHOLD,
         CONF_SHOW_SENSOR_IDS,
+    CONF_WHATS_NEW_SEEN_ID,
     ):
         if key in msg:
             new_opts[key] = msg[key]
@@ -2680,3 +2684,28 @@ async def ws_bill_check_save(
     hass.config_entries.async_update_entry(entry, options=opts)
     payload = await _compute_bill_check_payload(hass, et)
     connection.send_result(msg["id"], payload)
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/whats_new_ack",
+        vol.Required("version_id"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_whats_new_ack(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Persist the last acknowledged What's New dialog ID across all devices."""
+    entry = _get_entry(hass)
+    if entry is None:
+        connection.send_error(msg["id"], "not_found", "Config entry not found.")
+        return
+    vid = str(msg["version_id"]).strip()
+    opts = dict(entry.options)
+    opts[CONF_WHATS_NEW_SEEN_ID] = vid
+    hass.config_entries.async_update_entry(entry, options=opts)
+    connection.send_result(msg["id"], {CONF_WHATS_NEW_SEEN_ID: vid})

@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.10.0-beta.5 (2026-12-26)
+
+### Improved
+- **Persistent cross-device „Was ist neu“ / What's New dialog:**
+  - Disabled accidental closing when clicking on the dark backdrop — the dialog now stays open until you explicitly click **Got it / Verstanden** or the feature shortcut button.
+  - Saved acknowledgement server-side in Home Assistant options (`whats_new_ack` / `whats_new_seen_id`), so dismissing it once on desktop marks it read on mobile and all other browsers as well.
+
 ## v0.10.0-beta.4 (2026-12-26)
 
 ### Improved

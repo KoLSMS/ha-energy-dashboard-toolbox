@@ -1103,6 +1103,15 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         }
       }
       this._strategy = this._overview.options?.default_strategy || "remove_spike";
+      const seenServer = String(this._overview.options?.whats_new_seen_id || "");
+      if (seenServer === WHATS_NEW.id) {
+        this._whatsNewUnread = false;
+        this._showWhatsNew = false;
+        try { window.localStorage.setItem(WHATS_NEW_STORAGE_KEY, WHATS_NEW.id); } catch { /* ignore */ }
+      } else {
+        this._whatsNewUnread = true;
+        this._showWhatsNew = true;
+      }
     } catch (err) {
       this._showToast(err.message || String(err), true);
     }
@@ -3980,7 +3989,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.10.0-beta.4")}</span>
+            <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.10.0-beta.5")}</span>
           </div>
         </div>
       </header>
@@ -4043,6 +4052,12 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       try { window.localStorage.setItem(WHATS_NEW_STORAGE_KEY, WHATS_NEW.id); } catch { /* ignore */ }
       this._whatsNewUnread = false;
       this._showWhatsNew = false;
+      if (this._hass) {
+        this._hass.callWS({
+          type: "energy_dashboard_toolbox/whats_new_ack",
+          version_id: WHATS_NEW.id,
+        }).catch(() => { /* ignore */ });
+      }
       if (targetTab) {
         this._switchTab(targetTab);
       } else {
@@ -4055,8 +4070,6 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     });
     const wnOpen = this.shadowRoot.querySelector("#btn-whats-new-open");
     if (wnOpen) wnOpen.addEventListener("click", () => {
-      try { window.localStorage.setItem(WHATS_NEW_STORAGE_KEY, WHATS_NEW.id); } catch { /* ignore */ }
-      this._whatsNewUnread = false;
       this._showWhatsNew = true;
       this._render();
     });
@@ -4067,10 +4080,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       const wn = (this._hass?.language || "en").startsWith("de") ? WHATS_NEW.de : WHATS_NEW.en;
       wnCta.addEventListener("click", () => dismissWhatsNew(wn.ctaTab));
     }
-    const wnBackdrop = this.shadowRoot.querySelector("#whats-new-backdrop");
-    if (wnBackdrop) wnBackdrop.addEventListener("click", (e) => {
-      if (e.target === wnBackdrop) dismissWhatsNew();
-    });
+
 
     this.shadowRoot.querySelectorAll("[data-tab]").forEach((btn) => {
       btn.addEventListener("click", () => this._switchTab(btn.dataset.tab));
