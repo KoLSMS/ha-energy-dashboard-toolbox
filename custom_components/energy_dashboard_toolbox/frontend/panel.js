@@ -255,6 +255,18 @@ const STRINGS = {
     tsColTotal: "Total",
     tsColYearlyDiff: "Diff. / year",
     tsBestBadge: "Best",
+    tsCurrentBadge: "Current",
+    tsIsCurrentLabel: "This is my current tariff (use as comparison baseline)",
+    tsTermLabel: "Contract term (months, optional)",
+    tsBonusLabel: "One-time bonus ({cur}, optional)",
+    tsValidFromLabel: "Valid from (optional)",
+    tsValidToLabel: "Valid until (optional)",
+    tsKpiCurrentRef: "Current tariff: {name}",
+    tsKpiEffMonthly: "Effective: {v}/mo",
+    tsKpiBonusSub: "incl. −{v} bonus (prorated)",
+    tsColEffMonthly: "Eff. / mo",
+    tsTermShort: "{n} mo",
+    tsNoCurrentHint: "Tip: Mark one saved tariff as “current tariff” for a fair comparison incl. base fee — otherwise recorded Home Assistant costs are used.",
     tsSaveBtn: "Save & compare",
     tsSavedToast: "Tariff saved.",
     tsDeletedToast: "Tariff deleted.",
@@ -829,6 +841,18 @@ const STRINGS = {
     tsColTotal: "Gesamtkosten",
     tsColYearlyDiff: "Diff. / Jahr",
     tsBestBadge: "Günstigster",
+    tsCurrentBadge: "Aktuell",
+    tsIsCurrentLabel: "Das ist mein aktueller Tarif (als Vergleichsbasis nutzen)",
+    tsTermLabel: "Vertragslaufzeit (Monate, optional)",
+    tsBonusLabel: "Einmaliger Bonus ({cur}, optional)",
+    tsValidFromLabel: "Gültig ab (optional)",
+    tsValidToLabel: "Gültig bis (optional)",
+    tsKpiCurrentRef: "Aktueller Tarif: {name}",
+    tsKpiEffMonthly: "Effektiv: {v}/Mon.",
+    tsKpiBonusSub: "inkl. −{v} Bonus (anteilig)",
+    tsColEffMonthly: "Eff. / Mon.",
+    tsTermShort: "{n} Mon.",
+    tsNoCurrentHint: "Tipp: Markiere deinen aktuellen Tarif als „aktueller Tarif“ für einen fairen Vergleich inkl. Grundgebühr – sonst werden die aufgezeichneten HA-Kosten genutzt.",
     tsSaveBtn: "Speichern & vergleichen",
     tsSavedToast: "Vergleichstarif gespeichert.",
     tsDeletedToast: "Vergleichstarif gelöscht.",
@@ -3320,12 +3344,17 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         nt_price: item.alt_off_peak_price !== null && item.alt_off_peak_price !== undefined ? String(item.alt_off_peak_price) : "",
         nt_start: item.alt_off_peak_start !== null && item.alt_off_peak_start !== undefined ? String(item.alt_off_peak_start) : "22",
         nt_end: item.alt_off_peak_end !== null && item.alt_off_peak_end !== undefined ? String(item.alt_off_peak_end) : "6",
+        is_current: Boolean(item.is_current),
+        term_months: item.term_months !== null && item.term_months !== undefined ? String(item.term_months) : "",
+        bonus: Number(item.bonus || 0) > 0 ? String(item.bonus) : "",
+        valid_from: item.valid_from || "",
+        valid_to: item.valid_to || "",
       };
       this._tsShowHtNt = item.alt_off_peak_price !== null && item.alt_off_peak_price !== undefined;
     } else {
       this._tsEditingId = null;
       this._tsType = "electricity";
-      this._tsForm = { name: "", unit_price: "", base_fee: "", nt_price: "", nt_start: "22", nt_end: "6" };
+      this._tsForm = { name: "", unit_price: "", base_fee: "", nt_price: "", nt_start: "22", nt_end: "6", is_current: false, term_months: "", bonus: "", valid_from: "", valid_to: "" };
       this._tsShowHtNt = false;
     }
     this._tsFormOpen = true;
@@ -3361,6 +3390,11 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         alt_off_peak_price: ntPrice,
         alt_off_peak_start: ntStart,
         alt_off_peak_end: ntEnd,
+        is_current: Boolean(this._tsForm.is_current),
+        term_months: parseOpt(this._tsForm.term_months) !== null ? Math.max(1, Math.round(parseOpt(this._tsForm.term_months))) : null,
+        bonus: parseOpt(this._tsForm.bonus) ?? 0,
+        valid_from: String(this._tsForm.valid_from || "").trim() || null,
+        valid_to: String(this._tsForm.valid_to || "").trim() || null,
       });
       this._tsItems = res.items || [];
       this._tsSelectedId = res.tariff_id || (this._tsItems.length ? this._tsItems[0].tariff_id : null);
@@ -3418,6 +3452,10 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     const diffAbs = r ? Math.abs(Number(r.diff || 0)) : 0;
     const yearlyAbs = r ? Math.abs(Number(r.yearly_diff || 0)) : 0;
     const hasCurBaseFee = Boolean(r && Number(r.current_base_fee_cost || 0) > 0);
+    const hasCurrentTariffRef = Boolean(r && r.comparison_source === "current_tariff");
+    const hasAnyCurrent = this._tsItems.some((x) => Boolean(x.is_current));
+    const altEffTotal = r ? Number(r.alt_effective_total_cost ?? r.alt_total_cost ?? 0) : 0;
+    const altBonusProrated = r ? Number(r.alt_bonus_prorated || 0) : 0;
     const canSave = !this._busy && String(this._tsForm.unit_price || "").trim() !== "";
     const bestId = this._tsItems.find((x) => x.has_sources)?.tariff_id || null;
 
@@ -3425,23 +3463,24 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       ${r && r.has_sources ? `
         <div class="grid">
           <div class="kpi">
-            <div class="kpi-label">${hasCurBaseFee ? t.tsKpiCurrentWithBase : t.tsKpiCurrentNoBase}</div>
+            <div class="kpi-label">${hasCurrentTariffRef ? this._esc(t.tsKpiCurrentRef.replace("{name}", r.current_tariff_name || "")) : (hasCurBaseFee ? t.tsKpiCurrentWithBase : t.tsKpiCurrentNoBase)}</div>
             <div class="kpi-val">${this._esc(fmtMoney(r.current_total_cost))}</div>
             <div class="muted" style="font-size:12px;margin-top:4px">${this._esc(t.tsKpiAvgSub.replace("{v}", fmtPrice(r.current_avg_price)).replace("{unit}", unit))}</div>
             ${hasCurBaseFee
               ? `<div class="muted" style="font-size:12px;margin-top:2px">${this._esc(t.tsKpiBaseSub.replace("{fee}", fmtMoney(r.current_base_fee_cost)))}</div>`
-              : `<div class="hint-links"><button class="hint-link-btn" data-goto-fees="1">${this._esc(t.dcAddBaseFeeLink)}</button></div>`}
+              : (!hasCurrentTariffRef ? `<div class="hint-links"><button class="hint-link-btn" data-goto-fees="1">${this._esc(t.dcAddBaseFeeLink)}</button></div>` : "")}
           </div>
           <div class="kpi">
             <div class="kpi-label">${this._esc(r.name || t.tsKpiAlt)}</div>
-            <div class="kpi-val">${this._esc(fmtMoney(r.alt_total_cost))}</div>
-            <div class="muted" style="font-size:12px;margin-top:4px">${this._esc(t.tsKpiAvgSub.replace("{v}", fmtPrice(r.alt_avg_price)).replace("{unit}", unit))}</div>
+            <div class="kpi-val">${this._esc(fmtMoney(altEffTotal))}</div>
+            <div class="muted" style="font-size:12px;margin-top:4px">${this._esc(t.tsKpiAvgSub.replace("{v}", fmtPrice(r.alt_avg_price)).replace("{unit}", unit))} · ${this._esc(t.tsKpiEffMonthly.replace("{v}", fmtMoney(r.alt_effective_monthly ?? (altEffTotal / Math.max(0.01, Number(r.period_months || 1))))))}</div>
             ${Number(r.alt_base_fee_cost) > 0 ? `<div class="muted" style="font-size:12px;margin-top:2px">${this._esc(t.tsKpiBaseSub.replace("{fee}", fmtMoney(r.alt_base_fee_cost)))}</div>` : ""}
+            ${altBonusProrated > 0 ? `<div class="muted" style="font-size:12px;margin-top:2px;color:#4caf50">${this._esc(t.tsKpiBonusSub.replace("{v}", fmtMoney(altBonusProrated)))}</div>` : ""}
           </div>
           <div class="kpi">
-            <div class="kpi-label">${isSaving ? t.tsKpiSavings : t.tsKpiExtra}</div>
-            <div class="kpi-val" style="color:${isSaving ? "#4caf50" : "#db4437"}">${this._esc(fmtMoney(diffAbs))}</div>
-            <div class="kpi-untracked">${this._esc(t.tsKpiYearly.replace("{v}", `${isSaving ? "−" : "+"}${fmtMoney(yearlyAbs)}`))}</div>
+            <div class="kpi-label">${r.is_current && hasCurrentTariffRef ? this._esc(t.tsCurrentBadge) : (isSaving ? t.tsKpiSavings : t.tsKpiExtra)}</div>
+            <div class="kpi-val" style="color:${r.is_current && hasCurrentTariffRef ? "var(--primary-text-color)" : (isSaving ? "#4caf50" : "#db4437")}">${this._esc(fmtMoney(diffAbs))}</div>
+            <div class="kpi-untracked">${this._esc(t.tsKpiYearly.replace("{v}", `${isSaving ? (diffAbs > 0 ? "−" : "") : "+"}${fmtMoney(yearlyAbs)}`))}</div>
             ${r.uses_ht_nt ? `<div class="muted" style="font-size:12px;margin-top:2px">${this._esc(t.tsKpiSplitSub.replace("{ht}", fmtUsage(r.peak_usage)).replace("{nt}", fmtUsage(r.off_peak_usage)))}</div>` : ""}
           </div>
         </div>
@@ -3469,6 +3508,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         ${this._tsItems.length === 0 ? `
           <div class="note-box" style="margin:0">${this._esc(t.tsEmptyList)}</div>
         ` : `
+          ${!hasAnyCurrent ? `<div class="note-box" style="margin:0 0 12px">${this._esc(t.tsNoCurrentHint)}</div>` : ""}
           <div class="table-wrap">
             <table>
               <thead>
@@ -3477,6 +3517,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
                   <th>${t.bcColType}</th>
                   <th>${t.tsColTariff}</th>
                   <th class="num-col">${t.tsColTotal}</th>
+                  <th class="num-col">${t.tsColEffMonthly}</th>
                   <th class="num-col">${t.tsColYearlyDiff}</th>
                   <th style="width:170px;text-align:right">${t.bcColActions}</th>
                 </tr>
@@ -3485,21 +3526,30 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
                 ${this._tsItems.map((it) => {
                   const sel = it.tariff_id === this._tsSelectedId;
                   const isBest = it.tariff_id === bestId && this._tsItems.length > 1;
+                  const isCur = Boolean(it.is_current);
                   const u = it.unit || (it.energy_type === "electricity" ? "kWh" : "m³");
-                  const rateDesc = `${fmtPrice(it.alt_unit_price, it.currency)}/${u}${it.alt_off_peak_price !== null && it.alt_off_peak_price !== undefined ? ` (NT: ${fmtPrice(it.alt_off_peak_price, it.currency)})` : ""}${Number(it.alt_base_fee_monthly || 0) > 0 ? ` + ${fmtMoney(it.alt_base_fee_monthly, it.currency)}/${lang.startsWith("de") ? "Mon." : "mo"}` : ""}`;
+                  const termPart = it.term_months ? ` · ${t.tsTermShort.replace("{n}", String(it.term_months))}` : "";
+                  const bonusPart = Number(it.bonus || 0) > 0 ? ` · −${fmtMoney(it.bonus, it.currency)} Bonus` : "";
+                  const rateDesc = `${fmtPrice(it.alt_unit_price, it.currency)}/${u}${it.alt_off_peak_price !== null && it.alt_off_peak_price !== undefined ? ` (NT: ${fmtPrice(it.alt_off_peak_price, it.currency)})` : ""}${Number(it.alt_base_fee_monthly || 0) > 0 ? ` + ${fmtMoney(it.alt_base_fee_monthly, it.currency)}/${lang.startsWith("de") ? "Mon." : "mo"}` : ""}${termPart}${bonusPart}`;
+                  const rangeSub = (it.valid_from || it.valid_to) ? `${it.valid_from || "…"} – ${it.valid_to || "…"}` : "";
+                  const effTotal = Number(it.alt_effective_total_cost ?? it.alt_total_cost ?? 0);
+                  const effMo = Number(it.alt_effective_monthly ?? (effTotal / Math.max(0.01, Number(it.period_months || 1))));
                   const sav = Number(it.yearly_diff || 0) <= 0;
                   return `
                     <tr data-ts-select="${this._esc(it.tariff_id)}" style="cursor:pointer;${sel ? "background:rgba(3,169,244,0.08)" : ""}">
                       <td>
                         <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px">
                           <strong>${this._esc(it.name)}</strong>
+                          ${isCur ? `<span class="badge muted-b" style="font-size:10px">${this._esc(t.tsCurrentBadge)}</span>` : ""}
                           ${isBest ? `<span class="badge ok" style="font-size:10px">${this._esc(t.tsBestBadge)}</span>` : ""}
                         </div>
+                        ${rangeSub ? `<div class="muted" style="font-size:11px;margin-top:2px">${this._esc(rangeSub)}</div>` : ""}
                       </td>
                       <td>${this._esc(t.bcTypes[it.energy_type] || it.energy_type)}</td>
                       <td class="mono" style="font-size:12px">${this._esc(rateDesc)}</td>
-                      <td class="mono num-col">${it.has_sources ? this._esc(fmtMoney(it.alt_total_cost, it.currency)) : "—"}</td>
-                      <td class="mono num-col" style="color:${!it.has_sources ? "" : sav ? "#4caf50" : "#db4437"}">${it.has_sources ? `${Number(it.yearly_diff) > 0 ? "+" : ""}${this._esc(fmtMoney(it.yearly_diff, it.currency))}` : "—"}</td>
+                      <td class="mono num-col">${it.has_sources ? this._esc(fmtMoney(effTotal, it.currency)) : "—"}</td>
+                      <td class="mono num-col">${it.has_sources ? this._esc(fmtMoney(effMo, it.currency)) : "—"}</td>
+                      <td class="mono num-col" style="color:${!it.has_sources || (isCur && it.comparison_source === "current_tariff") ? "" : sav ? "#4caf50" : "#db4437"}">${it.has_sources ? `${Number(it.yearly_diff) > 0 ? "+" : ""}${this._esc(fmtMoney(it.yearly_diff, it.currency))}` : "—"}</td>
                       <td style="text-align:right;white-space:nowrap">
                         <button class="btn" type="button" data-ts-edit="${this._esc(it.tariff_id)}" style="padding:4px 10px;font-size:12px">${this._esc(t.bcEditBtn)}</button>
                         <button class="btn danger" type="button" data-ts-del="${this._esc(it.tariff_id)}" style="padding:4px 10px;font-size:12px;margin-left:4px">${this._esc(t.bcDeleteBtn)}</button>
@@ -3565,7 +3615,23 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
             <label>${this._esc(t.tsBaseFeeLabel.replace("{cur}", cur))}
               <input id="ts-base" type="number" step="0.01" min="0" placeholder="12.50" value="${this._esc(this._tsForm.base_fee)}"/>
             </label>
+            <label>${this._esc(t.tsTermLabel)}
+              <input id="ts-term" type="number" step="1" min="1" max="120" placeholder="12" value="${this._esc(this._tsForm.term_months || "")}"/>
+            </label>
+            <label>${this._esc(t.tsBonusLabel.replace("{cur}", cur))}
+              <input id="ts-bonus" type="number" step="0.01" min="0" placeholder="0.00" value="${this._esc(this._tsForm.bonus || "")}"/>
+            </label>
+            <label>${this._esc(t.tsValidFromLabel)}
+              <input id="ts-valid-from" type="date" value="${this._esc(this._tsForm.valid_from || "")}"/>
+            </label>
+            <label>${this._esc(t.tsValidToLabel)}
+              <input id="ts-valid-to" type="date" value="${this._esc(this._tsForm.valid_to || "")}"/>
+            </label>
           </div>
+          <label class="chk block" style="margin-top:12px">
+            <input type="checkbox" id="ts-is-current" ${this._tsForm.is_current ? "checked" : ""}/>
+            <span>${this._esc(t.tsIsCurrentLabel)}</span>
+          </label>
           <div style="margin-top:12px">
             <button class="btn" id="btn-ts-toggle-htnt" type="button">${this._tsShowHtNt ? "▾" : "▸"} ${this._esc(t.tsHtNtToggle)}</button>
           </div>
@@ -5044,7 +5110,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.13.0-beta.1")}</span>
+            <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.13.0-beta.2")}</span>
           </div>
         </div>
       </header>
@@ -5742,6 +5808,14 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     bindTsField("#ts-nt-price", "nt_price");
     bindTsField("#ts-nt-start", "nt_start");
     bindTsField("#ts-nt-end", "nt_end");
+    bindTsField("#ts-term", "term_months");
+    bindTsField("#ts-bonus", "bonus");
+    bindTsField("#ts-valid-from", "valid_from");
+    bindTsField("#ts-valid-to", "valid_to");
+    const tsIsCurrent = this.shadowRoot.querySelector("#ts-is-current");
+    if (tsIsCurrent) tsIsCurrent.addEventListener("change", (e) => {
+      this._tsForm.is_current = Boolean(e.target.checked);
+    });
     const tsToggleHtNt = this.shadowRoot.querySelector("#btn-ts-toggle-htnt");
     if (tsToggleHtNt) tsToggleHtNt.addEventListener("click", () => {
       this._tsShowHtNt = !this._tsShowHtNt;

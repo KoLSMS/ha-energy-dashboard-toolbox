@@ -489,3 +489,28 @@ def test_plan_meter_reading_single_and_spread() -> None:
     assert fb.reference_used == "sum"
     assert fb.diff == 0.0
     assert fb.adjustments == []
+
+
+def test_simulate_tariff_term_and_bonus() -> None:
+    t_day = datetime(2026, 3, 1, 14, 0, tzinfo=timezone.utc).timestamp()
+    res = simulate_tariff(
+        energy_type="electricity",
+        unit="kWh",
+        currency="EUR",
+        hourly_usage={t_day: 2400.0},
+        hourly_current_cost={t_day: 800.0},
+        to_local=lambda dt: dt,
+        period_months=12.0,
+        current_base_fee_cost=120.0,
+        current_total_cost_override=920.0,
+        alt_unit_price=0.30,
+        alt_base_fee_monthly=12.0,
+        alt_bonus=240.0,
+        term_months=24,
+    )
+    # 2400 * 0.30 = 720 + 144 base fee = 864; bonus prorated 12/24 * 240 = 120 -> eff 744
+    assert res["alt_total_cost"] == 864.0
+    assert res["alt_bonus_prorated"] == 120.0
+    assert res["alt_effective_total_cost"] == 744.0
+    assert res["alt_effective_monthly"] == 62.0
+    assert res["diff"] == -176.0

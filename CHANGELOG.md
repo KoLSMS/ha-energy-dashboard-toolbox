@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.13.0-beta.2 (2026-12-26)
+
+### Added
+- **Current tariff baseline, contract term & bonus in Tariff Simulator / Tarif-Simulator:**
+  - Mark any saved tariff as **This is my current tariff / Das ist mein aktueller Tarif** (per energy type) so all competing offers are compared fairly against it on your exact HA usage — even without separate base fee configuration.
+  - Added optional **contract term (`months`)**, **one-time bonus**, and **validity dates (`valid from` / `valid until`)** per offer.
+  - Table now shows **Eff. / mo** (effective monthly cost incl. prorated bonus), **`Current` / `Aktuell`** badge, and sorts cheapest effective tariff first with the **`Best` / `Günstigster`** badge.
+  - Added unit test `test_simulate_tariff_term_and_bonus`.
+
 ## v0.13.0-beta.1 (2026-12-26)
 
 ### Added

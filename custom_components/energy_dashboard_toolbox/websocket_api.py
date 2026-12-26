@@ -3153,6 +3153,11 @@ async def _compute_single_tariff_sim(
         "alt_off_peak_price": cfg.get("alt_off_peak_price"),
         "alt_off_peak_start": cfg.get("alt_off_peak_start"),
         "alt_off_peak_end": cfg.get("alt_off_peak_end"),
+        "is_current": bool(cfg.get("is_current", False)),
+        "term_months": int(cfg["term_months"]) if cfg.get("term_months") not in (None, "") else None,
+        "valid_from": str(cfg["valid_from"]).strip() if cfg.get("valid_from") else None,
+        "valid_to": str(cfg["valid_to"]).strip() if cfg.get("valid_to") else None,
+        "bonus": float(cfg.get("bonus") or 0.0),
         "range_key": range_key,
     }
     if not real_entries:
@@ -3258,6 +3263,8 @@ async def _compute_single_tariff_sim(
         alt_off_peak_price=float(cfg["alt_off_peak_price"]) if cfg.get("alt_off_peak_price") not in (None, "") else None,
         alt_off_peak_start=int(cfg["alt_off_peak_start"]) if cfg.get("alt_off_peak_start") not in (None, "") else None,
         alt_off_peak_end=int(cfg["alt_off_peak_end"]) if cfg.get("alt_off_peak_end") not in (None, "") else None,
+        alt_bonus=float(cfg.get("bonus") or 0.0),
+        term_months=int(cfg["term_months"]) if cfg.get("term_months") not in (None, "") else None,
     )
     return {**base_meta, **res, "has_sources": True}
 
@@ -3270,7 +3277,38 @@ async def _compute_all_sim_tariffs(hass: HomeAssistant, range_key: str) -> list[
     for cfg in raw:
         if isinstance(cfg, dict) and cfg.get("tariff_id"):
             items.append(await _compute_single_tariff_sim(hass, cfg, range_key))
-    items.sort(key=lambda x: (not bool(x.get("has_sources")), float(x.get("alt_total_cost") or 99999999.0)))
+
+    # Re-anchor comparisons per energy type against the marked current tariff if available.
+    current_by_type: dict[str, dict[str, Any]] = {}
+    for it in items:
+        if it.get("is_current") and it.get("has_sources"):
+            current_by_type[str(it.get("energy_type"))] = it
+
+    for it in items:
+        et = str(it.get("energy_type"))
+        cur = current_by_type.get(et)
+        if cur and it.get("has_sources"):
+            eff_months = max(0.01, float(it.get("period_months") or 1.0))
+            cur_eff = float(cur.get("alt_effective_total_cost") or cur.get("alt_total_cost") or 0.0)
+            it_eff = float(it.get("alt_effective_total_cost") or it.get("alt_total_cost") or 0.0)
+            diff = it_eff - cur_eff
+            it["comparison_source"] = "current_tariff"
+            it["current_tariff_name"] = cur.get("name")
+            it["current_total_cost"] = round(cur_eff, 2)
+            it["current_avg_price"] = cur.get("alt_avg_price")
+            it["current_base_fee_cost"] = cur.get("alt_base_fee_cost")
+            it["diff"] = round(diff, 2)
+            it["yearly_diff"] = round((diff / eff_months) * 12.0, 2)
+        else:
+            it["comparison_source"] = "ha"
+            it["current_tariff_name"] = None
+
+    items.sort(
+        key=lambda x: (
+            not bool(x.get("has_sources")),
+            float(x.get("alt_effective_total_cost") or x.get("alt_total_cost") or 99999999.0),
+        )
+    )
     return items
 
 
@@ -3310,6 +3348,11 @@ async def ws_tariff_sim_list(
         vol.Optional("alt_off_peak_price"): vol.Any(vol.Coerce(float), None),
         vol.Optional("alt_off_peak_start"): vol.Any(vol.Coerce(int), None),
         vol.Optional("alt_off_peak_end"): vol.Any(vol.Coerce(int), None),
+        vol.Optional("is_current", default=False): bool,
+        vol.Optional("term_months"): vol.Any(vol.Coerce(int), None),
+        vol.Optional("valid_from"): vol.Any(str, None),
+        vol.Optional("valid_to"): vol.Any(str, None),
+        vol.Optional("bonus"): vol.Any(vol.Coerce(float), None),
     }
 )
 @websocket_api.async_response
@@ -3326,18 +3369,33 @@ async def ws_tariff_sim_save(
         connection.send_error(msg["id"], "not_found", "Config entry not found.")
         return
     tid = str(msg.get("tariff_id") or "").strip() or f"ts_{uuid.uuid4().hex[:8]}"
+    et = str(msg["energy_type"])
+    is_current = bool(msg.get("is_current", False))
+    raw_term = msg.get("term_months")
+    term_val = int(raw_term) if raw_term not in (None, "") and int(raw_term) > 0 else None
+    raw_bonus = msg.get("bonus")
+    bonus_val = max(0.0, float(raw_bonus)) if raw_bonus not in (None, "") else 0.0
     record = {
         "tariff_id": tid,
         "name": str(msg["name"]).strip() or "Tariff",
-        "energy_type": str(msg["energy_type"]),
+        "energy_type": et,
         "alt_unit_price": max(0.0, float(msg["alt_unit_price"])),
         "alt_base_fee_monthly": max(0.0, float(msg.get("alt_base_fee_monthly") or 0.0)),
         "alt_off_peak_price": float(msg["alt_off_peak_price"]) if msg.get("alt_off_peak_price") not in (None, "") else None,
         "alt_off_peak_start": int(msg["alt_off_peak_start"]) if msg.get("alt_off_peak_start") not in (None, "") else None,
         "alt_off_peak_end": int(msg["alt_off_peak_end"]) if msg.get("alt_off_peak_end") not in (None, "") else None,
+        "is_current": is_current,
+        "term_months": term_val,
+        "valid_from": str(msg["valid_from"]).strip() if msg.get("valid_from") else None,
+        "valid_to": str(msg["valid_to"]).strip() if msg.get("valid_to") else None,
+        "bonus": bonus_val,
     }
     opts = dict(entry.options)
     tariffs = [dict(t) for t in (opts.get(CONF_SIM_TARIFFS) or []) if isinstance(t, dict) and t.get("tariff_id")]
+    if is_current:
+        for cur in tariffs:
+            if str(cur.get("energy_type")) == et and str(cur.get("tariff_id")) != tid:
+                cur["is_current"] = False
     replaced = False
     for idx, cur in enumerate(tariffs):
         if str(cur.get("tariff_id")) == tid:
