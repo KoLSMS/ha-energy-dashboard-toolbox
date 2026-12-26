@@ -3,30 +3,30 @@
 const WHATS_NEW_STORAGE_KEY = "energy_dashboard_toolbox_seen_whats_new";
 // Only bump `id` for major feature updates (not small bugfixes) so users aren't spammed.
 const WHATS_NEW = {
-  id: "0.11.0",
+  id: "0.12.0",
   en: {
-    title: "What's new in v0.11.0",
-    subtitle: "New Areas breakdown in Cost Analysis:",
+    title: "What's new in v0.12.0",
+    subtitle: "New Tariff Simulator under Costs:",
     items: [
-      "Switch Cost Analysis between Devices and Areas — automatically grouped by your existing Home Assistant areas (zero manual labeling!).",
-      "Expand any room to see every device inside it along with usage, cost, and share.",
-      "Includes Bill Check saved periods list, Overview power cost KPI card, cross-device What's New dialog, and prefilled GitHub bug reports.",
+      "Compare your real hourly Home Assistant usage (electricity, gas, or water) against any alternative flat or day/night (HT/NT) tariff.",
+      "Instantly see your savings or extra cost for the selected period — projected per year.",
+      "Includes expandable monthly comparisons comparing real vs. simulated costs.",
     ],
-    ctaTab: "device_costs",
-    ctaLabel: "Open Cost Analysis →",
+    ctaTab: "tariff_sim",
+    ctaLabel: "Open Tariff Simulator →",
     closeLabel: "Got it",
     reopenTitle: "What's new",
   },
   de: {
-    title: "Was ist neu in v0.11.0",
-    subtitle: "Neue Bereichs-Auswertung in der Kostenauswertung:",
+    title: "Was ist neu in v0.12.0",
+    subtitle: "Neuer Tarif-Simulator unter KOSTEN:",
     items: [
-      "Wechsle in der Kostenauswertung einfach zwischen Geräten und Bereichen – automatisch gruppiert nach deinen vorhandenen Home-Assistant-Bereichen (ohne manuelles Zuordnen!).",
-      "Klappe jeden Raum auf, um sofort alle Geräte darin inkl. Verbrauch, Kosten und Anteil zu sehen.",
-      "Enthält außerdem die Rechnungsabgleich-Liste, die 4. KPI-Karte auf der Übersicht, geräteübergreifendes „Was ist neu“ und vorausgefüllte GitHub-Fehlerberichte.",
+      "Vergleiche deinen echten Stundenverlauf aus Home Assistant (Strom, Gas oder Wasser) mit einem beliebigen Vergleichstarif – inkl. optionalem Tag-/Nachttarif (HT/NT).",
+      "Sieh sofort deine Ersparnis oder Mehrkosten für den Zeitraum – hochgerechnet aufs Jahr.",
+      "Mit aufklappbarer Monatsübersicht: echte vs. simulierte Kosten Monat für Monat.",
     ],
-    ctaTab: "device_costs",
-    ctaLabel: "Kostenauswertung öffnen →",
+    ctaTab: "tariff_sim",
+    ctaLabel: "Tarif-Simulator öffnen →",
     closeLabel: "Verstanden",
     reopenTitle: "Was ist neu",
   },
@@ -46,6 +46,7 @@ const STRINGS = {
       cost_backfill: "Historic Costs",
       device_costs: "Cost Analysis",
       bill_check: "Bill Check",
+      tariff_sim: "Tariff Simulator",
       base_fee: "Base Fees",
       backups: "Backups & Undo",
       settings: "Settings",
@@ -106,6 +107,7 @@ const STRINGS = {
       cost_backfill: "Historic Costs",
       device_costs: "Cost Analysis",
       bill_check: "Bill Check",
+      tariff_sim: "Tariff Simulator",
       base_fee: "Base Fees",
     },
     actions: {
@@ -209,6 +211,36 @@ const STRINGS = {
     fbForumBtn: "Discuss in Home Assistant Forum",
     fbForumUrl: "https://community.home-assistant.io/t/custom-integration-energy-dashboard-toolbox-alpha-clean-statistics-fix-over-tracking-manage-base-fees/1040857",
     fbCloseBtn: "Close",
+    tsTitle: "Tariff Simulator",
+    tsSubtitle: "Simulate an alternative tariff (flat or day/night HT/NT) on your real hourly Home Assistant usage — read-only, no data is changed.",
+    tsRanges: {
+      last_12_months: "Last 12 months",
+      this_year: "This year",
+      last_year: "Last year",
+      last_30_days: "Last 30 days",
+    },
+    tsUnitPriceLabel: "New unit price ({cur}/{unit})",
+    tsBaseFeeLabel: "New base fee ({cur}/month)",
+    tsHtNtToggle: "Day / Night tariff (HT/NT, optional)",
+    tsOffPeakPriceLabel: "Off-peak / NT price ({cur}/{unit})",
+    tsOffPeakStartLabel: "NT starts (hour)",
+    tsOffPeakEndLabel: "NT ends (hour)",
+    tsCalcBtn: "Simulate tariff",
+    tsCalculating: "Simulating...",
+    tsKpiCurrent: "Current cost (HA)",
+    tsKpiAlt: "Simulated tariff",
+    tsKpiSavings: "Estimated savings",
+    tsKpiExtra: "Extra cost",
+    tsKpiYearly: "Projected: {v}/year",
+    tsKpiBaseSub: "incl. {fee} base fee",
+    tsKpiAvgSub: "avg. {v}/{unit}",
+    tsKpiSplitSub: "HT: {ht} · NT: {nt}",
+    tsHintEnter: "Enter a unit price above and click \"Simulate tariff\" to compare against your real Home Assistant usage.",
+    tsMonthlyToggle: "Monthly comparison",
+    tsColCurrent: "Current",
+    tsColAlt: "Simulated",
+    tsColDiff: "Difference",
+    tsDisclaimer: "Note: Simulations are non-binding estimates based on your recorded Home Assistant statistics.",
     bcFrom: "From",
     bcUntil: "Until",
     bcMonthlyLabel: "Monthly prepayment ({cur}/month)",
@@ -534,6 +566,7 @@ const STRINGS = {
       cost_backfill: "Historische Kosten",
       device_costs: "Kostenauswertung",
       bill_check: "Rechnungsabgleich",
+      tariff_sim: "Tarif-Simulator",
       base_fee: "Grundgebühren",
       backups: "Backups & Undo",
       settings: "Einstellungen",
@@ -594,6 +627,7 @@ const STRINGS = {
       cost_backfill: "Historische Kosten",
       device_costs: "Kostenauswertung",
       bill_check: "Rechnungsabgleich",
+      tariff_sim: "Tarif-Simulator",
       base_fee: "Grundgebühren",
     },
     actions: {
@@ -697,6 +731,36 @@ const STRINGS = {
     fbForumBtn: "Im simon42-Forum diskutieren",
     fbForumUrl: "https://community.simon42.com/t/alpha-tester-gesucht-energy-dashboard-toolbox-alles-rund-ums-energiedashboard-in-einem-panel/98495",
     fbCloseBtn: "Schließen",
+    tsTitle: "Tarif-Simulator",
+    tsSubtitle: "Simuliert einen Vergleichstarif (Einheitspreis oder Tag-/Nachttarif HT/NT) auf Basis deines echten Stundenverlaufs in Home Assistant – rein zur Übersicht.",
+    tsRanges: {
+      last_12_months: "Letzte 12 Monate",
+      this_year: "Dieses Jahr",
+      last_year: "Letztes Jahr",
+      last_30_days: "Letzte 30 Tage",
+    },
+    tsUnitPriceLabel: "Neuer Arbeitspreis ({cur}/{unit})",
+    tsBaseFeeLabel: "Neue Grundgebühr ({cur}/Monat)",
+    tsHtNtToggle: "Tag-/Nachttarif (HT/NT, optional)",
+    tsOffPeakPriceLabel: "Nachttarif / NT-Preis ({cur}/{unit})",
+    tsOffPeakStartLabel: "NT ab (Uhr)",
+    tsOffPeakEndLabel: "NT bis (Uhr)",
+    tsCalcBtn: "Tarif simulieren",
+    tsCalculating: "Wird simuliert...",
+    tsKpiCurrent: "Aktuelle Kosten (HA)",
+    tsKpiAlt: "Vergleichstarif",
+    tsKpiSavings: "Mögliche Ersparnis",
+    tsKpiExtra: "Mehrkosten",
+    tsKpiYearly: "Hochgerechnet: {v}/Jahr",
+    tsKpiBaseSub: "inkl. {fee} Grundgebühr",
+    tsKpiAvgSub: "Ø {v}/{unit}",
+    tsKpiSplitSub: "HT: {ht} · NT: {nt}",
+    tsHintEnter: "Gib oben einen Vergleichs-Arbeitspreis ein und klicke auf „Tarif simulieren“.",
+    tsMonthlyToggle: "Monatsvergleich",
+    tsColCurrent: "Aktuell",
+    tsColAlt: "Vergleich",
+    tsColDiff: "Differenz",
+    tsDisclaimer: "Hinweis: Simulationen sind unverbindliche Schätzwerte auf Basis deiner aufgezeichneten Home-Assistant-Statistiken.",
     bcFrom: "Von",
     bcUntil: "Bis",
     bcMonthlyLabel: "Monatlicher Abschlag ({cur}/Monat)",
@@ -1089,6 +1153,12 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this._ovMonthCost = null;
     this._ovElecBill = null;
     this._bcForm = { start: "", end: "", monthly_prepayment: "", invoice_usage: "", invoice_total: "", invoice_unit_price: "", invoice_base_fee_monthly: "" };
+    this._tsType = "electricity";
+    this._tsRange = "last_12_months";
+    this._tsShowHtNt = false;
+    this._tsShowMonthly = false;
+    this._tsResult = null;
+    this._tsForm = { unit_price: "", base_fee: "", nt_price: "", nt_start: "22", nt_end: "6" };
     this._busy = false;
     this._toast = null;
     this._strategy = "remove_spike";
@@ -2893,6 +2963,164 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     `;
   }
 
+  async _runTariffSim() {
+    const parseOpt = (val) => {
+      const s = String(val ?? "").trim().replace(",", ".");
+      if (s === "") return null;
+      const n = Number(s);
+      return Number.isNaN(n) ? null : n;
+    };
+    const unitPrice = parseOpt(this._tsForm.unit_price);
+    if (unitPrice === null || unitPrice < 0) return;
+    const baseFee = parseOpt(this._tsForm.base_fee) ?? 0;
+    const ntPrice = this._tsShowHtNt ? parseOpt(this._tsForm.nt_price) : null;
+    const ntStart = this._tsShowHtNt && ntPrice !== null ? Number(this._tsForm.nt_start || 22) : null;
+    const ntEnd = this._tsShowHtNt && ntPrice !== null ? Number(this._tsForm.nt_end || 6) : null;
+
+    this._busy = true;
+    this._render();
+    try {
+      this._tsResult = await this._hass.callWS({
+        type: "energy_dashboard_toolbox/tariff_simulate",
+        energy_type: this._tsType,
+        range_key: this._tsRange,
+        alt_unit_price: unitPrice,
+        alt_base_fee_monthly: Math.max(0, baseFee),
+        alt_off_peak_price: ntPrice,
+        alt_off_peak_start: ntStart,
+        alt_off_peak_end: ntEnd,
+      });
+    } catch (err) {
+      this._showToast(err.message || String(err), true);
+    } finally {
+      this._busy = false;
+      this._render();
+    }
+  }
+
+  _renderTariffSim(t) {
+    const lang = this._hass?.language || "en";
+    const r = this._tsResult;
+    const cur = r?.currency || this._ovMonthCost?.currency || "EUR";
+    const unit = r?.unit || (this._tsType === "electricity" ? "kWh" : "m³");
+    const fmtMoney = (v) => `${Number(v || 0).toLocaleString(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${cur}`;
+    const fmtUsage = (v) => `${Number(v || 0).toLocaleString(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${unit}`;
+    const fmtPrice = (v) => v === null || v === undefined ? "—" : `${Number(v).toLocaleString(lang, { minimumFractionDigits: 3, maximumFractionDigits: 4 })} ${cur}`;
+    const isSaving = r && Number(r.diff) <= 0;
+    const diffAbs = r ? Math.abs(Number(r.diff || 0)) : 0;
+    const yearlyAbs = r ? Math.abs(Number(r.yearly_diff || 0)) : 0;
+    const canRun = !this._busy && String(this._tsForm.unit_price || "").trim() !== "";
+
+    return `
+      ${r && r.has_sources ? `
+        <div class="grid">
+          <div class="kpi">
+            <div class="kpi-label">${t.tsKpiCurrent}</div>
+            <div class="kpi-val">${this._esc(fmtMoney(r.current_total_cost))}</div>
+            <div class="muted" style="font-size:12px;margin-top:4px">${this._esc(t.tsKpiAvgSub.replace("{v}", fmtPrice(r.current_avg_price)).replace("{unit}", unit))}</div>
+            ${Number(r.current_base_fee_cost) > 0 ? `<div class="muted" style="font-size:12px;margin-top:2px">${this._esc(t.tsKpiBaseSub.replace("{fee}", fmtMoney(r.current_base_fee_cost)))}</div>` : ""}
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">${t.tsKpiAlt}</div>
+            <div class="kpi-val">${this._esc(fmtMoney(r.alt_total_cost))}</div>
+            <div class="muted" style="font-size:12px;margin-top:4px">${this._esc(t.tsKpiAvgSub.replace("{v}", fmtPrice(r.alt_avg_price)).replace("{unit}", unit))}</div>
+            ${Number(r.alt_base_fee_cost) > 0 ? `<div class="muted" style="font-size:12px;margin-top:2px">${this._esc(t.tsKpiBaseSub.replace("{fee}", fmtMoney(r.alt_base_fee_cost)))}</div>` : ""}
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">${isSaving ? t.tsKpiSavings : t.tsKpiExtra}</div>
+            <div class="kpi-val" style="color:${isSaving ? "#4caf50" : "#db4437"}">${this._esc(fmtMoney(diffAbs))}</div>
+            <div class="kpi-untracked">${this._esc(t.tsKpiYearly.replace("{v}", `${isSaving ? "−" : "+"}${fmtMoney(yearlyAbs)}`))}</div>
+            ${r.uses_ht_nt ? `<div class="muted" style="font-size:12px;margin-top:2px">${this._esc(t.tsKpiSplitSub.replace("{ht}", fmtUsage(r.peak_usage)).replace("{nt}", fmtUsage(r.off_peak_usage)))}</div>` : ""}
+          </div>
+        </div>
+      ` : ""}
+
+      <div class="card">
+        <h3 style="margin-bottom:4px">${t.tsTitle}</h3>
+        <p class="muted" style="margin:0 0 12px;font-size:13px;max-width:780px">${this._esc(t.tsSubtitle)}</p>
+
+        <div class="toolbar">
+          <label>${t.bcTypeLabel}:
+            <select id="ts-type">
+              ${["electricity", "gas", "water"].map((et) => `<option value="${et}" ${this._tsType === et ? "selected" : ""}>${this._esc(t.bcTypes[et])}</option>`).join("")}
+            </select>
+          </label>
+          <label>${t.dcRangeLabel}:
+            <select id="ts-range">
+              ${["last_12_months", "this_year", "last_year", "last_30_days"].map((rk) => `<option value="${rk}" ${this._tsRange === rk ? "selected" : ""}>${this._esc(t.tsRanges[rk])}</option>`).join("")}
+            </select>
+          </label>
+        </div>
+
+        ${r && !r.has_sources ? `<div class="preview-box warn" style="margin-bottom:12px">${this._esc(t.bcNotConfigured.replace("{type}", t.bcTypes[this._tsType]))}</div>` : ""}
+        ${!r ? `<div class="note-box" style="margin:0 0 12px">${this._esc(t.tsHintEnter)}</div>` : ""}
+
+        <div class="form-grid" style="margin-top:0">
+          <label>${this._esc(t.tsUnitPriceLabel.replace("{cur}", cur).replace("{unit}", unit))}
+            <input id="ts-price" type="number" step="0.0001" min="0" placeholder="${this._tsType === "electricity" ? "0.28" : "0.09"}" value="${this._esc(this._tsForm.unit_price)}"/>
+          </label>
+          <label>${this._esc(t.tsBaseFeeLabel.replace("{cur}", cur))}
+            <input id="ts-base" type="number" step="0.01" min="0" placeholder="12.50" value="${this._esc(this._tsForm.base_fee)}"/>
+          </label>
+        </div>
+
+        <div style="margin-top:12px">
+          <button class="btn" id="btn-ts-toggle-htnt" type="button">${this._tsShowHtNt ? "▾" : "▸"} ${this._esc(t.tsHtNtToggle)}</button>
+        </div>
+        ${this._tsShowHtNt ? `
+          <div class="form-grid" style="margin-top:10px">
+            <label>${this._esc(t.tsOffPeakPriceLabel.replace("{cur}", cur).replace("{unit}", unit))}
+              <input id="ts-nt-price" type="number" step="0.0001" min="0" placeholder="0.21" value="${this._esc(this._tsForm.nt_price)}"/>
+            </label>
+            <label>${this._esc(t.tsOffPeakStartLabel)}
+              <input id="ts-nt-start" type="number" min="0" max="23" value="${this._esc(this._tsForm.nt_start)}"/>
+            </label>
+            <label>${this._esc(t.tsOffPeakEndLabel)}
+              <input id="ts-nt-end" type="number" min="0" max="23" value="${this._esc(this._tsForm.nt_end)}"/>
+            </label>
+          </div>
+        ` : ""}
+
+        <div class="toolbar" style="margin-top:12px">
+          <button class="btn primary" id="btn-ts-run" type="button" ${canRun ? "" : "disabled"}>${this._busy ? t.tsCalculating : t.tsCalcBtn}</button>
+        </div>
+        <div class="muted" style="font-size:12px">${this._esc(t.tsDisclaimer)}</div>
+
+        ${r && r.has_sources && Array.isArray(r.monthly) && r.monthly.length > 0 ? `
+          <div style="margin-top:14px">
+            <button class="btn" id="btn-ts-toggle-monthly" type="button">${this._tsShowMonthly ? "▾" : "▸"} ${this._esc(t.tsMonthlyToggle)} (${r.monthly.length})</button>
+          </div>
+          ${this._tsShowMonthly ? `
+            <div class="table-wrap" style="margin-top:10px">
+              <table>
+                <thead>
+                  <tr>
+                    <th>${t.costColMonth}</th>
+                    <th class="num-col">${t.dcColUsage}</th>
+                    <th class="num-col">${t.tsColCurrent}</th>
+                    <th class="num-col">${t.tsColAlt}</th>
+                    <th class="num-col">${t.tsColDiff}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${r.monthly.map((m) => `
+                    <tr>
+                      <td class="mono">${this._esc(m.month)}</td>
+                      <td class="mono num-col">${this._esc(fmtUsage(m.usage))}</td>
+                      <td class="mono num-col">${this._esc(fmtMoney(m.current_cost))}</td>
+                      <td class="mono num-col">${this._esc(fmtMoney(m.alt_cost))}</td>
+                      <td class="mono num-col" style="color:${Number(m.diff) <= 0 ? "#4caf50" : "#db4437"}">${Number(m.diff) > 0 ? "+" : ""}${this._esc(fmtMoney(m.diff))}</td>
+                    </tr>
+                  `).join("")}
+                </tbody>
+              </table>
+            </div>
+          ` : ""}
+        ` : ""}
+      </div>
+    `;
+  }
+
   _renderDeviceCosts(t) {
     const lang = this._hass?.language || "en";
     const rep = this._dcReport;
@@ -4194,6 +4422,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     else if (this._tab === "cost_backfill") body = this._renderCostBackfill(t);
     else if (this._tab === "device_costs") body = this._renderDeviceCosts(t);
     else if (this._tab === "bill_check") body = this._renderBillCheck(t);
+    else if (this._tab === "tariff_sim") body = this._renderTariffSim(t);
     else if (this._tab === "base_fee") body = this._renderBaseFees(t);
     else if (this._tab === "backups") body = this._renderBackups(t);
     else if (this._tab === "settings") body = this._renderSettings(t);
@@ -4344,7 +4573,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.11.0-beta.2")}</span>
+            <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.12.0-beta.1")}</span>
           </div>
         </div>
       </header>
@@ -4368,6 +4597,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
                 <div class="nav-group-title">${this._esc(t.navGroupCosts)}</div>
                 ${navBtn("device_costs")}
                 ${navBtn("bill_check")}
+                ${navBtn("tariff_sim")}
                 ${navBtn("cost_backfill")}
                 ${navBtn("base_fee", feeWarnCount)}
               </div>
@@ -4411,6 +4641,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           meter_replace: "Meter Replacement",
           device_costs: "Cost Analysis",
           bill_check: "Bill Check",
+          tariff_sim: "Tariff Simulator",
           cost_backfill: "Historic Costs",
           base_fee: "Base Fees",
           backups: "Backups & Undo",
@@ -4960,6 +5191,45 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       this._bcShowInvoice = !this._bcShowInvoice;
       this._render();
     });
+    const tsType = this.shadowRoot.querySelector("#ts-type");
+    if (tsType) tsType.addEventListener("change", (e) => {
+      this._tsType = e.target.value;
+      this._tsResult = null;
+      this._render();
+    });
+    const tsRange = this.shadowRoot.querySelector("#ts-range");
+    if (tsRange) tsRange.addEventListener("change", (e) => {
+      this._tsRange = e.target.value;
+      this._tsResult = null;
+      this._render();
+    });
+    const bindTsField = (sel, key) => {
+      const el = this.shadowRoot.querySelector(sel);
+      if (el) el.addEventListener("input", (e) => {
+        this._tsForm[key] = e.target.value;
+        if (key === "unit_price") {
+          const btn = this.shadowRoot.querySelector("#btn-ts-run");
+          if (btn) btn.disabled = this._busy || String(this._tsForm.unit_price || "").trim() === "";
+        }
+      });
+    };
+    bindTsField("#ts-price", "unit_price");
+    bindTsField("#ts-base", "base_fee");
+    bindTsField("#ts-nt-price", "nt_price");
+    bindTsField("#ts-nt-start", "nt_start");
+    bindTsField("#ts-nt-end", "nt_end");
+    const tsToggleHtNt = this.shadowRoot.querySelector("#btn-ts-toggle-htnt");
+    if (tsToggleHtNt) tsToggleHtNt.addEventListener("click", () => {
+      this._tsShowHtNt = !this._tsShowHtNt;
+      this._render();
+    });
+    const tsToggleMonthly = this.shadowRoot.querySelector("#btn-ts-toggle-monthly");
+    if (tsToggleMonthly) tsToggleMonthly.addEventListener("click", () => {
+      this._tsShowMonthly = !this._tsShowMonthly;
+      this._render();
+    });
+    const tsRun = this.shadowRoot.querySelector("#btn-ts-run");
+    if (tsRun) tsRun.addEventListener("click", () => this._runTariffSim());
     const dcFlat = this.shadowRoot.querySelector("#dc-flat-price");
     if (dcFlat) dcFlat.addEventListener("change", (e) => { this._dcFlatPrice = e.target.value; });
     const dcHide = this.shadowRoot.querySelector("#dc-hide-zero");

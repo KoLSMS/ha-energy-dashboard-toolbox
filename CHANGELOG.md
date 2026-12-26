@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.12.0-beta.1 (2026-12-26)
+
+### Added
+- **Tariff Simulator / Tarif-Simulator (new full feature under Costs):**
+  - Simulates your **real hourly usage** from Home Assistant (electricity, gas, or water) against an alternative flat or **day/night (HT/NT)** tariff (`unit price` + `monthly base fee`).
+  - Shows 3 live KPI cards: **Current cost (HA)**, **Simulated tariff**, and **Savings / Extra cost** (projected per year!).
+  - Expandable **Monthly comparison** table comparing real vs. simulated cost month by month.
+  - New `modules/tariff_sim/calculator.py`, WebSocket command `tariff_simulate`, and unit test `test_simulate_tariff_flat_and_ht_nt`.
+- Updated the **What's New** splash dialog to **`v0.12.0`** with a direct shortcut to **Tariff Simulator**.
+
 ## v0.11.0-beta.2 (2026-12-26)
 
 ### Added

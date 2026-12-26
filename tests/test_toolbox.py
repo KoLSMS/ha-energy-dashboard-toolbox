@@ -41,6 +41,9 @@ from custom_components.energy_dashboard_toolbox.modules.cost_backfill.periods im
 from custom_components.energy_dashboard_toolbox.modules.bill_check.calculator import (
     compute_bill_check,
 )
+from custom_components.energy_dashboard_toolbox.modules.tariff_sim.calculator import (
+    simulate_tariff,
+)
 from custom_components.energy_dashboard_toolbox.modules.device_costs.calculator import (
     compute_device_costs,
     sum_net_deltas,
@@ -403,3 +406,31 @@ def test_compute_bill_check_prognosis_and_invoice() -> None:
     assert checked["inv_expected_total"] == 780.0
     assert checked["inv_math_diff"] == 70.0
     assert checked["inv_math_status"] == "diff"
+
+
+def test_simulate_tariff_flat_and_ht_nt() -> None:
+    t_day = datetime(2026, 3, 1, 14, 0, tzinfo=timezone.utc).timestamp()
+    t_night = datetime(2026, 3, 1, 23, 0, tzinfo=timezone.utc).timestamp()
+    res = simulate_tariff(
+        energy_type="electricity",
+        unit="kWh",
+        currency="EUR",
+        hourly_usage={t_day: 100.0, t_night: 100.0},
+        hourly_current_cost={t_day: 35.0, t_night: 35.0},
+        to_local=lambda dt: dt,
+        period_months=1.0,
+        current_base_fee_cost=15.0,
+        current_total_cost_override=85.0,
+        alt_unit_price=0.32,
+        alt_base_fee_monthly=10.0,
+        alt_off_peak_price=0.20,
+        alt_off_peak_start=22,
+        alt_off_peak_end=6,
+    )
+    assert res["peak_usage"] == 100.0
+    assert res["off_peak_usage"] == 100.0
+    assert res["alt_energy_cost"] == 52.0
+    assert res["alt_base_fee_cost"] == 10.0
+    assert res["alt_total_cost"] == 62.0
+    assert res["diff"] == -23.0  # saves 23 EUR/month
+    assert res["yearly_diff"] == -276.0
