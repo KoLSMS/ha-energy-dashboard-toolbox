@@ -3738,6 +3738,25 @@ async def ws_energy_report(
             total += val
         return total
 
+    def _window_coverage(sids: list[str], w_start: float, w_end: float) -> tuple[int, str | None]:
+        days: set[str] = set()
+        first_ts: float | None = None
+        for sid in sids:
+            ser = series_map.get(sid)
+            if not ser:
+                continue
+            for pt in ser.points:
+                if w_start <= pt.start_ts < w_end and (pt.sum is not None or pt.state is not None):
+                    if first_ts is None or pt.start_ts < first_ts:
+                        first_ts = pt.start_ts
+                    days.add(dt_util.as_local(datetime.fromtimestamp(pt.start_ts, tz=timezone.utc)).date().isoformat())
+        first_iso = (
+            dt_util.as_local(datetime.fromtimestamp(first_ts, tz=timezone.utc)).date().isoformat()
+            if first_ts is not None
+            else None
+        )
+        return len(days), first_iso
+
     min_ts, max_ts = start_utc.timestamp(), end_utc.timestamp()
     pmin_ts, pmax_ts = prev_start_utc.timestamp(), prev_end_utc.timestamp()
     cur_sd, cur_ed = dt_util.as_local(start_utc).date(), dt_util.as_local(end_utc).date()
@@ -3764,13 +3783,18 @@ async def ws_energy_report(
         bf_prev = rec_bf_prev if rec_bf_prev > 0 else estimate_base_fee_for_type(prev_sd, prev_ed, et, fee_configs)
         tot_prev = c_prev + bf_prev
 
+        cur_days, _ = _window_coverage(meta["sources"], min_ts, max_ts)
+        prev_days, prev_first_iso = _window_coverage(meta["sources"], pmin_ts, pmax_ts)
+        yoy_complete = prev_days > 0 and cur_days > 0 and prev_days >= int(cur_days * 0.9)
+        yoy_incomplete = prev_days > 0 and not yoy_complete
+
         if et == "electricity":
             elec_cur_usage = u_cur
             elec_cur_energy_cost = c_cur
             elec_cur_bf = bf_cur
 
-        usage_yoy = round(((u_cur - u_prev) / u_prev) * 100.0, 1) if u_prev > 0.01 else None
-        cost_yoy = round(((tot_cur - tot_prev) / tot_prev) * 100.0, 1) if tot_prev > 0.01 else None
+        usage_yoy = round(((u_cur - u_prev) / u_prev) * 100.0, 1) if (yoy_complete and u_prev > 0.01) else None
+        cost_yoy = round(((tot_cur - tot_prev) / tot_prev) * 100.0, 1) if (yoy_complete and tot_prev > 0.01) else None
         energies_out.append(
             {
                 "energy_type": et,
@@ -3781,6 +3805,10 @@ async def ws_energy_report(
                 "total_cost": round(tot_cur, 2),
                 "prev_usage": round(u_prev, 2) if u_prev > 0.01 else None,
                 "prev_total_cost": round(tot_prev, 2) if tot_prev > 0.01 else None,
+                "cur_days": cur_days,
+                "prev_days": prev_days,
+                "prev_first_date": prev_first_iso,
+                "yoy_incomplete": yoy_incomplete,
                 "usage_yoy_pct": usage_yoy,
                 "cost_yoy_pct": cost_yoy,
             }

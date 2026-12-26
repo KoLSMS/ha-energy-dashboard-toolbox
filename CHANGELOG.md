@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.0.1 (2026-12-26)
+
+### Fixed
+- **Energy Report YoY comparison guard / Vorjahresvergleich-Schutz:** Only shows a year-over-year percentage (`%`) when the prior-year window has at least **90 %** day coverage compared to the current period. Incomplete prior years now calmly show **`Prior year incomplete (X d, from YYYY-MM-DD)` / `Vorjahr unvollständig (X T., ab YYYY-MM-DD)`** instead of a misleading spike (e.g. `+59.7 %`).
+- **Transparent prior-year values:** When coverage is complete, the exact prior-year usage and total cost now appear directly beneath each `%` figure in the printable report.
+
 ## v1.0.0 (2026-12-26)
 
 First stable release of **Energy Dashboard Toolbox** — all core modules complete and ready for everyday use. Future updates follow SemVer (`v1.0.x` fixes, `v1.1.0+` optional additions).

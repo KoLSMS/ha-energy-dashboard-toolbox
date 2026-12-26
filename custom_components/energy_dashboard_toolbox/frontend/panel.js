@@ -3777,17 +3777,28 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       const periodTitle = t.repRanges[data.range_key] || data.period_label;
       const genDate = new Date(data.generated_at || Date.now()).toLocaleString(lang);
 
-      const energiesRows = (data.energies || []).map((e) => `
+      const energiesRows = (data.energies || []).map((e) => {
+        const incNote = e.yoy_incomplete
+          ? `<div class="muted" style="font-size:10px">${esc(isDe ? `Vorjahr unvollständig (${e.prev_days} T.${e.prev_first_date ? `, ab ${e.prev_first_date}` : ""})` : `Prior year incomplete (${e.prev_days} d${e.prev_first_date ? `, from ${e.prev_first_date}` : ""})`)}</div>`
+          : "";
+        const usageYoyCell = e.yoy_incomplete
+          ? `<span class="muted">—</span>${incNote}`
+          : `${esc(yoy(e.usage_yoy_pct))}${e.prev_usage !== null && e.prev_usage !== undefined ? `<div class="muted" style="font-size:10px">${esc(num(e.prev_usage, e.unit))}</div>` : ""}`;
+        const costYoyCell = e.yoy_incomplete
+          ? `<span class="muted">—</span>${incNote}`
+          : `${esc(yoy(e.cost_yoy_pct))}${e.prev_total_cost !== null && e.prev_total_cost !== undefined ? `<div class="muted" style="font-size:10px">${esc(money(e.prev_total_cost))}</div>` : ""}`;
+        return `
         <tr>
           <td><strong>${esc(etLabel(e.energy_type))}</strong></td>
           <td class="num">${esc(num(e.usage, e.unit))}</td>
           <td class="num">${esc(money(e.energy_cost))}</td>
           <td class="num">${esc(money(e.base_fee_cost))}</td>
           <td class="num"><strong>${esc(money(e.total_cost))}</strong></td>
-          <td class="num">${esc(yoy(e.usage_yoy_pct))}</td>
-          <td class="num">${esc(yoy(e.cost_yoy_pct))}</td>
+          <td class="num">${usageYoyCell}</td>
+          <td class="num">${costYoyCell}</td>
         </tr>
-      `).join("");
+      `;
+      }).join("");
 
       const eb = data.electricity_breakdown || {};
       const devRows = (data.top_devices || []).map((d, idx) => `
@@ -5601,7 +5612,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">v${this._esc(this._overview?.version || "1.0.0")}</span>
+            <span class="alpha">v${this._esc(this._overview?.version || "1.0.1")}</span>
           </div>
         </div>
       </header>
