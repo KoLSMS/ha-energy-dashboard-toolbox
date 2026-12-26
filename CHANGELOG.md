@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.13.0-beta.5 (2026-12-26)
+
+### Improved
+- **Clearer sidebar navigation hierarchy / Menüleiste optisch klarer gegliedert:** Added subtle dividers between navigation groups, bolder uppercase section headers (**Repair**, **Costs**, **System**), and gentle indentation for sub-items (desktop) plus subtle vertical separators on mobile.
+
 ## v0.13.0-beta.4 (2026-12-26)
 
 ### Fixed

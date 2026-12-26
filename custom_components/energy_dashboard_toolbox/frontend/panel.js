@@ -4990,10 +4990,12 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         .tab { background: none; border: none; color: var(--secondary-text-color); padding: 10px 14px; cursor: pointer; font-size: 14px; border-bottom: 2px solid transparent; }
         .tab.active { color: var(--primary-color); border-bottom-color: var(--primary-color); font-weight: 500; }
         .app-shell { display: flex; align-items: flex-start; gap: 18px; }
-        .sidebar { width: 224px; flex-shrink: 0; background: var(--card-background-color); border: 1px solid var(--divider-color); border-radius: 12px; padding: 10px; box-sizing: border-box; display: flex; flex-direction: column; gap: 12px; position: sticky; top: 16px; }
+        .sidebar { width: 232px; flex-shrink: 0; background: var(--card-background-color); border: 1px solid var(--divider-color); border-radius: 12px; padding: 10px; box-sizing: border-box; display: flex; flex-direction: column; gap: 0; position: sticky; top: 16px; }
         .nav-group { display: flex; flex-direction: column; gap: 2px; }
-        .nav-group-title { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--secondary-text-color); padding: 2px 10px 4px; font-weight: 500; }
-        .nav-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; background: none; border: none; border-left: 3px solid transparent; border-radius: 8px; padding: 8px 10px; cursor: pointer; font-size: 13px; color: var(--primary-text-color); text-align: left; box-sizing: border-box; transition: background 0.12s ease; }
+        .nav-group + .nav-group { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--divider-color); }
+        .nav-group-title { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--primary-text-color); opacity: 0.72; padding: 2px 10px 6px; font-weight: 700; }
+        .nav-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; background: none; border: none; border-left: 3px solid transparent; border-radius: 8px; padding: 7px 10px; cursor: pointer; font-size: 13px; color: var(--primary-text-color); text-align: left; box-sizing: border-box; transition: background 0.12s ease; }
+        .nav-group-title ~ .nav-item { padding-left: 18px; }
         .nav-item:hover { background: var(--secondary-background-color); }
         .nav-item.active { background: rgba(3,169,244,0.12); color: var(--primary-color); border-left-color: var(--primary-color); font-weight: 500; }
         .nav-badge { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: rgba(255,152,0,0.18); color: #ff9800; flex-shrink: 0; }
@@ -5003,8 +5005,10 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           .app-shell { flex-direction: column; gap: 12px; }
           .sidebar { position: static; width: 100%; flex-direction: row; flex-wrap: nowrap; overflow-x: auto; gap: 6px; padding: 6px 8px; }
           .nav-group { flex-direction: row; flex-shrink: 0; gap: 4px; }
+          .nav-group + .nav-group { margin-top: 0; padding-top: 0; border-top: none; margin-left: 4px; padding-left: 8px; border-left: 1px solid var(--divider-color); }
           .nav-group-title { display: none; }
           .nav-item { width: auto; white-space: nowrap; border-left: none; border-bottom: 2px solid transparent; padding: 7px 10px; }
+          .nav-group-title ~ .nav-item { padding-left: 10px; }
           .nav-item.active { border-left-color: transparent; border-bottom-color: var(--primary-color); }
           .main-content { width: 100%; }
         }
@@ -5119,7 +5123,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.13.0-beta.4")}</span>
+            <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.13.0-beta.5")}</span>
           </div>
         </div>
       </header>
