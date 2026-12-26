@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.10.0-beta.3 (2026-12-26)
+
+### Improved
+- **Calmer first-time experience in Bill Check / Rechnungsabgleich:**
+  - When no monthly prepayment is set yet, KPI cards now show **Not set yet / Noch nicht hinterlegt** and **`—`** instead of a scary red payment-due amount (while keeping the helpful **Recommended: ~XX EUR/month** line).
+  - Added a gentle blue hint box explaining what to enter first.
+  - Collapsed the 4 optional invoice verification fields under **`▸ Check actual utility bill (optional)`** / **`▸ Echte Rechnung gegenprüfen (optional)`** (auto-expands if invoice values are already saved).
+
 ## v0.10.0-beta.2 (2026-12-26)
 
 ### Added

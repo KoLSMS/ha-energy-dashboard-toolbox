@@ -168,6 +168,10 @@ const STRINGS = {
     bcKpiBaseSub: "incl. {fee} base fee",
     bcKpiPrepay: "Prepayments in period",
     bcKpiPrepaySub: "{m} months × {v}",
+    bcKpiPrepayNone: "Not set yet",
+    bcKpiResultNeutral: "Credit / Payment due",
+    bcNoPrepayHint: "Enter your monthly prepayment below so we can calculate your projected credit or payment due.",
+    bcInvoiceToggle: "Check actual utility bill (optional)",
     bcKpiCredit: "Projected credit",
     bcKpiOwed: "Projected payment due",
     bcKpiCreditActual: "Credit",
@@ -609,6 +613,10 @@ const STRINGS = {
     bcKpiBaseSub: "inkl. {fee} Grundgebühr",
     bcKpiPrepay: "Abschläge im Zeitraum",
     bcKpiPrepaySub: "{m} Monate × {v}",
+    bcKpiPrepayNone: "Noch nicht hinterlegt",
+    bcKpiResultNeutral: "Guthaben / Nachzahlung",
+    bcNoPrepayHint: "Trage unten deinen monatlichen Abschlag ein, damit wir dein Guthaben oder deine Nachzahlung berechnen können.",
+    bcInvoiceToggle: "Echte Rechnung gegenprüfen (optional)",
     bcKpiCredit: "Vorauss. Guthaben",
     bcKpiOwed: "Vorauss. Nachzahlung",
     bcKpiCreditActual: "Guthaben",
@@ -985,6 +993,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this._dcExpanded = new Set();
     this._bcType = "electricity";
     this._bcData = null;
+    this._bcShowInvoice = false;
     this._bcForm = { start: "", end: "", monthly_prepayment: "", invoice_usage: "", invoice_total: "", invoice_unit_price: "", invoice_base_fee_monthly: "" };
     this._busy = false;
     this._toast = null;
@@ -2438,6 +2447,9 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         energy_type: energyType,
       });
       this._bcData = res;
+      this._bcShowInvoice = Boolean(
+        res.invoice_usage !== null || res.invoice_total !== null || res.invoice_unit_price !== null || res.invoice_base_fee_monthly !== null
+      );
       this._bcForm = {
         start: res.start || "",
         end: res.end || "",
@@ -2507,9 +2519,10 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     const fmtMoney = (v) => `${Number(v || 0).toLocaleString(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${cur}`;
     const fmtUsage = (v) => `${Number(v || 0).toLocaleString(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${unit}`;
     const fmtPct = (v) => `${v > 0 ? "+" : ""}${Number(v || 0).toLocaleString(lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %`;
+    const hasPrepay = Boolean(d && Number(d.monthly_prepayment || 0) > 0);
     const isCredit = d && Number(d.balance) >= 0;
     const balanceAbs = d ? Math.abs(Number(d.balance || 0)) : 0;
-    const balanceColor = !d ? "" : isCredit ? "#4caf50" : "#db4437";
+    const balanceColor = (!d || !hasPrepay) ? "" : isCredit ? "#4caf50" : "#db4437";
     const showInv = Boolean(d && (d.invoice_usage !== null || d.invoice_total !== null));
 
     return `
@@ -2524,12 +2537,12 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </div>
           <div class="kpi">
             <div class="kpi-label">${t.bcKpiPrepay}</div>
-            <div class="kpi-val">${this._esc(fmtMoney(d.prepayment_total))}</div>
-            <div class="muted" style="font-size:12px;margin-top:4px">${this._esc(t.bcKpiPrepaySub.replace("{m}", Number(d.months_count).toLocaleString(lang, { maximumFractionDigits: 1 })).replace("{v}", fmtMoney(d.monthly_prepayment)))}</div>
+            <div class="kpi-val">${hasPrepay ? this._esc(fmtMoney(d.prepayment_total)) : `<span class="muted" style="font-size:20px">${this._esc(t.bcKpiPrepayNone)}</span>`}</div>
+            ${hasPrepay ? `<div class="muted" style="font-size:12px;margin-top:4px">${this._esc(t.bcKpiPrepaySub.replace("{m}", Number(d.months_count).toLocaleString(lang, { maximumFractionDigits: 1 })).replace("{v}", fmtMoney(d.monthly_prepayment)))}</div>` : ""}
           </div>
           <div class="kpi">
-            <div class="kpi-label">${d.is_complete ? (isCredit ? t.bcKpiCreditActual : t.bcKpiOwedActual) : (isCredit ? t.bcKpiCredit : t.bcKpiOwed)}</div>
-            <div class="kpi-val" style="color:${balanceColor}">${this._esc(fmtMoney(balanceAbs))}</div>
+            <div class="kpi-label">${!hasPrepay ? t.bcKpiResultNeutral : (d.is_complete ? (isCredit ? t.bcKpiCreditActual : t.bcKpiOwedActual) : (isCredit ? t.bcKpiCredit : t.bcKpiOwed))}</div>
+            <div class="kpi-val" style="${balanceColor ? `color:${balanceColor}` : ""}">${hasPrepay ? this._esc(fmtMoney(balanceAbs)) : "—"}</div>
             ${Number(d.recommended_monthly) > 0 ? `<div class="kpi-untracked">${this._esc(t.bcKpiRecommended.replace("{v}", fmtMoney(d.recommended_monthly)))}</div>` : ""}
           </div>
         </div>
@@ -2548,6 +2561,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         </div>
 
         ${d && !d.has_sources ? `<div class="preview-box warn" style="margin-bottom:12px">${this._esc(t.bcNotConfigured.replace("{type}", t.bcTypes[this._bcType]))}</div>` : ""}
+        ${d && d.has_sources && !hasPrepay ? `<div class="note-box" style="margin:0 0 12px">${this._esc(t.bcNoPrepayHint)}</div>` : ""}
 
         <div class="form-grid" style="margin-top:0">
           <label>${t.bcFrom}
@@ -2559,19 +2573,27 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           <label>${this._esc(t.bcMonthlyLabel.replace("{cur}", cur))}
             <input id="bc-prepay" type="number" step="0.01" min="0" value="${this._esc(this._bcForm.monthly_prepayment)}"/>
           </label>
-          <label>${this._esc(t.bcInvUsageLabel.replace("{unit}", unit))}
-            <input id="bc-inv-usage" type="number" step="0.01" min="0" value="${this._esc(this._bcForm.invoice_usage)}"/>
-          </label>
-          <label>${this._esc(t.bcInvTotalLabel.replace("{cur}", cur))}
-            <input id="bc-inv-total" type="number" step="0.01" min="0" value="${this._esc(this._bcForm.invoice_total)}"/>
-          </label>
-          <label>${this._esc(t.bcInvUnitPriceLabel.replace("{cur}", cur).replace("{unit}", unit))}
-            <input id="bc-inv-price" type="number" step="0.0001" min="0" value="${this._esc(this._bcForm.invoice_unit_price)}"/>
-          </label>
-          <label>${this._esc(t.bcInvBaseFeeLabel.replace("{cur}", cur))}
-            <input id="bc-inv-base" type="number" step="0.01" min="0" value="${this._esc(this._bcForm.invoice_base_fee_monthly)}"/>
-          </label>
         </div>
+
+        <div style="margin-top:12px">
+          <button class="btn" id="btn-bc-toggle-inv" type="button">${this._bcShowInvoice ? "▾" : "▸"} ${this._esc(t.bcInvoiceToggle)}</button>
+        </div>
+        ${this._bcShowInvoice ? `
+          <div class="form-grid" style="margin-top:10px">
+            <label>${this._esc(t.bcInvUsageLabel.replace("{unit}", unit))}
+              <input id="bc-inv-usage" type="number" step="0.01" min="0" value="${this._esc(this._bcForm.invoice_usage)}"/>
+            </label>
+            <label>${this._esc(t.bcInvTotalLabel.replace("{cur}", cur))}
+              <input id="bc-inv-total" type="number" step="0.01" min="0" value="${this._esc(this._bcForm.invoice_total)}"/>
+            </label>
+            <label>${this._esc(t.bcInvUnitPriceLabel.replace("{cur}", cur).replace("{unit}", unit))}
+              <input id="bc-inv-price" type="number" step="0.0001" min="0" value="${this._esc(this._bcForm.invoice_unit_price)}"/>
+            </label>
+            <label>${this._esc(t.bcInvBaseFeeLabel.replace("{cur}", cur))}
+              <input id="bc-inv-base" type="number" step="0.01" min="0" value="${this._esc(this._bcForm.invoice_base_fee_monthly)}"/>
+            </label>
+          </div>
+        ` : ""}
 
         <div class="toolbar" style="margin-top:12px">
           <button class="btn primary" id="btn-bc-save" ${this._busy ? "disabled" : ""}>${t.bcSaveBtn}</button>
@@ -3927,7 +3949,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.10.0-beta.2")}</span>
+            <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.10.0-beta.3")}</span>
           </div>
         </div>
       </header>
@@ -4445,6 +4467,11 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     bindBcField("#bc-inv-base", "invoice_base_fee_monthly");
     const bcSave = this.shadowRoot.querySelector("#btn-bc-save");
     if (bcSave) bcSave.addEventListener("click", () => this._saveBillCheck());
+    const bcToggleInv = this.shadowRoot.querySelector("#btn-bc-toggle-inv");
+    if (bcToggleInv) bcToggleInv.addEventListener("click", () => {
+      this._bcShowInvoice = !this._bcShowInvoice;
+      this._render();
+    });
     const dcFlat = this.shadowRoot.querySelector("#dc-flat-price");
     if (dcFlat) dcFlat.addEventListener("change", (e) => { this._dcFlatPrice = e.target.value; });
     const dcHide = this.shadowRoot.querySelector("#dc-hide-zero");
