@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.10.0-beta.9 (2026-12-26)
+
+### Improved
+- **German wording polish:** Replaced remaining `Stunde(n)` / `Eintrag/Einträge` phrases with natural wording and unified `Sicherung` → `Backup` / `Statistik-Backup`.
+- **Documentation:** Updated `README.md` with all improvements from `v0.10.0-beta.3` through `v0.10.0-beta.9`.
+
 ## v0.10.0-beta.8 (2026-12-26)
 
 ### Improved

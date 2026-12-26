@@ -602,11 +602,11 @@ const STRINGS = {
     otScope: "Vergleicht jede Stunde deinen Hauptzähler (Strombezug) mit der Summe aller Einzelgeräte (Abweichungen ab {min} kWh).",
     otIntro: "Findet Stunden, in denen deine Einzelgeräte zusammen mehr Strom melden als dein Hauptzähler (der graue Balken nach unten im Energiedashboard). Beim Beheben wird die Differenz sauber zwischen der Stunde und der Folgestunde ausgeglichen – es geht keine einzige kWh verloren.",
     otScanBtn: "Übererfassung prüfen",
-    otFound: "Stunde(n) mit Übererfassung gefunden in",
+    otFound: "Stunden mit Übererfassung gefunden in",
     otAllClean: "Keine Übererfassung gefunden – alle Stunden passen sauber zusammen.",
     otApplyBtn: "Ausgewählte ausgleichen (mit Backup)",
-    otConfirm: "{n} ausgewählte Stunde(n) sauber mit der Folgestunde ausgleichen? Vorher wird automatisch eine Sicherung abgelegt.",
-    otApplied: "{n} Stunde(n) ausgeglichen. Sicherung: {id}",
+    otConfirm: "{n} ausgewählte Stunden sauber mit der Folgestunde ausgleichen? Vorher wird automatisch ein Statistik-Backup abgelegt.",
+    otApplied: "{n} Stunden ausgeglichen. Backup: {id}",
     otColGrid: "Hauptzähler",
     otColDevices: "Geräte gesamt",
     otColOver: "Übererfassung",
@@ -716,8 +716,8 @@ const STRINGS = {
       ha_higher: "Home Assistant liegt über der Rechnung. Prüfe Arbeitspreis oder Statistik-Bereinigung.",
     },
     bcPeriodProgress: "Basis: {elapsed} von {total} Tagen (auf den gesamten Zeitraum hochgerechnet).",
-    mrConfirm: "{copied} Stunde(n) vom alten in den neuen Sensor kopieren und {shifted} vorhandene Stunde(n) um +{offset} {unit} anheben? Vorher wird automatisch ein Statistik-Backup abgelegt. Der alte Sensor selbst bleibt unverändert.",
-    mrDone: "{copied} Stunde(n) übernommen und {shifted} Stunde(n) verschoben (+{offset} {unit}). Backup: {id}",
+    mrConfirm: "{copied} Stunden vom alten in den neuen Sensor kopieren und {shifted} vorhandene Stunden um +{offset} {unit} anheben? Vorher wird automatisch ein Statistik-Backup abgelegt. Der alte Sensor selbst bleibt unverändert.",
+    mrDone: "{copied} Stunden übernommen und {shifted} Stunden verschoben (+{offset} {unit}). Backup: {id}",
     mrNoSources: "Noch keine Energie- oder Volumenstatistiken gefunden.",
     mrLoading: "Sensoren werden geladen...",
     noIssues: "Keine Auffälligkeiten gefunden.",
@@ -738,9 +738,9 @@ const STRINGS = {
     ignoreSelected: "Ausgewählte ignorieren",
     ignoredTitle: "Ignorierte Einträge",
     unignoreSelected: "Ausgewählte wieder anzeigen",
-    ignoredToast: "{n} Eintrag/Einträge ignoriert. Sie zählen nicht mehr als Hinweis.",
-    unignoredToast: "{n} Eintrag/Einträge wieder freigegeben – Liste wurde aktualisiert.",
-    fixAppliedToast: "{n} Eintrag/Einträge korrigiert (Backup: {id}) – Liste wird aktualisiert...",
+    ignoredToast: "{n} Einträge ignoriert. Sie zählen nicht mehr als Hinweis.",
+    unignoredToast: "{n} Einträge wieder freigegeben – Liste wurde aktualisiert.",
+    fixAppliedToast: "{n} Einträge korrigiert (Backup: {id}) – Liste wird aktualisiert...",
     updateStateLabel: "Falschen Zählerstand ebenfalls korrigieren",
     foundAnomalies: "Auffälligkeiten gefunden in",
     selectAllTitle: "Alle auswählen / abwählen",
@@ -835,7 +835,7 @@ const STRINGS = {
     costConfirmDelete: "Nur den Eintrag „{name}“ löschen? Deine bereits gespeicherten Energiedaten in Home Assistant bleiben dabei unverändert.",
     costActivePrice: "Aktueller Preis",
     costPreviewSummary: "Vorschau: {hours} Std. · {energy} · alt {old} → neu {new} (Differenz {diff})",
-    costMissingHours: "Warnung: {n} Stunde(n) sind durch keinen Preiszeitraum abgedeckt – Speichern ist gesperrt.",
+    costMissingHours: "Warnung: {n} Std. sind durch keinen Preiszeitraum abgedeckt – Speichern ist gesperrt.",
     costMonthlyTitle: "Monatsübersicht",
     costColMonth: "Monat",
     costColEnergy: "Verbrauch",
@@ -4175,7 +4175,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.10.0-beta.8")}</span>
+            <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.10.0-beta.9")}</span>
           </div>
         </div>
       </header>
