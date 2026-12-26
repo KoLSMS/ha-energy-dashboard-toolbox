@@ -46,7 +46,7 @@ const STRINGS = {
       meter_reading: "Meter Reading",
       cost_backfill: "Historic Costs",
       device_costs: "Cost Analysis",
-      bill_check: "Bill Check",
+      bill_check: "Prepayments & Bills",
       tariff_sim: "Tariff Simulator",
       base_fee: "Base Fees",
       backups: "Backups & Undo",
@@ -61,7 +61,8 @@ const STRINGS = {
     kpiCostMonth: "Power cost (this month)",
     kpiCostMonthLink: "Cost analysis →",
     kpiCostCreditShort: "est. +{v} credit",
-    kpiCostOwedShort: "est. -{v} due",
+    kpiCostOwedShort: "est. {v} due",
+    kpiCostCheckTariffsLink: "Compare tariffs →",
     kpiFixLink: "Review & fix →",
     issuesCountOne: "1 issue",
     issuesCountMany: "{n} issues",
@@ -108,7 +109,7 @@ const STRINGS = {
       meter_reading: "Meter Reading",
       cost_backfill: "Historic Costs",
       device_costs: "Cost Analysis",
-      bill_check: "Bill Check",
+      bill_check: "Prepayments & Bills",
       tariff_sim: "Tariff Simulator",
       base_fee: "Base Fees",
     },
@@ -164,8 +165,8 @@ const STRINGS = {
     mrNoNewStats: "No long-term statistics found for the new sensor.",
     mrNoDataBefore: "The old sensor has no data before the new sensor started. Did you maybe swap old and new sensor?",
     mrSwapBtn: "Swap sensors",
-    bcTitle: "Bill Check & Prepayments",
-    bcSubtitle: "Compare your monthly prepayments and optional actual utility bill directly against Home Assistant — read-only, no statistics are modified.",
+    bcTitle: "Prepayments & Bills",
+    bcSubtitle: "Track your monthly prepayments and credit/balance forecast — and optionally compare an actual utility bill against Home Assistant (read-only, no data is changed).",
     bcTypeLabel: "Energy type",
     bcTypes: { electricity: "Electricity", gas: "Gas", water: "Water" },
     bcNotConfigured: "No {type} source is configured in your Energy Dashboard yet.",
@@ -231,9 +232,14 @@ const STRINGS = {
     tsCalculating: "Simulating...",
     tsKpiCurrent: "Current cost (HA)",
     tsKpiAlt: "Simulated tariff",
-    tsKpiSavings: "Estimated savings",
-    tsKpiExtra: "Extra cost",
+    tsKpiSavings: "Savings if switching (simulated)",
+    tsKpiExtra: "Extra cost if switching (simulated)",
     tsKpiYearly: "Projected: {v}/year",
+    tsKpiYearlyCheaper: "approx. {v}/year cheaper",
+    tsKpiYearlyMore: "approx. {v}/year more expensive",
+    tsNoOfferTitle: "Comparison offer",
+    tsNoOfferSub: "No comparison offer added yet",
+    tsNoOfferHint: "Add or select an offer below",
     tsKpiBaseSub: "incl. {fee} base fee",
     tsKpiAvgSub: "avg. {v}/{unit}",
     tsKpiSplitSub: "HT: {ht} · NT: {nt}",
@@ -284,7 +290,7 @@ const STRINGS = {
     bcInvUnitPriceLabel: "Contract unit price ({cur}/{unit}, optional)",
     bcInvBaseFeeLabel: "Contract base fee ({cur}/month, optional)",
     bcMathOk: "Invoice math check passed: usage × unit price + base fee = {expected} (diff: {diff}).",
-    bcMathDiff: "Invoice math mismatch! Expected {expected} from usage × unit price + base fee, but invoice says {total} (diff: {diff}).",
+    bcMathDiff: "Total mismatch on the bill entry: usage × unit price + base fee equals {expected}, but {total} is entered (diff: {diff}). Check for typos, gross/net (VAT), bonuses, or extra fees first.",
     bcSaveBtn: "Save & calculate",
     bcSavedToast: "Bill check settings saved.",
     bcCompareTitle: "Invoice vs. Home Assistant",
@@ -298,7 +304,7 @@ const STRINGS = {
     bcHints: {
       aligned: "Home Assistant matches your invoice within ±2% — meters and prices look solid.",
       missing_base_fee: "Home Assistant is lower than your invoice and no base fee is tracked for this period.",
-      ha_lower: "Home Assistant is lower than your invoice. Check unit prices, base fees, or missing hours.",
+      ha_lower: "Home Assistant costs are lower than your invoice. Common reasons: missing usage (check Meter Reading), different unit price, or missing base fee.",
       ha_higher: "Home Assistant is higher than your invoice. Check unit prices or Statistics Cleanup.",
     },
     bcPeriodProgress: "Based on {elapsed} of {total} days (projected to full period).",
@@ -638,7 +644,7 @@ const STRINGS = {
       meter_reading: "Zählerstands-Abgleich",
       cost_backfill: "Historische Kosten",
       device_costs: "Kostenauswertung",
-      bill_check: "Rechnungsabgleich",
+      bill_check: "Abschlag & Rechnung",
       tariff_sim: "Tarif-Simulator",
       base_fee: "Grundgebühren",
       backups: "Backups & Undo",
@@ -653,7 +659,8 @@ const STRINGS = {
     kpiCostMonth: "Stromkosten (dieser Monat)",
     kpiCostMonthLink: "Kostenauswertung →",
     kpiCostCreditShort: "vorauss. +{v} Guthaben",
-    kpiCostOwedShort: "vorauss. -{v} Nachzahlung",
+    kpiCostOwedShort: "vorauss. {v} Nachzahlung",
+    kpiCostCheckTariffsLink: "Tarife prüfen →",
     kpiFixLink: "Prüfen & beheben →",
     issuesCountOne: "1 Auffälligkeit",
     issuesCountMany: "{n} Auffälligkeiten",
@@ -700,7 +707,7 @@ const STRINGS = {
       meter_reading: "Zählerstands-Abgleich",
       cost_backfill: "Historische Kosten",
       device_costs: "Kostenauswertung",
-      bill_check: "Rechnungsabgleich",
+      bill_check: "Abschlag & Rechnung",
       tariff_sim: "Tarif-Simulator",
       base_fee: "Grundgebühren",
     },
@@ -756,8 +763,8 @@ const STRINGS = {
     mrNoNewStats: "Für den neuen Sensor wurden keine Langzeitstatistiken gefunden.",
     mrNoDataBefore: "Der alte Sensor hat keine Daten vor dem Start des neuen Sensors. Vielleicht sind Quelle und Ziel vertauscht?",
     mrSwapBtn: "Sensoren tauschen",
-    bcTitle: "Rechnungsabgleich & Abschlag",
-    bcSubtitle: "Vergleicht deinen monatlichen Abschlag und optional deine echte Abrechnung direkt mit Home Assistant – rein zur Übersicht, verändert keine Daten.",
+    bcTitle: "Abschlag & Rechnung",
+    bcSubtitle: "Verfolge deinen monatlichen Abschlag samt Guthaben-/Nachzahlungs-Prognose – und prüfe bei Bedarf optional eine echte Rechnung gegen Home Assistant (rein zur Übersicht, verändert keine Daten).",
     bcTypeLabel: "Energieart",
     bcTypes: { electricity: "Strom", gas: "Gas", water: "Wasser" },
     bcNotConfigured: "Für {type} ist im Energiedashboard noch keine Quelle eingerichtet.",
@@ -823,9 +830,14 @@ const STRINGS = {
     tsCalculating: "Wird simuliert...",
     tsKpiCurrent: "Aktuelle Kosten (HA)",
     tsKpiAlt: "Vergleichstarif",
-    tsKpiSavings: "Mögliche Ersparnis",
-    tsKpiExtra: "Mehrkosten",
+    tsKpiSavings: "Ersparnis bei Wechsel (simuliert)",
+    tsKpiExtra: "Mehrkosten bei Wechsel (simuliert)",
     tsKpiYearly: "Hochgerechnet: {v}/Jahr",
+    tsKpiYearlyCheaper: "ca. {v}/Jahr günstiger",
+    tsKpiYearlyMore: "ca. {v}/Jahr teurer",
+    tsNoOfferTitle: "Vergleichsangebot",
+    tsNoOfferSub: "Noch kein Vergleichsangebot angelegt",
+    tsNoOfferHint: "Angebot anlegen oder auswählen",
     tsKpiBaseSub: "inkl. {fee} Grundgebühr",
     tsKpiAvgSub: "Ø {v}/{unit}",
     tsKpiSplitSub: "HT: {ht} · NT: {nt}",
@@ -876,7 +888,7 @@ const STRINGS = {
     bcInvUnitPriceLabel: "Vertrags-Arbeitspreis ({cur}/{unit}, optional)",
     bcInvBaseFeeLabel: "Vertrags-Grundgebühr ({cur}/Monat, optional)",
     bcMathOk: "Rechnungs-Plausibilität OK: Verbrauch × Arbeitspreis + Grundgebühr = {expected} (Diff.: {diff}).",
-    bcMathDiff: "Achtung, Rechenabweichung auf der Rechnung! Erwartet: {expected} (Verbrauch × Arbeitspreis + Grundgebühr), auf der Rechnung stehen {total} (Diff.: {diff}).",
+    bcMathDiff: "Unterschied bei der Rechnungssumme: Laut deinen Angaben ergibt Verbrauch × Arbeitspreis + Grundgebühr {expected}, eingetragen sind aber {total} (Unterschied: {diff}). Prüfe am besten zuerst Tippfehler, brutto/netto (MwSt.), Boni oder weitere Gebühren auf der Rechnung.",
     bcSaveBtn: "Speichern & berechnen",
     bcSavedToast: "Rechnungsabgleich gespeichert.",
     bcCompareTitle: "Rechnung vs. Home Assistant",
@@ -890,7 +902,7 @@ const STRINGS = {
     bcHints: {
       aligned: "Home Assistant liegt innerhalb von ±2 % an der Rechnung – Zähler und Preis sind stimmig.",
       missing_base_fee: "Home Assistant liegt unter der Rechnung und für diesen Zeitraum ist keine Grundgebühr erfasst.",
-      ha_lower: "Home Assistant liegt unter der Rechnung. Prüfe Arbeitspreis, Grundgebühr oder fehlende Stunden.",
+      ha_lower: "Die Kosten in Home Assistant liegen unter der Rechnung. Häufige Gründe: fehlender Verbrauch (ggf. Zählerstands-Abgleich prüfen), abweichender Arbeitspreis oder fehlende Grundgebühr.",
       ha_higher: "Home Assistant liegt über der Rechnung. Prüfe Arbeitspreis oder Statistik-Bereinigung.",
     },
     bcPeriodProgress: "Basis: {elapsed} von {total} Tagen (auf den gesamten Zeitraum hochgerechnet).",
@@ -3482,19 +3494,32 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
               ? `<div class="muted" style="font-size:12px;margin-top:2px">${this._esc(t.tsKpiBaseSub.replace("{fee}", fmtMoney(r.current_base_fee_cost)))}</div>`
               : (!hasCurrentTariffRef ? `<div class="hint-links"><button class="hint-link-btn" data-goto-fees="1">${this._esc(t.dcAddBaseFeeLink)}</button></div>` : "")}
           </div>
-          <div class="kpi">
-            <div class="kpi-label">${this._esc(r.name || t.tsKpiAlt)}</div>
-            <div class="kpi-val">${this._esc(fmtMoney(altEffTotal))}</div>
-            <div class="muted" style="font-size:12px;margin-top:4px">${this._esc(t.tsKpiAvgSub.replace("{v}", fmtPrice(r.alt_avg_price)).replace("{unit}", unit))} · ${this._esc(t.tsKpiEffMonthly.replace("{v}", fmtMoney(r.alt_effective_monthly ?? (altEffTotal / Math.max(0.01, Number(r.period_months || 1))))))}</div>
-            ${Number(r.alt_base_fee_cost) > 0 ? `<div class="muted" style="font-size:12px;margin-top:2px">${this._esc(t.tsKpiBaseSub.replace("{fee}", fmtMoney(r.alt_base_fee_cost)))}</div>` : ""}
-            ${altBonusProrated > 0 ? `<div class="muted" style="font-size:12px;margin-top:2px;color:#4caf50">${this._esc(t.tsKpiBonusSub.replace("{v}", fmtMoney(altBonusProrated)))}</div>` : ""}
-          </div>
-          <div class="kpi">
-            <div class="kpi-label">${r.is_current && hasCurrentTariffRef ? this._esc(t.tsCurrentBadge) : (isSaving ? t.tsKpiSavings : t.tsKpiExtra)}</div>
-            <div class="kpi-val" style="color:${r.is_current && hasCurrentTariffRef ? "var(--primary-text-color)" : (isSaving ? "#4caf50" : "#db4437")}">${this._esc(fmtMoney(diffAbs))}</div>
-            <div class="kpi-untracked">${this._esc(t.tsKpiYearly.replace("{v}", `${isSaving ? (diffAbs > 0 ? "−" : "") : "+"}${fmtMoney(yearlyAbs)}`))}</div>
-            ${r.uses_ht_nt ? `<div class="muted" style="font-size:12px;margin-top:2px">${this._esc(t.tsKpiSplitSub.replace("{ht}", fmtUsage(r.peak_usage)).replace("{nt}", fmtUsage(r.off_peak_usage)))}</div>` : ""}
-          </div>
+          ${r.is_current && hasCurrentTariffRef ? `
+            <div class="kpi">
+              <div class="kpi-label">${this._esc(t.tsNoOfferTitle)}</div>
+              <div class="kpi-val muted">—</div>
+              <div class="muted" style="font-size:12px;margin-top:4px">${this._esc(t.tsNoOfferSub)}</div>
+            </div>
+            <div class="kpi">
+              <div class="kpi-label">${this._esc(t.tsKpiSavings)}</div>
+              <div class="kpi-val muted">—</div>
+              <div class="muted" style="font-size:12px;margin-top:4px">${this._esc(t.tsNoOfferHint)}</div>
+            </div>
+          ` : `
+            <div class="kpi">
+              <div class="kpi-label">${this._esc(r.name || t.tsKpiAlt)}</div>
+              <div class="kpi-val">${this._esc(fmtMoney(altEffTotal))}</div>
+              <div class="muted" style="font-size:12px;margin-top:4px">${this._esc(t.tsKpiAvgSub.replace("{v}", fmtPrice(r.alt_avg_price)).replace("{unit}", unit))} · ${this._esc(t.tsKpiEffMonthly.replace("{v}", fmtMoney(r.alt_effective_monthly ?? (altEffTotal / Math.max(0.01, Number(r.period_months || 1))))))}</div>
+              ${Number(r.alt_base_fee_cost) > 0 ? `<div class="muted" style="font-size:12px;margin-top:2px">${this._esc(t.tsKpiBaseSub.replace("{fee}", fmtMoney(r.alt_base_fee_cost)))}</div>` : ""}
+              ${altBonusProrated > 0 ? `<div class="muted" style="font-size:12px;margin-top:2px;color:#4caf50">${this._esc(t.tsKpiBonusSub.replace("{v}", fmtMoney(altBonusProrated)))}</div>` : ""}
+            </div>
+            <div class="kpi">
+              <div class="kpi-label">${isSaving ? t.tsKpiSavings : t.tsKpiExtra}</div>
+              <div class="kpi-val" style="color:${isSaving ? "#4caf50" : "#db4437"}">${this._esc(fmtMoney(diffAbs))}</div>
+              <div class="kpi-untracked">${this._esc((isSaving ? t.tsKpiYearlyCheaper : t.tsKpiYearlyMore).replace("{v}", fmtMoney(yearlyAbs)))}</div>
+              ${r.uses_ht_nt ? `<div class="muted" style="font-size:12px;margin-top:2px">${this._esc(t.tsKpiSplitSub.replace("{ht}", fmtUsage(r.peak_usage)).replace("{nt}", fmtUsage(r.off_peak_usage)))}</div>` : ""}
+            </div>
+          `}
         </div>
       ` : ""}
 
@@ -4525,7 +4550,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
             const bal = Number(this._ovElecBill.balance || 0);
             const fmtB = `${Math.abs(bal).toLocaleString(this._hass?.language || "en", { minimumFractionDigits: 0, maximumFractionDigits: 0 })} ${this._ovElecBill.currency || "EUR"}`;
             const lbl = (bal >= 0 ? t.kpiCostCreditShort : t.kpiCostOwedShort).replace("{v}", fmtB);
-            return `<div style="font-size:12px;margin-top:4px;font-weight:500;color:${bal >= 0 ? "#4caf50" : "#db4437"}">${this._esc(lbl)}</div>`;
+            return `<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:4px"><button class="hint-link-btn" data-goto-bill-check="1" style="font-size:12px;font-weight:500;color:${bal >= 0 ? "#4caf50" : "#db4437"};padding:0">${this._esc(lbl)}</button>${bal < 0 ? `<button class="hint-link-btn" data-goto-tariff-sim="1" style="font-size:12px;padding:0">· ${this._esc(t.kpiCostCheckTariffsLink)}</button>` : ""}</div>`;
           })() : ""}
           <div class="kpi-link">${this._esc(t.kpiCostMonthLink)}</div>
         </div>
@@ -5209,7 +5234,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.14.0-beta.1")}</span>
+            <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.14.0-beta.2")}</span>
           </div>
         </div>
       </header>
@@ -5278,7 +5303,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           meter_replace: "Meter Replacement",
           meter_reading: "Meter Reading",
           device_costs: "Cost Analysis",
-          bill_check: "Bill Check",
+          bill_check: "Prepayments & Bills",
           tariff_sim: "Tariff Simulator",
           cost_backfill: "Historic Costs",
           base_fee: "Base Fees",
@@ -5443,7 +5468,10 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       btn.addEventListener("click", () => this._switchTab("overtracking"));
     });
     this.shadowRoot.querySelectorAll("[data-goto-tariff-sim]").forEach((btn) => {
-      btn.addEventListener("click", () => this._switchTab("tariff_sim"));
+      btn.addEventListener("click", (e) => { e.stopPropagation(); this._switchTab("tariff_sim"); });
+    });
+    this.shadowRoot.querySelectorAll("[data-goto-bill-check]").forEach((btn) => {
+      btn.addEventListener("click", (e) => { e.stopPropagation(); this._switchTab("bill_check"); });
     });
     const toggleOtOv = this.shadowRoot.querySelector("#btn-toggle-ot-overview");
     if (toggleOtOv) toggleOtOv.addEventListener("click", async () => {

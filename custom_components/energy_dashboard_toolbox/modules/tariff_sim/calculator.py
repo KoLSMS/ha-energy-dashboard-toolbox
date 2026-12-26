@@ -62,13 +62,18 @@ def simulate_tariff(
             price = float(alt_unit_price)
             peak_usage += delta
         ac = delta * price
-        cc = max(0.0, float(hourly_current_cost.get(ts, 0.0)))
         total_usage += delta
         alt_energy_cost += ac
-        cur_energy_cost_sum += cc
         monthly_map[m_key][0] += delta
-        monthly_map[m_key][1] += cc
         monthly_map[m_key][2] += ac
+
+    # Include ALL hourly cost deltas (including negative corrections) so spikes cancel out cleanly.
+    for ts, cost_delta in hourly_current_cost.items():
+        cc = float(cost_delta)
+        local_dt = to_local(datetime.fromtimestamp(ts, tz=timezone.utc))
+        m_key = f"{local_dt.year:04d}-{local_dt.month:02d}"
+        cur_energy_cost_sum += cc
+        monthly_map[m_key][1] += cc
 
     eff_months = max(0.01, float(period_months))
     alt_base_fee_cost = max(0.0, float(alt_base_fee_monthly)) * eff_months

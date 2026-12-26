@@ -3078,8 +3078,7 @@ async def ws_tariff_simulate(
         filt = {ts: val for ts, val in raw.items() if min_ts <= ts < max_ts}
         net_recorded_cost += sum_net_deltas(filt)
         for ts, val in filt.items():
-            if val > 0:
-                hourly_cost[ts] = hourly_cost.get(ts, 0.0) + val
+            hourly_cost[ts] = hourly_cost.get(ts, 0.0) + val
 
     recorded_bf = 0.0
     for fid in sorted(set(ext_fee_cost_ids)):
@@ -3233,8 +3232,7 @@ async def _compute_single_tariff_sim(
         filt = {ts: val for ts, val in raw.items() if min_ts <= ts < max_ts}
         net_recorded_cost += sum_net_deltas(filt)
         for ts, val in filt.items():
-            if val > 0:
-                hourly_cost[ts] = hourly_cost.get(ts, 0.0) + val
+            hourly_cost[ts] = hourly_cost.get(ts, 0.0) + val
 
     recorded_bf = 0.0
     for fid in sorted(set(ext_fee_cost_ids)):
@@ -3329,6 +3327,25 @@ async def _compute_all_sim_tariffs(hass: HomeAssistant, range_key: str) -> list[
             it["current_base_fee_cost"] = cur.get("alt_base_fee_cost")
             it["diff"] = round(diff, 2)
             it["yearly_diff"] = round((diff / eff_months) * 12.0, 2)
+            cur_monthly_map = {
+                str(m["month"]): float(m["alt_cost"])
+                for m in (cur.get("monthly") or [])
+                if isinstance(m, dict) and "month" in m
+            }
+            if isinstance(it.get("monthly"), list):
+                updated_monthly = []
+                for m in it["monthly"]:
+                    mk = str(m.get("month"))
+                    cm = cur_monthly_map.get(mk, float(m.get("current_cost") or 0.0))
+                    am = float(m.get("alt_cost") or 0.0)
+                    updated_monthly.append(
+                        {
+                            **m,
+                            "current_cost": round(cm, 2),
+                            "diff": round(am - cm, 2),
+                        }
+                    )
+                it["monthly"] = updated_monthly
         else:
             it["comparison_source"] = "ha"
             it["current_tariff_name"] = None

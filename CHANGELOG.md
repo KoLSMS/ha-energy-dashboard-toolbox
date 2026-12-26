@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.14.0-beta.2 (2026-12-26)
+
+### Fixed
+- **Tariff Simulator monthly spike bug (`2026-07`):** Stopped discarding negative cost correction deltas in `simulate_tariff()` and `websocket_api.py`, so spike + correction pairs cancel out cleanly instead of showing inflated monthly costs. Added unit test `test_simulate_tariff_cancels_negative_cost_corrections`.
+- **Tariff Simulator monthly baseline:** When a tariff is marked as **current tariff**, the expandable **Monthly comparison** now compares each month directly against that current tariff instead of raw HA cost statistics.
+- **Tariff Simulator self-comparison:** When only the current tariff is selected (no comparison offer added yet), cards 2 & 3 now show neutral `—` instead of duplicating the current cost and `0,00 EUR`.
+
+### Improved
+- **Overview balance link & sign polish:** Made the projected credit/due line clickable (opens **Prepayments & Bills**), added a **`Compare tariffs →`** link when a payment is due, and removed the double negative (`vorauss. 250 EUR Nachzahlung` instead of `-250 EUR Nachzahlung`).
+- **Tariff Simulator savings card wording:** Renamed to **Savings if switching (simulated)** / **Ersparnis bei Wechsel (simuliert)** with `approx. X/year cheaper` (no contradictory minus sign).
+- **Renamed Bill Check → Prepayments & Bills (`Abschlag & Rechnung`)** across sidebar and headers, and rewrote invoice mismatch hints in plain consumer language (mentioning typos, gross/net VAT, bonuses, extra fees, and Meter Reading).
+
 ## v0.14.0-beta.1 (2026-12-26)
 
 ### Added

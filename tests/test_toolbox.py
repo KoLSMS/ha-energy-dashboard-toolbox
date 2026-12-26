@@ -514,3 +514,24 @@ def test_simulate_tariff_term_and_bonus() -> None:
     assert res["alt_effective_total_cost"] == 744.0
     assert res["alt_effective_monthly"] == 62.0
     assert res["diff"] == -176.0
+
+
+def test_simulate_tariff_cancels_negative_cost_corrections() -> None:
+    t1 = datetime(2026, 7, 10, 10, 0, tzinfo=timezone.utc).timestamp()
+    t2 = datetime(2026, 7, 10, 11, 0, tzinfo=timezone.utc).timestamp()
+    res = simulate_tariff(
+        energy_type="electricity",
+        unit="kWh",
+        currency="EUR",
+        hourly_usage={t1: 2.0, t2: 2.0},
+        hourly_current_cost={t1: 3400.60, t2: -3399.40},  # spike + correction = net 1.20
+        to_local=lambda dt: dt,
+        period_months=1.0,
+        current_base_fee_cost=0.0,
+        current_total_cost_override=None,
+        alt_unit_price=0.30,
+        alt_base_fee_monthly=0.0,
+    )
+    assert res["monthly"][0]["month"] == "2026-07"
+    assert res["monthly"][0]["current_cost"] == 1.2
+    assert res["current_total_cost"] == 1.2
