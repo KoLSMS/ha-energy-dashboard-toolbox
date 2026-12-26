@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.10.0-beta.4 (2026-12-26)
+
+### Improved
+- **Clearer period, base-fee basis, and estimate note in Bill Check / Rechnungsabgleich:**
+  - Cost forecast KPI now dynamically shows **`(incl. base fee)` / `(excl. base fee)`**, the exact date range, and projected usage (`kWh` / `m³`).
+  - Recommended monthly prepayment now explicitly states its basis (e.g. `Basis: 12 months (excl. base fee)`).
+  - Prepayment input starts empty with a friendly placeholder (`e.g. 85.00` / `z. B. 85,00`) instead of `0`.
+  - Added a calm non-binding estimate note reminding users to verify against their utility provider's official meter readings and bill.
+
 ## v0.10.0-beta.3 (2026-12-26)
 
 ### Improved

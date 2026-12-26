@@ -163,9 +163,12 @@ const STRINGS = {
     bcTypeLabel: "Energy type",
     bcTypes: { electricity: "Electricity", gas: "Gas", water: "Water" },
     bcNotConfigured: "No {type} source is configured in your Energy Dashboard yet.",
-    bcKpiForecast: "Cost forecast (HA)",
-    bcKpiActualTotal: "Total cost (HA)",
+    bcKpiForecast: "Cost forecast (incl. base fee)",
+    bcKpiForecastNoBase: "Cost forecast (excl. base fee)",
+    bcKpiActualTotal: "Total cost (incl. base fee)",
+    bcKpiActualTotalNoBase: "Total cost (excl. base fee)",
     bcKpiBaseSub: "incl. {fee} base fee",
+    bcKpiRangeSub: "{start} – {end} · ~{usage}",
     bcKpiPrepay: "Prepayments in period",
     bcKpiPrepaySub: "{m} months × {v}",
     bcKpiPrepayNone: "Not set yet",
@@ -177,6 +180,10 @@ const STRINGS = {
     bcKpiCreditActual: "Credit",
     bcKpiOwedActual: "Payment due",
     bcKpiRecommended: "Recommended: ~{v}/month",
+    bcKpiRecBasisWithBase: "Basis: {m} months (incl. base fee)",
+    bcKpiRecBasisNoBase: "Basis: {m} months (excl. base fee)",
+    bcMonthlyPlaceholder: "e.g. 85.00",
+    bcDisclaimer: "Note: All forecasts and recommendations are non-binding estimates based on your Home Assistant statistics — always verify against your utility provider's official meter readings and bill.",
     bcFrom: "From",
     bcUntil: "Until",
     bcMonthlyLabel: "Monthly prepayment ({cur}/month)",
@@ -608,9 +615,12 @@ const STRINGS = {
     bcTypeLabel: "Energieart",
     bcTypes: { electricity: "Strom", gas: "Gas", water: "Wasser" },
     bcNotConfigured: "Für {type} ist im Energiedashboard noch keine Quelle eingerichtet.",
-    bcKpiForecast: "Kosten-Prognose (HA)",
-    bcKpiActualTotal: "Gesamtkosten (HA)",
+    bcKpiForecast: "Kosten-Prognose (inkl. Grundgebühr)",
+    bcKpiForecastNoBase: "Kosten-Prognose (ohne Grundgebühr)",
+    bcKpiActualTotal: "Gesamtkosten (inkl. Grundgebühr)",
+    bcKpiActualTotalNoBase: "Gesamtkosten (ohne Grundgebühr)",
     bcKpiBaseSub: "inkl. {fee} Grundgebühr",
+    bcKpiRangeSub: "{start} – {end} · ca. {usage}",
     bcKpiPrepay: "Abschläge im Zeitraum",
     bcKpiPrepaySub: "{m} Monate × {v}",
     bcKpiPrepayNone: "Noch nicht hinterlegt",
@@ -622,6 +632,10 @@ const STRINGS = {
     bcKpiCreditActual: "Guthaben",
     bcKpiOwedActual: "Nachzahlung",
     bcKpiRecommended: "Empfohlen: ~{v}/Monat",
+    bcKpiRecBasisWithBase: "Basis: {m} Monate (inkl. Grundgebühr)",
+    bcKpiRecBasisNoBase: "Basis: {m} Monate (ohne Grundgebühr)",
+    bcMonthlyPlaceholder: "z. B. 85,00",
+    bcDisclaimer: "Hinweis: Alle Prognosen und Empfehlungen sind unverbindliche Schätzwerte auf Basis deiner Home-Assistant-Statistiken – maßgeblich sind immer Zählerstände und Abrechnung deines Energieversorgers.",
     bcFrom: "Von",
     bcUntil: "Bis",
     bcMonthlyLabel: "Monatlicher Abschlag ({cur}/Monat)",
@@ -2453,7 +2467,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       this._bcForm = {
         start: res.start || "",
         end: res.end || "",
-        monthly_prepayment: res.monthly_prepayment !== undefined && res.monthly_prepayment !== null ? String(res.monthly_prepayment) : "",
+        monthly_prepayment: Number(res.monthly_prepayment || 0) > 0 ? String(res.monthly_prepayment) : "",
         invoice_usage: res.invoice_usage !== null && res.invoice_usage !== undefined ? String(res.invoice_usage) : "",
         invoice_total: res.invoice_total !== null && res.invoice_total !== undefined ? String(res.invoice_total) : "",
         invoice_unit_price: res.invoice_unit_price !== null && res.invoice_unit_price !== undefined ? String(res.invoice_unit_price) : "",
@@ -2496,7 +2510,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       this._bcForm = {
         start: res.start || "",
         end: res.end || "",
-        monthly_prepayment: String(res.monthly_prepayment ?? 0),
+        monthly_prepayment: Number(res.monthly_prepayment || 0) > 0 ? String(res.monthly_prepayment) : "",
         invoice_usage: res.invoice_usage !== null && res.invoice_usage !== undefined ? String(res.invoice_usage) : "",
         invoice_total: res.invoice_total !== null && res.invoice_total !== undefined ? String(res.invoice_total) : "",
         invoice_unit_price: res.invoice_unit_price !== null && res.invoice_unit_price !== undefined ? String(res.invoice_unit_price) : "",
@@ -2520,30 +2534,46 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     const fmtUsage = (v) => `${Number(v || 0).toLocaleString(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${unit}`;
     const fmtPct = (v) => `${v > 0 ? "+" : ""}${Number(v || 0).toLocaleString(lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %`;
     const hasPrepay = Boolean(d && Number(d.monthly_prepayment || 0) > 0);
+    const hasBaseFee = Boolean(d && Number(d.ha_base_fee_cost || 0) > 0);
+    const fmtIsoDate = (iso) => {
+      if (!iso) return "";
+      const parts = String(iso).split("-");
+      if (parts.length !== 3) return iso;
+      try {
+        return new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2])).toLocaleDateString(lang);
+      } catch {
+        return iso;
+      }
+    };
     const isCredit = d && Number(d.balance) >= 0;
     const balanceAbs = d ? Math.abs(Number(d.balance || 0)) : 0;
     const balanceColor = (!d || !hasPrepay) ? "" : isCredit ? "#4caf50" : "#db4437";
     const showInv = Boolean(d && (d.invoice_usage !== null || d.invoice_total !== null));
+    const monthsFmt = d ? Number(d.months_count).toLocaleString(lang, { maximumFractionDigits: 1 }) : "";
 
     return `
       ${d && d.has_sources ? `
         <div class="grid">
           <div class="kpi">
-            <div class="kpi-label">${d.is_complete ? t.bcKpiActualTotal : t.bcKpiForecast}</div>
+            <div class="kpi-label">${d.is_complete ? (hasBaseFee ? t.bcKpiActualTotal : t.bcKpiActualTotalNoBase) : (hasBaseFee ? t.bcKpiForecast : t.bcKpiForecastNoBase)}</div>
             <div class="kpi-val">${this._esc(fmtMoney(d.projected_total_cost))}</div>
-            ${Number(d.ha_base_fee_cost) > 0
-              ? `<div class="muted" style="font-size:12px;margin-top:4px">${this._esc(t.bcKpiBaseSub.replace("{fee}", fmtMoney(d.ha_base_fee_cost)))}</div>`
+            <div class="muted" style="font-size:12px;margin-top:4px">${this._esc(t.bcKpiRangeSub.replace("{start}", fmtIsoDate(d.start)).replace("{end}", fmtIsoDate(d.end)).replace("{usage}", fmtUsage(d.projected_usage)))}</div>
+            ${hasBaseFee
+              ? `<div class="muted" style="font-size:12px;margin-top:2px">${this._esc(t.bcKpiBaseSub.replace("{fee}", fmtMoney(d.ha_base_fee_cost)))}</div>`
               : `<div class="hint-links"><button class="hint-link-btn" data-goto-fees="1">${this._esc(t.dcAddBaseFeeLink)}</button></div>`}
           </div>
           <div class="kpi">
             <div class="kpi-label">${t.bcKpiPrepay}</div>
             <div class="kpi-val">${hasPrepay ? this._esc(fmtMoney(d.prepayment_total)) : `<span class="muted" style="font-size:20px">${this._esc(t.bcKpiPrepayNone)}</span>`}</div>
-            ${hasPrepay ? `<div class="muted" style="font-size:12px;margin-top:4px">${this._esc(t.bcKpiPrepaySub.replace("{m}", Number(d.months_count).toLocaleString(lang, { maximumFractionDigits: 1 })).replace("{v}", fmtMoney(d.monthly_prepayment)))}</div>` : ""}
+            ${hasPrepay ? `<div class="muted" style="font-size:12px;margin-top:4px">${this._esc(t.bcKpiPrepaySub.replace("{m}", monthsFmt).replace("{v}", fmtMoney(d.monthly_prepayment)))}</div>` : ""}
           </div>
           <div class="kpi">
             <div class="kpi-label">${!hasPrepay ? t.bcKpiResultNeutral : (d.is_complete ? (isCredit ? t.bcKpiCreditActual : t.bcKpiOwedActual) : (isCredit ? t.bcKpiCredit : t.bcKpiOwed))}</div>
             <div class="kpi-val" style="${balanceColor ? `color:${balanceColor}` : ""}">${hasPrepay ? this._esc(fmtMoney(balanceAbs)) : "—"}</div>
-            ${Number(d.recommended_monthly) > 0 ? `<div class="kpi-untracked">${this._esc(t.bcKpiRecommended.replace("{v}", fmtMoney(d.recommended_monthly)))}</div>` : ""}
+            ${Number(d.recommended_monthly) > 0 ? `
+              <div class="kpi-untracked">${this._esc(t.bcKpiRecommended.replace("{v}", fmtMoney(d.recommended_monthly)))}</div>
+              <div class="muted" style="font-size:12px;margin-top:2px">${this._esc((hasBaseFee ? t.bcKpiRecBasisWithBase : t.bcKpiRecBasisNoBase).replace("{m}", monthsFmt))}</div>
+            ` : ""}
           </div>
         </div>
       ` : ""}
@@ -2571,7 +2601,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
             <input id="bc-end" type="date" value="${this._esc(this._bcForm.end)}"/>
           </label>
           <label>${this._esc(t.bcMonthlyLabel.replace("{cur}", cur))}
-            <input id="bc-prepay" type="number" step="0.01" min="0" value="${this._esc(this._bcForm.monthly_prepayment)}"/>
+            <input id="bc-prepay" type="number" step="0.01" min="0" placeholder="${this._esc(t.bcMonthlyPlaceholder)}" value="${this._esc(this._bcForm.monthly_prepayment)}"/>
           </label>
         </div>
 
@@ -2599,6 +2629,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           <button class="btn primary" id="btn-bc-save" ${this._busy ? "disabled" : ""}>${t.bcSaveBtn}</button>
           ${d && !d.is_complete && d.has_sources ? `<span class="muted" style="font-size:12px">${this._esc(t.bcPeriodProgress.replace("{elapsed}", String(d.elapsed_days)).replace("{total}", String(d.period_days)))}</span>` : ""}
         </div>
+        <div class="muted" style="font-size:12px;margin-top:4px">${this._esc(t.bcDisclaimer)}</div>
 
         ${showInv ? `
           <h4 style="margin-top:16px">${this._esc(t.bcCompareTitle)}</h4>
@@ -3949,7 +3980,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.10.0-beta.3")}</span>
+            <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.10.0-beta.4")}</span>
           </div>
         </div>
       </header>
