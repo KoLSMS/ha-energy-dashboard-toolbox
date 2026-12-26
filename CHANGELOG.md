@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.1.3 (2026-12-26)
+
+### Fixed
+- **Sidebar placement / Amortisierung unter KOSTEN:** Placed **Payback (`Amortisierung`)** directly inside the **Costs (`KOSTEN`)** group below **Base Fees (`Grundgebühren`)** without an extra divider line, keeping the aligned `13px` / `22px` indentation.
+
 ## v1.1.2 (2026-12-26)
 
 ### Fixed

@@ -6048,7 +6048,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">v${this._esc(this._overview?.version || "1.1.2")}</span>
+            <span class="alpha">v${this._esc(this._overview?.version || "1.1.3")}</span>
           </div>
         </div>
       </header>
@@ -6063,7 +6063,6 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
             <aside class="sidebar">
               <div class="nav-group">
                 ${navBtn("overview")}
-                ${navBtn("payback")}
               </div>
               <div class="nav-group">
                 <div class="nav-group-title">${this._esc(t.navGroupRepair)}</div>
@@ -6079,6 +6078,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
                 ${navBtn("tariff_sim")}
                 ${navBtn("cost_backfill")}
                 ${navBtn("base_fee", feeWarnCount)}
+                ${navBtn("payback")}
               </div>
               <div class="nav-group">
                 <div class="nav-group-title">${this._esc(t.navGroupSystem)}</div>
