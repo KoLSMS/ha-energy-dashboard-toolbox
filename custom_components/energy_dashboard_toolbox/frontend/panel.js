@@ -465,6 +465,8 @@ const STRINGS = {
     dcColArea: "Area",
     dcAreaDevicesOne: "1 device",
     dcAreaDevicesMany: "{n} devices",
+    dcAreaAlwaysOnCount: "{n} always-on",
+    dcAreaStandbyCount: "{n} night standby",
     dcLoading: "Calculating device costs...",
     dcTipsSoon: "Planned: helpful saving tips (e.g. standby hogs & high-tariff usage) will appear here in a future update.",
     feeTitle: "Base Fees",
@@ -951,6 +953,8 @@ const STRINGS = {
     dcColArea: "Bereich",
     dcAreaDevicesOne: "1 Gerät",
     dcAreaDevicesMany: "{n} Geräte",
+    dcAreaAlwaysOnCount: "{n} Dauerläufer",
+    dcAreaStandbyCount: "{n} Nacht-Standby",
     dcLoading: "Gerätekosten werden berechnet...",
     dcTipsSoon: "Geplant: Hier erscheinen künftig praktische Spar-Tipps (z. B. Dauerverbraucher oder Hochtarif-Nutzung).",
     feeTitle: "Grundgebühren",
@@ -2898,12 +2902,31 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     const allDevs = rep?.devices || [];
     const baseDevices = this._dcHideZero ? allDevs.filter((d) => Number(d.kwh) > 0) : allDevs;
     const isTrendAlert = (d) => d.trend_pct !== null && d.trend_pct !== undefined && Number(d.trend_pct) >= 25.0;
-    const filterCounts = {
-      all: baseDevices.length,
-      always_on: baseDevices.filter((d) => d.pattern === "always_on").length,
-      night_standby: baseDevices.filter((d) => d.pattern === "night_standby").length,
-      trend: baseDevices.filter(isTrendAlert).length,
+    const renderTrendBadge = (pct) => {
+      if (pct === null || pct === undefined) return "";
+      const v = Number(pct);
+      if (Number.isNaN(v)) return "";
+      const arrow = v >= 15 ? "↗" : v <= -15 ? "↘" : "→";
+      const cls = v >= 25 ? "warn" : v <= -15 ? "ok" : "muted-b";
+      const txt = `${v > 0 ? "+" : ""}${v.toLocaleString(lang, { maximumFractionDigits: 0 })} %`;
+      return `<span class="badge ${cls}" style="font-size:10px">${arrow} ${txt}</span>`;
     };
+    const filterCounts = this._dcView === "areas"
+      ? (() => {
+          const al = Array.isArray(rep?.areas) ? rep.areas : [];
+          return {
+            all: al.length,
+            always_on: al.filter((a) => Number(a.always_on_count || 0) > 0).length,
+            night_standby: al.filter((a) => Number(a.night_standby_count || 0) > 0).length,
+            trend: al.filter(isTrendAlert).length,
+          };
+        })()
+      : {
+          all: baseDevices.length,
+          always_on: baseDevices.filter((d) => d.pattern === "always_on").length,
+          night_standby: baseDevices.filter((d) => d.pattern === "night_standby").length,
+          trend: baseDevices.filter(isTrendAlert).length,
+        };
     const filteredDevices = this._dcFilter === "always_on"
       ? baseDevices.filter((d) => d.pattern === "always_on")
       : this._dcFilter === "night_standby"
@@ -3025,12 +3048,26 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
               .replace("{n}", String(ins.always_on_count))
               .replace("{v}", fmtMoney(ins.always_on_yearly_cost)));
           }
-          for (const al of (ins.trend_alerts || [])) {
-            bullets.push(t.dcInsightTrend
-              .replace("{name}", this._sensorName(al.statistic_id))
-              .replace("{days}", String(rep?.baseline_days || this._dcBaselineDays || 90))
-              .replace("{pct}", Number(al.trend_pct).toLocaleString(lang, { maximumFractionDigits: 0 }))
-              .replace("{delta}", fmtMoney(al.monthly_delta_cost)));
+          if (this._dcView === "areas") {
+            const areaAlerts = (Array.isArray(rep?.areas) ? rep.areas : [])
+              .filter((a) => a.trend_pct !== null && a.trend_monthly_delta_cost !== null && Number(a.trend_pct) >= 25.0 && Number(a.trend_monthly_delta_cost) >= 1.0)
+              .sort((a, b) => Number(b.trend_monthly_delta_cost) - Number(a.trend_monthly_delta_cost))
+              .slice(0, 5);
+            for (const al of areaAlerts) {
+              bullets.push(t.dcInsightTrend
+                .replace("{name}", al.area_name || t.dcNoArea)
+                .replace("{days}", String(rep?.baseline_days || this._dcBaselineDays || 90))
+                .replace("{pct}", Number(al.trend_pct).toLocaleString(lang, { maximumFractionDigits: 0 }))
+                .replace("{delta}", fmtMoney(al.trend_monthly_delta_cost)));
+            }
+          } else {
+            for (const al of (ins.trend_alerts || [])) {
+              bullets.push(t.dcInsightTrend
+                .replace("{name}", this._sensorName(al.statistic_id))
+                .replace("{days}", String(rep?.baseline_days || this._dcBaselineDays || 90))
+                .replace("{pct}", Number(al.trend_pct).toLocaleString(lang, { maximumFractionDigits: 0 }))
+                .replace("{delta}", fmtMoney(al.monthly_delta_cost)));
+            }
           }
           if ((ins.night_standby_devices || []).length > 0) {
             const listStr = ins.night_standby_devices
@@ -3051,8 +3088,15 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         ${!rep ? `<div class="muted">${this._esc(t.dcLoading)}</div>` :
           this._dcView === "areas" ? (() => {
             const rawAreas = Array.isArray(rep.areas) ? rep.areas : [];
-            const areaRows = rawAreas.map((a) => ({ ...a, is_untracked: false }));
-            if (untrackedKwh > 0.005 || untrackedCost > 0.005) {
+            const filteredAreas = this._dcFilter === "always_on"
+              ? rawAreas.filter((a) => Number(a.always_on_count || 0) > 0)
+              : this._dcFilter === "night_standby"
+                ? rawAreas.filter((a) => Number(a.night_standby_count || 0) > 0)
+                : this._dcFilter === "trend"
+                  ? rawAreas.filter(isTrendAlert)
+                  : rawAreas;
+            const areaRows = filteredAreas.map((a) => ({ ...a, is_untracked: false }));
+            if (this._dcFilter === "all" && (untrackedKwh > 0.005 || untrackedCost > 0.005)) {
               areaRows.push({
                 area_key: "__untracked__",
                 area_name: t.dcUntrackedRow,
@@ -3065,6 +3109,11 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
               });
             }
             if (this._dcSort === "kwh") areaRows.sort((a, b) => Number(b.kwh || 0) - Number(a.kwh || 0));
+            else if (this._dcSort === "trend") areaRows.sort((a, b) => {
+              const av = a.trend_pct === null || a.trend_pct === undefined ? -999999 : Number(a.trend_pct);
+              const bv = b.trend_pct === null || b.trend_pct === undefined ? -999999 : Number(b.trend_pct);
+              return (bv - av) || (Number(b.cost || 0) - Number(a.cost || 0));
+            });
             else if (this._dcSort === "name") areaRows.sort((a, b) => String(a.area_name || t.dcNoArea).localeCompare(String(b.area_name || t.dcNoArea)));
             else areaRows.sort((a, b) => Number(b.cost || 0) - Number(a.cost || 0));
             const maxAreaCost = areaRows.length ? Math.max(...areaRows.map((a) => Number(a.cost || 0)), 0.01) : 1;
@@ -3098,6 +3147,9 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
                             : `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px">
                                 <strong>${this._esc(a.area_name || t.dcNoArea)}</strong>
                                 <span class="badge muted-b" style="font-size:10px">${this._esc(devLbl)}</span>
+                                ${Number(a.always_on_count || 0) > 0 ? `<span class="badge info" style="font-size:10px">${this._esc(t.dcAreaAlwaysOnCount.replace("{n}", String(a.always_on_count)))}</span>` : ""}
+                                ${Number(a.night_standby_count || 0) > 0 ? `<span class="badge warn" style="font-size:10px">${this._esc(t.dcAreaStandbyCount.replace("{n}", String(a.night_standby_count)))}</span>` : ""}
+                                ${renderTrendBadge(a.trend_pct)}
                                 ${a.yearly_est_cost ? `<span class="muted" style="font-size:11px">${this._esc(t.dcYearlyEst.replace("{v}", fmtMoney(a.yearly_est_cost)))}</span>` : ""}
                               </div>`}</td>
                           <td class="mono num-col">${this._esc(fmtKwh(a.kwh))}</td>
@@ -3122,7 +3174,14 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
                                   <tbody>
                                     ${a.devices.map((dv) => `
                                       <tr>
-                                        <td>${this._sensorCell(dv.statistic_id)}</td>
+                                        <td>
+                                          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:5px">
+                                            ${this._sensorCell(dv.statistic_id)}
+                                            ${dv.pattern === "always_on" ? `<span class="badge info" style="font-size:10px">${this._esc(t.dcPatternAlwaysOn)}</span>` : ""}
+                                            ${dv.pattern === "night_standby" ? `<span class="badge warn" style="font-size:10px">${this._esc(t.dcPatternNightStandby)}</span>` : ""}
+                                            ${renderTrendBadge(dv.trend_pct)}
+                                          </div>
+                                        </td>
                                         <td class="mono">${this._esc(fmtKwh(dv.kwh))}</td>
                                         <td class="mono">${this._esc(fmtMoney(dv.cost))}</td>
                                         <td class="mono">${Number(dv.share_pct || 0).toLocaleString(lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %</td>
@@ -3171,9 +3230,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
                               ${this._sensorCell(d.statistic_id)}
                               ${d.pattern === "always_on" ? `<span class="badge info" style="font-size:10px">${this._esc(t.dcPatternAlwaysOn)}</span>` : ""}
                               ${d.pattern === "night_standby" ? `<span class="badge warn" style="font-size:10px">${this._esc(t.dcPatternNightStandby)}</span>` : ""}
-                              ${d.trend_pct !== null && d.trend_pct !== undefined && Math.abs(Number(d.trend_pct)) >= 15
-                                ? `<span class="badge ${Number(d.trend_pct) >= 25 ? "warn" : Number(d.trend_pct) <= -15 ? "ok" : "muted-b"}" style="font-size:10px">${Number(d.trend_pct) > 0 ? "+" : ""}${Number(d.trend_pct).toLocaleString(lang, { maximumFractionDigits: 0 })} %</span>`
-                                : ""}
+                              ${renderTrendBadge(d.trend_pct)}
                               ${d.yearly_est_cost ? `<span class="muted" style="font-size:11px">${this._esc(t.dcYearlyEst.replace("{v}", fmtMoney(d.yearly_est_cost)))}</span>` : ""}
                             </div>`}</td>
                         <td class="mono num-col">${this._esc(fmtKwh(d.kwh))}</td>
@@ -4287,7 +4344,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.11.0-beta.1")}</span>
+            <span class="alpha">${t.alphaBadge} · v${this._esc(this._overview?.version || "0.11.0-beta.2")}</span>
           </div>
         </div>
       </header>

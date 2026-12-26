@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.11.0-beta.2 (2026-12-26)
+
+### Added
+- **Directional trend arrows (`↗` / `→` / `↘`)** across both **Devices** and **Areas** views (and expanded devices inside each room): `↗` for increases (`≥ +15 %`, amber at `≥ +25 %`), `↘` for decreases (`≤ −15 %`, green), and `→` for steady usage.
+- **Room-level trends & pattern counts in Areas view:**
+  - Each room aggregates baseline usage for exact trend comparisons (`Sort: Trend %` works on rooms too).
+  - Shows compact **`X Always-on` / `X Dauerläufer`** and **`X Night standby` / `X Nacht-Standby`** badges directly on each room row and inside expanded device lists.
+  - **Filter** dropdown and **Insights & Saving Tips** adapt automatically when viewing **Areas**.
+
 ## v0.11.0-beta.1 (2026-12-26)
 
 ### Added

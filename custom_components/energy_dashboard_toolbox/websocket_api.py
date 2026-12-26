@@ -2259,30 +2259,59 @@ async def ws_device_costs_report(
                 "area_name": aname,
                 "kwh": 0.0,
                 "cost": 0.0,
+                "base_kwh": 0.0,
                 "yearly_est_cost": 0.0,
                 "device_count": 0,
+                "always_on_count": 0,
+                "night_standby_count": 0,
                 "devices": [],
             },
         )
-        bucket["kwh"] += float(d_row.get("kwh") or 0.0)
-        bucket["cost"] += float(d_row.get("cost") or 0.0)
+        d_kwh = float(d_row.get("kwh") or 0.0)
+        d_cost = float(d_row.get("cost") or 0.0)
+        bucket["kwh"] += d_kwh
+        bucket["cost"] += d_cost
         bucket["yearly_est_cost"] += float(d_row.get("yearly_est_cost") or 0.0)
         bucket["device_count"] += 1
+        if d_row.get("pattern") == "always_on":
+            bucket["always_on_count"] += 1
+        elif d_row.get("pattern") == "night_standby":
+            bucket["night_standby_count"] += 1
+        if sid in baseline_dev_deltas_kwh:
+            bucket["base_kwh"] += sum(v for v in baseline_dev_deltas_kwh[sid].values() if v > 0)
         bucket["devices"].append(
             {
                 "statistic_id": sid,
-                "kwh": float(d_row.get("kwh") or 0.0),
-                "cost": float(d_row.get("cost") or 0.0),
+                "kwh": d_kwh,
+                "cost": d_cost,
                 "share_pct": float(d_row.get("share_pct") or 0.0),
+                "trend_pct": d_row.get("trend_pct"),
+                "pattern": d_row.get("pattern"),
             }
         )
 
+    eff_base_days = float(baseline_days) if baseline_dev_deltas_kwh and baseline_days else 0.0
+    eff_period_days = float(period_days) if period_days else 0.0
     areas_out: list[dict[str, Any]] = []
     for b in grouped_areas.values():
-        b["kwh"] = round(b["kwh"], 3)
-        b["cost"] = round(b["cost"], 2)
+        b_kwh = b["kwh"]
+        b_cost = b["cost"]
+        b_base = b.pop("base_kwh", 0.0)
+        trend_pct: float | None = None
+        trend_monthly_delta_cost: float | None = None
+        if eff_base_days >= 14 and eff_period_days >= 3 and b_base >= 0.05:
+            cur_daily = b_kwh / eff_period_days
+            base_daily = b_base / eff_base_days
+            if base_daily > 0:
+                avg_unit = (b_cost / b_kwh) if b_kwh > 0 else float(report.get("flat_price") or 0.0)
+                trend_pct = round(((cur_daily - base_daily) / base_daily) * 100.0, 1)
+                trend_monthly_delta_cost = round((cur_daily - base_daily) * 30.0 * avg_unit, 2)
+        b["kwh"] = round(b_kwh, 3)
+        b["cost"] = round(b_cost, 2)
         b["yearly_est_cost"] = round(b["yearly_est_cost"], 2) if b["yearly_est_cost"] > 0 else None
-        b["share_pct"] = round((b["cost"] / dev_total_cost) * 100.0, 1) if dev_total_cost > 0 else 0.0
+        b["share_pct"] = round((b_cost / dev_total_cost) * 100.0, 1) if dev_total_cost > 0 else 0.0
+        b["trend_pct"] = trend_pct
+        b["trend_monthly_delta_cost"] = trend_monthly_delta_cost
         b["devices"].sort(key=lambda r: (r["cost"], r["kwh"]), reverse=True)
         areas_out.append(b)
     areas_out.sort(key=lambda r: (r["cost"], r["kwh"]), reverse=True)
