@@ -30,12 +30,12 @@ The panel organizes all tools into the same clear groups you see in the sidebar:
 
 ### Overview & Reports
 
-- **Overview** — Live KPI cards (monitored sensors, statistics backups, unified **Hints** card with direct links, and **Power cost this month** with clickable prepayment balance and **`Compare tariffs →`** link). Includes **contract expiry reminders** (within 90 days), a **Silent Sensor & Price Watchdog**, a friendly **empty-state card** when no Energy Dashboard sources are configured yet, an optional **Getting Started** checklist (`X / 4`, auto-checked & cross-device dismissible), and collapsible categories showing separate **Sensors** and **Affected** columns.
-- **Printable Energy Report (PDF)** — One-click A4 light-mode energy report (from **Overview** & **Cost Analysis**, directly using the active period) covering **electricity, gas, and water** together, with **YoY comparison** (guarded at ≥ 90 % prior-year coverage), electricity breakdown, **Top 10 devices & Top 5 areas** with trend arrows, **contracts & prepayments**, and **data quality summary** — print or save straight to PDF.
+- **Overview** — Live KPI cards (monitored sensors, statistics backups, unified **Hints** card with direct jump links — incl. smooth scroll & highlight to the watchdog card — and **Power cost this month** with clickable prepayment balance and **`Compare tariffs →`** link). Includes **contract expiry reminders** (within 90 days), a **Silent Sensor & Price Watchdog** (showing durations > 24 h in readable **days & hours**), a friendly **empty-state card** when no Energy Dashboard sources are configured yet, an optional **Getting Started** checklist (`X / 4`, auto-checked & cross-device dismissible), and collapsible categories showing separate **Sensors** and **Affected** columns.
+- **Printable Energy Report (PDF)** — One-click color-coded A4 light-mode energy report (from **Overview** & **Cost Analysis**, directly using the active period) covering **electricity, gas, and water** together, with **YoY comparison** (guarded at ≥ 90 % prior-year coverage, colored `↗` / `→` / `↘` trend indicators preserved via `print-color-adjust: exact`), colored KPI accents, electricity breakdown, **Top 10 devices & Top 5 areas** with trend arrows, **contracts & prepayments**, **data quality summary**, and a **centered popup-blocked dialog** when the browser falls back to HTML download.
 
 ### Repair
 
-- **Statistics Cleanup** — 2-step read-only scan across your full history with persistent last check, configurable stale-check warning, **Type** filter, multi-select checkboxes, persistent **Ignore / Show again** workflow, and safe fixes with automatic backups.
+- **Statistics Cleanup** — 2-step read-only scan across your full history with persistent last check, configurable stale-check warning, **Type** filter, multi-select checkboxes, localized decimal formatting, persistent **Ignore / Show again** workflow, and safe fixes with automatic backups.
 - **Fix Over-tracking** — Finds hours where combined individual devices exceed your grid meter (grey negative bar in the Energy Dashboard), separates external `0-consumption` base fee sensors automatically, filters timing offsets vs. possible duplicate plugs, and balances the difference cleanly with the next hour so **no kWh is lost**.
 - **Meter Replacement** — Copies the full history of an old or broken sensor (even if unavailable) into its replacement, converts compatible units automatically (`Wh ↔ kWh ↔ MWh`, `L ↔ m³`), handles gaps & overlaps (with confirmation guard for > 24 h), includes a **`⇄` Swap sensors** button, shifts the new series with zero jump, and creates an automatic Undo backup.
 - **Meter Reading** — Compares a physical electricity, gas, or water meter reading (date & hour) directly against Home Assistant (`state` with automatic fallback to `sum`, or explicit `sum`), previews the difference in 3 KPI cards, and books the adjustment at one date or spread evenly across a period — strictly in long-term statistics (`sum`) with an automatic Undo backup.
@@ -50,7 +50,7 @@ The panel organizes all tools into the same clear groups you see in the sidebar:
 - **Tariff Simulator** — Read-only comparison of flat or **day/night (HT/NT)** tariffs against your actual hourly history. Mark your **current tariff** as a baseline (with optional **contract term**, **one-time bonus**, and **validity dates**), save/edit/delete **multiple offers**, compare **effective monthly cost (`Eff. / mo`)** sorted cheapest first with `Current` / `Best` badges, and inspect an expandable **Monthly comparison**.
 - **Historic Costs** — Guided 3-step wizard to backfill missing costs or fix past unit prices (`EUR/kWh` / `EUR/m³`, separate from base fees) for **grid consumption, return to grid, gas, and water** — with automatic start/cutoff detection, live gap hints, optional HT/NT tariffs, expandable monthly breakdown, 1-click date-period copy from Base Fees, and automatic backups.
 - **Base Fees** — In-panel manager for fixed daily, monthly, or yearly base fees (electricity, gas, water), hourly even distribution or recurring cycle-start booking, dynamic virtual sensors, 1-click date-period copy from Historic Costs, dry-run preview, and linkage reminders (incl. external Energy Base Fee detection). *(Notes Home Assistant's upcoming built-in fixed costs.)*
-- **Payback & Amortization** — **Device Replacement calculator** (auto-fills real yearly kWh & unit price, quick `−30 % / −50 % / −70 %` buttons, saved scenarios, payback time & 5/10-year net balance) plus **PV & Battery payback** (auto-activated when solar/battery is configured: self-consumption, autarky, battery efficiency & losses, remaining payback time).
+- **Payback & Amortization** — **Device Replacement calculator** (auto-fills real yearly kWh & unit price, quick `−30 % / −50 % / −70 %` buttons, saved scenarios, payback time & 5/10-year net balance) plus **PV & Battery payback** (auto-activated when solar/battery is configured: shows actual recorded **data range**, self-consumption, autarky, battery efficiency & losses, and remaining payback time).
 
 ### System
 
@@ -60,8 +60,8 @@ The panel organizes all tools into the same clear groups you see in the sidebar:
 
 ## Interface
 
-- Built-in **Energy Toolbox** sidebar panel with **collapsible left sidebar groups** (collapsed by default except groups with open issues, **cross-device synced** via Home Assistant options together with expanded **Overview** categories).
-- **Grouped mobile dropdown** (`≤ 820 px`) with live badges plus a native-style **mobile header** (`☰`) so you can always open the Home Assistant sidebar on phones and in the companion app.
+- Built-in **Energy Toolbox** sidebar panel with the custom **toolbox vector icon** in both desktop and mobile headers and **collapsible left sidebar groups** (collapsed by default except groups with open issues, **cross-device synced** via Home Assistant options together with expanded **Overview** categories).
+- **Grouped mobile dropdown** (`≤ 820 px`) with live badges, non-wrapping hint arrows, and a native-style **mobile header** (`☰`) so you can always open the Home Assistant sidebar on phones and in the companion app.
 - Native Home Assistant theme support (Light & Dark mode) and responsive layout for desktop, tablet, and mobile.
 - Automatic **English & German** UI based on your Home Assistant language.
 
@@ -85,7 +85,7 @@ The panel organizes all tools into the same clear groups you see in the sidebar:
 
 ## Screenshots
 
-> **Note:** Screenshots show the **German UI** as of **`v1.5.3`** (the UI switches automatically between English and German based on your Home Assistant language).
+> **Note:** Screenshots show the **German UI** as of **`v1.5.3`** (minor visual updates in `v1.5.4–v1.5.6` include the new header logo, color-coded PDF report, days & hours in the watchdog, non-wrapping mobile hint arrows, and localized decimals). The UI switches automatically between English and German based on your Home Assistant language.
 
 ### Overview
 ![Overview](docs/screenshots/overview.jpg)
