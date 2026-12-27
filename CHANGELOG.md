@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.5.0 (2026-12-27)
+
+### Added
+- **First-install onboarding & empty state on Overview / „Erste Schritte“-Checkliste:**
+  - When no Energy Dashboard sources exist yet, Overview shows a calm card with a direct shortcut to Home Assistant's Energy Dashboard settings.
+  - Otherwise, shows an optional, auto-checked **Getting Started (`X / 4`)** checklist (Energy Dashboard connected, first Statistics Cleanup check, base fee, prepayment/current tariff). Automatically hides when completed, and can be dismissed cross-device via **`Hide checklist` / `Checkliste ausblenden`** (`ui_state_save`).
+
 ## v1.4.0 (2026-12-27)
 
 ### Added

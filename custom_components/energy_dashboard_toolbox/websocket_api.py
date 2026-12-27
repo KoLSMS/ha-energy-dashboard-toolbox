@@ -439,6 +439,18 @@ async def ws_overview(
                 extract_source_entries(await async_get_energy_dashboard_data(hass)),
                 int(options.get(CONF_STALE_SENSOR_HOURS, DEFAULT_STALE_SENSOR_HOURS)),
             ),
+            "onboarding": {
+                "has_energy_sources": len(health.get("sources") or []) > 0,
+                "has_scan": scanned_at is not None,
+                "has_base_fee": bool(raw_fees) or any(
+                    _is_base_fee_source(s.get("statistic_id"), s.get("cost_statistic_id"))
+                    for s in (health.get("sources") or [])
+                ),
+                "has_prepay_or_tariff": bool(
+                    (entry.options.get(CONF_BILL_CHECK_ENTRIES) or [])
+                    or (entry.options.get(CONF_SIM_TARIFFS) or [])
+                ) if entry else False,
+            },
         },
     )
 
@@ -3148,6 +3160,7 @@ async def ws_whats_new_ack(
         vol.Required("type"): f"{DOMAIN}/ui_state_save",
         vol.Optional("nav_collapsed"): vol.Any(dict, None),
         vol.Optional("expanded_categories"): vol.Any([str], None),
+        vol.Optional("onboarding_dismissed"): vol.Any(bool, None),
     }
 )
 @websocket_api.async_response
@@ -3171,6 +3184,8 @@ async def ws_ui_state_save(
         }
     if msg.get("expanded_categories") is not None:
         cur_state["expanded_categories"] = [str(x) for x in msg["expanded_categories"]][:30]
+    if msg.get("onboarding_dismissed") is not None:
+        cur_state["onboarding_dismissed"] = bool(msg["onboarding_dismissed"])
     opts[CONF_UI_STATE] = cur_state
     hass.config_entries.async_update_entry(entry, options=opts)
     connection.send_result(msg["id"], {CONF_UI_STATE: cur_state})

@@ -198,6 +198,20 @@ const STRINGS = {
     silentReasonPriceUnavail: "Price sensor unavailable",
     silentReasonPriceZero: "Price sensor is 0",
     setStaleSensorHours: "Silent sensor alert after (hours, 0 = off)",
+    obTitle: "Getting Started",
+    obSubtitle: "Optional quick setup — the toolbox already works right away with your Energy Dashboard data.",
+    obDismiss: "Hide checklist",
+    obEmptyTitle: "No energy sources found yet",
+    obEmptyText: "Add at least one electricity, gas, water, or solar sensor in Home Assistant's Energy Dashboard first — then everything here fills in automatically.",
+    obStepSources: "Connect Home Assistant Energy Dashboard",
+    obStepSourcesBtn: "Open Energy settings →",
+    obStepScan: "Run your first Statistics Cleanup check",
+    obStepScanBtn: "Run check →",
+    obStepBaseFee: "Add a base fee (optional, for complete total costs)",
+    obStepBaseFeeBtn: "Base Fees →",
+    obStepTariff: "Add your monthly prepayment or current tariff (optional)",
+    obStepTariffBtn: "Prepayments →",
+    obStepTariffBtn2: "Tariffs →",
     bcKpiPrepay: "Prepayments in period",
     bcKpiPrepaySub: "{m} months × {v}",
     bcKpiPrepayNone: "Not set yet",
@@ -913,6 +927,20 @@ const STRINGS = {
     silentReasonPriceUnavail: "Preis-Sensor nicht verfügbar",
     silentReasonPriceZero: "Preis-Sensor ist 0",
     setStaleSensorHours: "Warnung bei fehlenden Daten nach (Std., 0 = aus)",
+    obTitle: "Erste Schritte",
+    obSubtitle: "Alles freiwillig – die Toolbox funktioniert sofort mit deinen Energiedashboard-Daten. Diese kurzen Schritte machen die Auswertung komplett:",
+    obDismiss: "Checkliste ausblenden",
+    obEmptyTitle: "Noch keine Energiequellen gefunden",
+    obEmptyText: "Lege zuerst mindestens einen Strom-, Gas-, Wasser- oder Solarsensor im Home-Assistant-Energiedashboard an – danach füllt sich hier alles automatisch.",
+    obStepSources: "Home-Assistant-Energiedashboard verbunden",
+    obStepSourcesBtn: "Energiedashboard öffnen →",
+    obStepScan: "Ersten Statistik-Check ausführen",
+    obStepScanBtn: "Jetzt prüfen →",
+    obStepBaseFee: "Grundgebühr hinterlegen (optional, für vollständige Gesamtkosten)",
+    obStepBaseFeeBtn: "Grundgebühren →",
+    obStepTariff: "Monatlichen Abschlag oder aktuellen Tarif eintragen (optional)",
+    obStepTariffBtn: "Abschlag →",
+    obStepTariffBtn2: "Tarife →",
     bcKpiPrepay: "Abschläge im Zeitraum",
     bcKpiPrepaySub: "{m} Monate × {v}",
     bcKpiPrepayNone: "Noch nicht hinterlegt",
@@ -1533,6 +1561,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this._drError = null;
     this._drDoneMsg = null;
     this._whatsNewUnread = false;
+    this._onboardingDismissed = false;
     this._navCollapsed = {};
     try {
       const savedNav = window.localStorage.getItem(NAV_GROUPS_STORAGE_KEY);
@@ -1719,6 +1748,9 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         if (Array.isArray(uiState.expanded_categories)) {
           this._expandedCategories = new Set(uiState.expanded_categories.map(String));
           try { window.localStorage.setItem(EXPANDED_CATS_STORAGE_KEY, JSON.stringify(Array.from(this._expandedCategories))); } catch { /* ignore */ }
+        }
+        if (typeof uiState.onboarding_dismissed === "boolean") {
+          this._onboardingDismissed = uiState.onboarding_dismissed;
         }
       }
     } catch (err) {
@@ -2035,7 +2067,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     }
   }
 
-  _saveUiState() {
+  _saveUiState(extra = {}) {
     const cats = Array.from(this._expandedCategories || []);
     try {
       window.localStorage.setItem(NAV_GROUPS_STORAGE_KEY, JSON.stringify(this._navCollapsed || {}));
@@ -2046,6 +2078,8 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         type: "energy_dashboard_toolbox/ui_state_save",
         nav_collapsed: this._navCollapsed || {},
         expanded_categories: cats,
+        onboarding_dismissed: this._onboardingDismissed,
+        ...extra,
       }).catch(() => { /* silent best-effort sync */ });
     }
   }
@@ -5791,6 +5825,43 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           <div class="kpi-link">${this._esc(t.kpiCostMonthLink)}</div>
         </div>
       </div>
+      ${sources.length === 0 ? `
+        <div class="card" style="margin-bottom:16px">
+          <h3 style="margin:0 0 6px">${this._esc(t.obEmptyTitle)}</h3>
+          <p class="muted" style="margin:0 0 12px;font-size:13px;max-width:720px">${this._esc(t.obEmptyText)}</p>
+          <button class="btn primary" data-open-energy="1" type="button">${this._esc(t.obStepSourcesBtn)}</button>
+        </div>
+      ` : (() => {
+        const ob = this._overview?.onboarding;
+        if (!ob || this._onboardingDismissed) return "";
+        const steps = [
+          { done: Boolean(ob.has_energy_sources), label: t.obStepSources, action: `<button class="hint-link-btn" data-open-energy="1" type="button">${this._esc(t.obStepSourcesBtn)}</button>` },
+          { done: Boolean(ob.has_scan), label: t.obStepScan, action: `<button class="hint-link-btn" data-goto-cleanup="1" type="button">${this._esc(t.obStepScanBtn)}</button>` },
+          { done: Boolean(ob.has_base_fee), label: t.obStepBaseFee, action: `<button class="hint-link-btn" data-goto-fees="1" type="button">${this._esc(t.obStepBaseFeeBtn)}</button>` },
+          { done: Boolean(ob.has_prepay_or_tariff), label: t.obStepTariff, action: `<span style="display:inline-flex;gap:8px"><button class="hint-link-btn" data-goto-bill-check="1" type="button">${this._esc(t.obStepTariffBtn)}</button><button class="hint-link-btn" data-goto-tariff-sim="1" type="button">${this._esc(t.obStepTariffBtn2)}</button></span>` },
+        ];
+        const doneCount = steps.filter((s) => s.done).length;
+        if (doneCount >= steps.length) return "";
+        return `
+          <div class="card" style="margin-bottom:16px">
+            <div class="card-header" style="margin-bottom:6px">
+              <div>
+                <h3 style="margin:0">${this._esc(t.obTitle)} <span class="badge muted-b" style="font-size:11px;margin-left:6px">${doneCount} / ${steps.length}</span></h3>
+                <p class="muted" style="margin:4px 0 0;font-size:13px">${this._esc(t.obSubtitle)}</p>
+              </div>
+              <button class="btn" id="btn-ob-dismiss" type="button" style="font-size:12px;padding:5px 10px">${this._esc(t.obDismiss)}</button>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:8px;margin-top:10px">
+              ${steps.map((s) => `
+                <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;border-radius:8px;background:var(--secondary-background-color)">
+                  <span style="font-size:13px;${s.done ? "text-decoration:line-through;opacity:0.65" : ""}">${s.done ? "✓" : "○"} ${this._esc(s.label)}</span>
+                  ${s.done ? "" : s.action}
+                </div>
+              `).join("")}
+            </div>
+          </div>
+        `;
+      })()}
       ${silentSensors.length > 0 ? `
         <div class="card" id="silent-sensors-box" style="margin-bottom:16px">
           <details open>
@@ -6507,7 +6578,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">v${this._esc(this._overview?.version || "1.4.0")}</span>
+            <span class="alpha">v${this._esc(this._overview?.version || "1.5.0")}</span>
           </div>
         </div>
       </header>
@@ -6867,6 +6938,12 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     });
     this.shadowRoot.querySelectorAll("[data-goto-bill-check]").forEach((btn) => {
       btn.addEventListener("click", (e) => { e.stopPropagation(); this._switchTab("bill_check"); });
+    });
+    const obDismiss = this.shadowRoot.querySelector("#btn-ob-dismiss");
+    if (obDismiss) obDismiss.addEventListener("click", () => {
+      this._onboardingDismissed = true;
+      this._saveUiState({ onboarding_dismissed: true });
+      this._render();
     });
     const toggleOtOv = this.shadowRoot.querySelector("#btn-toggle-ot-overview");
     if (toggleOtOv) toggleOtOv.addEventListener("click", async () => {
