@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.3.0 (2026-12-27)
+
+### Improved
+- **Collapsible desktop sidebar groups:** **Repair**, **Costs**, and **System** can now be expanded/collapsed with state persisted in `localStorage`. Aggregated issue badges and the unread *What's New* dot stay visible even when collapsed; switching to a tab inside a collapsed group opens it automatically.
+- **Grouped mobile navigation dropdown:** Replaced the long horizontal scroll bar on mobile (`≤ 820px`) with a clean native grouped `<select>` (`<optgroup>`) showing every view and badge count at a glance.
+
 ## v1.2.6 (2026-12-27)
 
 ### Improved

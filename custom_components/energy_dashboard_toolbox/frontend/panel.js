@@ -1,6 +1,7 @@
 /* Energy Dashboard Toolbox - Sidebar Panel */
 
 const WHATS_NEW_STORAGE_KEY = "energy_dashboard_toolbox_seen_whats_new";
+const NAV_GROUPS_STORAGE_KEY = "energy_dashboard_toolbox_nav_groups";
 // Only bump `id` for major feature updates (not small bugfixes) so users aren't spammed.
 const WHATS_NEW = {
   id: "1.2.0",
@@ -1531,6 +1532,13 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this._drError = null;
     this._drDoneMsg = null;
     this._whatsNewUnread = false;
+    this._navCollapsed = {};
+    try {
+      const savedNav = window.localStorage.getItem(NAV_GROUPS_STORAGE_KEY);
+      if (savedNav) this._navCollapsed = JSON.parse(savedNav) || {};
+    } catch {
+      this._navCollapsed = {};
+    }
     try {
       this._whatsNewUnread = window.localStorage.getItem(WHATS_NEW_STORAGE_KEY) !== WHATS_NEW.id;
       this._showWhatsNew = this._whatsNewUnread;
@@ -2008,6 +2016,16 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
 
   _switchTab(tab) {
     this._tab = tab;
+    const tabGroupMap = {
+      spike_cleaner: "repair", overtracking: "repair", meter_replace: "repair", meter_reading: "repair", data_repair: "repair", dr_gaps: "repair", dr_scale: "repair", dr_shift: "repair",
+      device_costs: "costs", bill_check: "costs", tariff_sim: "costs", cost_backfill: "costs", base_fee: "costs", payback: "costs",
+      backups: "system", settings: "system",
+    };
+    const activeGrp = tabGroupMap[tab];
+    if (activeGrp && this._navCollapsed[activeGrp]) {
+      this._navCollapsed[activeGrp] = false;
+      try { window.localStorage.setItem(NAV_GROUPS_STORAGE_KEY, JSON.stringify(this._navCollapsed)); } catch { /* ignore */ }
+    }
     if (tab === "backups") this._loadBackups();
     if (tab === "overview") this._loadOverview();
     if (tab === "base_fee") { this._loadBaseFees(); if (!this._costProfiles.length) this._loadCostProfiles(); }
@@ -6321,7 +6339,11 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         .sidebar { width: 232px; flex-shrink: 0; background: var(--card-background-color); border: 1px solid var(--divider-color); border-radius: 12px; padding: 10px; box-sizing: border-box; display: flex; flex-direction: column; gap: 0; position: sticky; top: 16px; }
         .nav-group { display: flex; flex-direction: column; gap: 2px; }
         .nav-group + .nav-group { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--divider-color); }
-        .nav-group-title { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--primary-text-color); opacity: 0.72; padding: 2px 10px 6px 13px; font-weight: 700; }
+        .nav-group-title { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; background: none; border: none; border-radius: 6px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--primary-text-color); opacity: 0.78; padding: 4px 10px 6px 13px; font-weight: 700; cursor: pointer; text-align: left; box-sizing: border-box; font-family: inherit; }
+        .nav-group-title:hover { background: var(--secondary-background-color); opacity: 1; }
+        .nav-group-meta { display: inline-flex; align-items: center; gap: 6px; }
+        .nav-group-chevron { font-size: 11px; opacity: 0.7; }
+        .nav-group.collapsed .nav-item { display: none; }
         .nav-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; background: none; border: none; border-left: 3px solid transparent; border-radius: 8px; padding: 7px 10px; cursor: pointer; font-size: 13px; color: var(--primary-text-color); text-align: left; box-sizing: border-box; transition: background 0.12s ease; }
         .nav-group:first-child .nav-item { font-weight: 500; }
         .nav-group-title ~ .nav-item { padding-left: 22px; }
@@ -6329,16 +6351,13 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         .nav-item.active { background: rgba(3,169,244,0.12); color: var(--primary-color); border-left-color: var(--primary-color); font-weight: 500; }
         .nav-badge { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: rgba(255,152,0,0.18); color: #ff9800; flex-shrink: 0; }
         .nav-dot { width: 8px; height: 8px; border-radius: 999px; background: var(--primary-color); flex-shrink: 0; }
+        .mobile-nav-bar { display: none; width: 100%; box-sizing: border-box; }
+        .mobile-nav-bar select { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--divider-color); background: var(--card-background-color); color: var(--primary-text-color); font-size: 14px; font-weight: 500; box-sizing: border-box; }
         .main-content { flex: 1; min-width: 0; }
         @media (max-width: 820px) {
           .app-shell { flex-direction: column; gap: 12px; }
-          .sidebar { position: static; width: 100%; flex-direction: row; flex-wrap: nowrap; overflow-x: auto; gap: 6px; padding: 6px 8px; }
-          .nav-group { flex-direction: row; flex-shrink: 0; gap: 4px; }
-          .nav-group + .nav-group { margin-top: 0; padding-top: 0; border-top: none; margin-left: 4px; padding-left: 8px; border-left: 1px solid var(--divider-color); }
-          .nav-group-title { display: none; }
-          .nav-item { width: auto; white-space: nowrap; border-left: none; border-bottom: 2px solid transparent; padding: 7px 10px; }
-          .nav-group-title ~ .nav-item { padding-left: 10px; }
-          .nav-item.active { border-left-color: transparent; border-bottom-color: var(--primary-color); }
+          .sidebar { display: none; }
+          .mobile-nav-bar { display: block; }
           .main-content { width: 100%; }
         }
         .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 16px; }
@@ -6452,7 +6471,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">v${this._esc(this._overview?.version || "1.2.6")}</span>
+            <span class="alpha">v${this._esc(this._overview?.version || "1.3.0")}</span>
           </div>
         </div>
       </header>
@@ -6461,15 +6480,56 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         const anomalyCount = Number(this._overview?.last_scan_summary?.anomaly_count || 0);
         const otCount = Number(this._overview?.overtracking_summary?.count || 0);
         const feeWarnCount = Array.isArray(this._overview?.unlinked_base_fees) ? this._overview.unlinked_base_fees.length : 0;
+        const repairTotal = anomalyCount + otCount;
+        const wnTitle = ((this._hass?.language || "en").startsWith("de") ? WHATS_NEW.de : WHATS_NEW.en).reopenTitle;
+        const isCol = (g) => Boolean(this._navCollapsed && this._navCollapsed[g]);
         const navBtn = (key, badge = 0) => `<button class="nav-item ${this._tab === key ? "active" : ""}" data-tab="${key}"><span>${this._esc(t.tabs[key])}</span>${badge > 0 ? `<span class="nav-badge">${badge}</span>` : ""}</button>`;
+        const grpHead = (key, label, badge = 0, dot = false) => `
+          <button class="nav-group-title" type="button" data-nav-group="${key}" aria-expanded="${isCol(key) ? "false" : "true"}">
+            <span>${this._esc(label)}</span>
+            <span class="nav-group-meta">
+              ${isCol(key) && badge > 0 ? `<span class="nav-badge">${badge}</span>` : ""}
+              ${isCol(key) && dot ? `<span class="nav-dot" aria-label="Unread"></span>` : ""}
+              <span class="nav-group-chevron">${isCol(key) ? "▸" : "▾"}</span>
+            </span>
+          </button>`;
+        const mOpt = (key, badge = 0) => `<option value="${key}" ${this._tab === key ? "selected" : ""}>${this._esc(t.tabs[key])}${badge > 0 ? ` (${badge})` : ""}</option>`;
         return `
           <div class="app-shell">
+            <div class="mobile-nav-bar">
+              <select id="mobile-nav-select" aria-label="Navigation">
+                ${mOpt("overview")}
+                <optgroup label="${this._esc(t.navGroupRepair)}">
+                  ${mOpt("spike_cleaner", anomalyCount)}
+                  ${mOpt("overtracking", otCount)}
+                  ${mOpt("meter_replace")}
+                  ${mOpt("meter_reading")}
+                  ${mOpt("dr_gaps")}
+                  ${mOpt("dr_scale")}
+                  ${mOpt("dr_shift")}
+                </optgroup>
+                <optgroup label="${this._esc(t.navGroupCosts)}">
+                  ${mOpt("device_costs")}
+                  ${mOpt("bill_check")}
+                  ${mOpt("tariff_sim")}
+                  ${mOpt("cost_backfill")}
+                  ${mOpt("base_fee", feeWarnCount)}
+                  ${mOpt("payback")}
+                </optgroup>
+                <optgroup label="${this._esc(t.navGroupSystem)}">
+                  ${mOpt("backups")}
+                  ${mOpt("settings")}
+                  <option value="__whats_new__">${this._esc(wnTitle)}${this._whatsNewUnread ? " •" : ""}</option>
+                  <option value="__feedback__">${this._esc(t.fbMenu)}</option>
+                </optgroup>
+              </select>
+            </div>
             <aside class="sidebar">
               <div class="nav-group">
                 ${navBtn("overview")}
               </div>
-              <div class="nav-group">
-                <div class="nav-group-title">${this._esc(t.navGroupRepair)}</div>
+              <div class="nav-group ${isCol("repair") ? "collapsed" : ""}">
+                ${grpHead("repair", t.navGroupRepair, repairTotal, false)}
                 ${navBtn("spike_cleaner", anomalyCount)}
                 ${navBtn("overtracking", otCount)}
                 ${navBtn("meter_replace")}
@@ -6478,8 +6538,8 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
                 ${navBtn("dr_scale")}
                 ${navBtn("dr_shift")}
               </div>
-              <div class="nav-group">
-                <div class="nav-group-title">${this._esc(t.navGroupCosts)}</div>
+              <div class="nav-group ${isCol("costs") ? "collapsed" : ""}">
+                ${grpHead("costs", t.navGroupCosts, feeWarnCount, false)}
                 ${navBtn("device_costs")}
                 ${navBtn("bill_check")}
                 ${navBtn("tariff_sim")}
@@ -6487,11 +6547,11 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
                 ${navBtn("base_fee", feeWarnCount)}
                 ${navBtn("payback")}
               </div>
-              <div class="nav-group">
-                <div class="nav-group-title">${this._esc(t.navGroupSystem)}</div>
+              <div class="nav-group ${isCol("system") ? "collapsed" : ""}">
+                ${grpHead("system", t.navGroupSystem, 0, this._whatsNewUnread)}
                 ${navBtn("backups")}
                 ${navBtn("settings")}
-                <button class="nav-item" id="btn-whats-new-open" type="button"><span>${this._esc(((this._hass?.language || "en").startsWith("de") ? WHATS_NEW.de : WHATS_NEW.en).reopenTitle)}</span>${this._whatsNewUnread ? `<span class="nav-dot" aria-label="Unread"></span>` : ""}</button>
+                <button class="nav-item" id="btn-whats-new-open" type="button"><span>${this._esc(wnTitle)}</span>${this._whatsNewUnread ? `<span class="nav-dot" aria-label="Unread"></span>` : ""}</button>
                 <button class="nav-item" id="btn-feedback-open" type="button"><span>${this._esc(t.fbMenu)}</span></button>
               </div>
             </aside>
@@ -6648,6 +6708,27 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
 
     this.shadowRoot.querySelectorAll("[data-tab]").forEach((btn) => {
       btn.addEventListener("click", () => this._switchTab(btn.dataset.tab));
+    });
+    this.shadowRoot.querySelectorAll("[data-nav-group]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const g = btn.dataset.navGroup;
+        this._navCollapsed[g] = !this._navCollapsed[g];
+        try { window.localStorage.setItem(NAV_GROUPS_STORAGE_KEY, JSON.stringify(this._navCollapsed)); } catch { /* ignore */ }
+        this._render();
+      });
+    });
+    const mobNav = this.shadowRoot.querySelector("#mobile-nav-select");
+    if (mobNav) mobNav.addEventListener("change", (e) => {
+      const val = e.target.value;
+      if (val === "__whats_new__") {
+        this._showWhatsNew = true;
+        this._render();
+      } else if (val === "__feedback__") {
+        this._showFeedback = true;
+        this._render();
+      } else {
+        this._switchTab(val);
+      }
     });
     const scanBtn = this.shadowRoot.querySelector("#btn-scan");
     if (scanBtn) scanBtn.addEventListener("click", () => this._runScan());
