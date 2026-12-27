@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0F3D8A" />
+      <stop offset="60%" stop-color="#0284C7" />
+      <stop offset="100%" stop-color="#06B6D4" />
+    </linearGradient>
+    <linearGradient id="bar" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#10B981" />
+      <stop offset="100%" stop-color="#047857" />
+    </linearGradient>
+  </defs>
+  <!-- Squircle background -->
+  <rect x="4" y="4" width="120" height="120" rx="27" fill="url(#bg)" />
+  <!-- Solid industrial handle -->
+  <path d="M46 36v-6a5 5 0 0 1 5-5h26a5 5 0 0 1 5 5v6" fill="none" stroke="#FFFFFF" stroke-width="8" stroke-linecap="butt" stroke-linejoin="round" />
+  <!-- Trapezoid heavy-duty toolbox lid -->
+  <path d="M26 36h76l7 14H19l7-14z" fill="#FFFFFF" />
+  <!-- Lower toolbox body -->
+  <rect x="20" y="53" width="88" height="46" rx="6" fill="#FFFFFF" />
+  <!-- Stand feet -->
+  <rect x="27" y="99" width="14" height="5" rx="2" fill="#FFFFFF" opacity="0.9" />
+  <rect x="87" y="99" width="14" height="5" rx="2" fill="#FFFFFF" opacity="0.9" />
+  <!-- Two vertical latch clips -->
+  <rect x="33" y="45" width="10" height="11" rx="2" fill="#0F3D8A" stroke="#FFFFFF" stroke-width="1.8" />
+  <rect x="85" y="45" width="10" height="11" rx="2" fill="#0F3D8A" stroke="#FFFFFF" stroke-width="1.8" />
+  <!-- Left: bold lightning bolt -->
+  <polygon points="44,59 29,79 40,79 36,93 52,72 40,72" fill="url(#bg)" />
+  <!-- Middle: 2 ascending dashboard bars -->
+  <rect x="55" y="79" width="8" height="13" rx="2.5" fill="#0284C7" opacity="0.72" />
+  <rect x="66" y="70" width="8" height="22" rx="2.5" fill="#0284C7" opacity="0.92" />
+  <!-- Right: emerald cost column with crisp vector $ -->
+  <rect x="77" y="59" width="23" height="33" rx="5" fill="url(#bar)" />
+  <line x1="88.5" y1="63" x2="88.5" y2="88" stroke="#FFFFFF" stroke-width="2.9" stroke-linecap="round" />
+  <path d="M94 69.8 C94 66 83 66 83 70.5 C83 74.8 94 74.8 94 79.5 C94 84 83 84 83 79.5" fill="none" stroke="#FFFFFF" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" />
+</svg>

@@ -6456,7 +6456,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         :host { display: flex; flex-direction: column; height: 100%; padding: 20px; color: var(--primary-text-color); background: var(--primary-background-color); box-sizing: border-box; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; font-family: var(--paper-font-body1_-_font-family, Roboto, sans-serif); }
         header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 16px; }
         .header-brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
-        .header-icon { display: none; width: 28px; height: 28px; border-radius: 7px; background: var(--primary-color); color: var(--text-primary-color, #fff); align-items: center; justify-content: center; flex-shrink: 0; }
+        .header-icon { display: inline-flex; width: 34px; height: 34px; align-items: center; justify-content: center; flex-shrink: 0; }
         .header-titles { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-width: 0; }
         .ha-menu-btn { display: none; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 999px; border: none; background: transparent; color: var(--primary-text-color); cursor: pointer; padding: 0; flex-shrink: 0; }
         .ha-menu-btn:hover { background: var(--secondary-background-color); }
@@ -6576,7 +6576,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           :host { padding: 0 12px 24px; }
           header { position: sticky; top: 0; z-index: 20; margin: 0 -12px 12px; padding: 6px 12px; min-height: 52px; background: var(--app-header-background-color, var(--card-background-color)); border-bottom: 1px solid var(--divider-color); flex-wrap: nowrap; gap: 6px; }
           .ha-menu-btn { display: inline-flex; }
-          .header-icon { display: inline-flex; }
+          .header-icon { display: inline-flex; width: 30px; height: 30px; }
           .header-titles { flex-direction: column; align-items: flex-start; gap: 1px; }
           h1 { font-size: 18px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: calc(100vw - 104px); }
           .alpha { font-size: 11px; padding: 0; background: transparent; color: var(--secondary-text-color); font-weight: 500; letter-spacing: 0.02em; border-radius: 0; }
@@ -6599,11 +6599,37 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         </button>
         <div class="header-brand">
           <span class="header-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M11 21h-1l1-7H7.5c-.58 0-.57-.32-.38-.66l.1-.16L12.92 3h1l-1 7h3.5c.49 0 .56.33.47.51l-.07.15L11 21z"/></svg>
+            <svg viewBox="0 0 128 128" width="100%" height="100%" aria-hidden="true">
+              <defs>
+                <linearGradient id="edt-hdr-bg" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#0F3D8A" />
+                  <stop offset="60%" stop-color="#0284C7" />
+                  <stop offset="100%" stop-color="#06B6D4" />
+                </linearGradient>
+                <linearGradient id="edt-hdr-bar" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#10B981" />
+                  <stop offset="100%" stop-color="#047857" />
+                </linearGradient>
+              </defs>
+              <rect x="4" y="4" width="120" height="120" rx="27" fill="url(#edt-hdr-bg)" />
+              <path d="M46 36v-6a5 5 0 0 1 5-5h26a5 5 0 0 1 5 5v6" fill="none" stroke="#FFFFFF" stroke-width="8" stroke-linecap="butt" stroke-linejoin="round" />
+              <path d="M26 36h76l7 14H19l7-14z" fill="#FFFFFF" />
+              <rect x="20" y="53" width="88" height="46" rx="6" fill="#FFFFFF" />
+              <rect x="27" y="99" width="14" height="5" rx="2" fill="#FFFFFF" opacity="0.9" />
+              <rect x="87" y="99" width="14" height="5" rx="2" fill="#FFFFFF" opacity="0.9" />
+              <rect x="33" y="45" width="10" height="11" rx="2" fill="#0F3D8A" stroke="#FFFFFF" stroke-width="1.8" />
+              <rect x="85" y="45" width="10" height="11" rx="2" fill="#0F3D8A" stroke="#FFFFFF" stroke-width="1.8" />
+              <polygon points="44,59 29,79 40,79 36,93 52,72 40,72" fill="url(#edt-hdr-bg)" />
+              <rect x="55" y="79" width="8" height="13" rx="2.5" fill="#0284C7" opacity="0.72" />
+              <rect x="66" y="70" width="8" height="22" rx="2.5" fill="#0284C7" opacity="0.92" />
+              <rect x="77" y="59" width="23" height="33" rx="5" fill="url(#edt-hdr-bar)" />
+              <line x1="88.5" y1="63" x2="88.5" y2="88" stroke="#FFFFFF" stroke-width="2.9" stroke-linecap="round" />
+              <path d="M94 69.8 C94 66 83 66 83 70.5 C83 74.8 94 74.8 94 79.5 C94 84 83 84 83 79.5" fill="none" stroke="#FFFFFF" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">v${this._esc(this._overview?.version || "1.5.4")}</span>
+            <span class="alpha">v${this._esc(this._overview?.version || "1.5.5")}</span>
           </div>
         </div>
       </header>
