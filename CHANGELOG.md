@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.5.1 (2026-12-27)
+
+### Fixed
+- **Fresh-install popup fix:** New installations (`whats_new_seen_id === ""`) no longer get a blocking **What's New** popup covering the **Getting Started** checklist — they land calmly on **Overview** (with the unread dot under `System → What's new`).
+- **Updated What's New dialog (`v1.5.1`):** Replaced stale `v1.2.0` text (*Daten-Werkzeuge*, *Nachhol-Balken*, `÷1000`) with current wording.
+- **Hints KPI card spacing:** Added slightly more breathing room and line-height under hint links.
+
 ## v1.5.0 (2026-12-27)
 
 ### Added

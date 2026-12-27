@@ -5,30 +5,30 @@ const NAV_GROUPS_STORAGE_KEY = "energy_dashboard_toolbox_nav_groups";
 const EXPANDED_CATS_STORAGE_KEY = "energy_dashboard_toolbox_expanded_cats";
 // Only bump `id` for major feature updates (not small bugfixes) so users aren't spammed.
 const WHATS_NEW = {
-  id: "1.2.0",
+  id: "1.5.1",
   en: {
-    title: "What's new in v1.2.0",
-    subtitle: "New Data Repair Tools under Repair:",
+    title: "What's new in v1.5",
+    subtitle: "Fresh onboarding, synced UI & refined navigation:",
     items: [
-      "Gap Smooth: finds missing-hour gaps followed by catch-up bars and distributes the delta evenly across the missing hours without losing a single kWh.",
-      "Factor Scale: fixes unit/decimal errors (÷1000, ÷100, ÷10, ×10, ×1000) across any date range with preview and 1-click Undo backup.",
-      "Time Shift (±1 h): shifts hourly deltas inside a range forward or backward losslessly to resolve cloud/DST offset issues.",
+      "Optional “Getting Started” checklist and empty-state card on Overview — no blocking popups on fresh installations.",
+      "Sidebar groups (collapsed by default except groups with open issues) and Overview categories now persist across desktop, tablet, and mobile.",
+      "Repair tools now appear directly under Repair: Gap Smooth, Factor Scale (with safety confirmation & plain “divide by / multiply by” labels), and Time Shift.",
     ],
-    ctaTab: "dr_gaps",
-    ctaLabel: "Open Data Repair Tools →",
+    ctaTab: "overview",
+    ctaLabel: "Open Overview →",
     closeLabel: "Got it",
     reopenTitle: "What's new",
   },
   de: {
-    title: "Was ist neu in v1.2.0",
-    subtitle: "Neue Daten-Werkzeuge unter REPARATUR:",
+    title: "Was ist neu in v1.5",
+    subtitle: "Besserer Einstieg, gespeicherte Ansicht & klare Navigation:",
     items: [
-      "Lücken glätten: Findet Datenlücken mit anschließenden Nachhol-Balken und verteilt den Verbrauch verlustfrei gleichmäßig auf die fehlenden Stunden.",
-      "Faktor-Korrektur: Behebt Einheiten- und Kommafehler (÷1000, ÷100, ÷10, ×10, ×1000) für einen wählbaren Zeitraum inkl. Vorschau & 1-Klick-Undo.",
-      "Zeitversatz (±1 Std.): Verschiebt Stundenwerte eines Sensors verlustfrei nach vorn oder hinten (z. B. bei Cloud-/Sommerzeit-Versatz).",
+      "Optionale „Erste Schritte“-Checkliste und Startkarte bei leerem Energiedashboard – ohne störendes Popup bei der Erstinstallation.",
+      "Gruppen in der Seitenleiste (standardmäßig zu, außer bei offenen Problemen) sowie aufgeklappte Übersichts-Kategorien bleiben geräteübergreifend gespeichert.",
+      "Lücken glätten, Faktor-Korrektur (mit Sicherheitsabfrage & klarem „durch / mal“) und Zeitversatz stehen direkt unter REPARATUR.",
     ],
-    ctaTab: "dr_gaps",
-    ctaLabel: "Daten-Werkzeuge öffnen →",
+    ctaTab: "overview",
+    ctaLabel: "Übersicht öffnen →",
     closeLabel: "Verstanden",
     reopenTitle: "Was ist neu",
   },
@@ -1571,7 +1571,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     }
     try {
       this._whatsNewUnread = window.localStorage.getItem(WHATS_NEW_STORAGE_KEY) !== WHATS_NEW.id;
-      this._showWhatsNew = this._whatsNewUnread;
+      this._showWhatsNew = false;
     } catch {
       this._showWhatsNew = false;
       this._whatsNewUnread = false;
@@ -1734,6 +1734,10 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         this._whatsNewUnread = false;
         this._showWhatsNew = false;
         try { window.localStorage.setItem(WHATS_NEW_STORAGE_KEY, WHATS_NEW.id); } catch { /* ignore */ }
+      } else if (seenServer === "") {
+        // Fresh installation: never block the Getting Started checklist with a What's New popup.
+        this._whatsNewUnread = true;
+        this._showWhatsNew = false;
       } else {
         this._whatsNewUnread = true;
         this._showWhatsNew = true;
@@ -6478,7 +6482,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         .kpi-clickable { cursor: pointer; transition: border-color 0.15s ease; }
         .kpi-clickable:hover { border-color: #ff9800; }
         .kpi-link { font-size: 12px; color: var(--primary-color); margin-top: 4px; font-weight: 500; }
-        .hint-links { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; margin-top: 6px; }
+        .hint-links { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-top: 8px; padding-bottom: 2px; line-height: 1.35; }
         .hint-link-btn { background: none; border: none; padding: 0; color: var(--primary-color); font-size: 12px; font-weight: 500; cursor: pointer; text-align: left; }
         .hint-link-btn:hover { text-decoration: underline; }
         .badge-btn { border: none; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; cursor: pointer; background: rgba(255,152,0,0.18); color: #ff9800; }
@@ -6578,7 +6582,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">v${this._esc(this._overview?.version || "1.5.0")}</span>
+            <span class="alpha">v${this._esc(this._overview?.version || "1.5.1")}</span>
           </div>
         </div>
       </header>
