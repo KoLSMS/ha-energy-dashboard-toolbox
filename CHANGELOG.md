@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.5.2 (2026-12-27)
+
+### Improved
+- **Restore Getting Started checklist:** Added a **`Show Getting Started again` / `Erste Schritte wieder anzeigen`** button under **Settings → Display** whenever the checklist was previously hidden.
+- **Energy Report (PDF) layout polish:**
+  - Replaced duplicate inline `Prior year incomplete` strings (which pushed the table past the A4 right edge) with clean `—` cells and a single calm footnote below the table.
+  - Localized dates in the header and footnote (e.g. `01.01.2026 – 27.12.2026`, `25.04.2025`) and kept `8 Backups` together without awkward line breaks.
+- **Updated header subtitle (DE/EN & README):** Now highlights **Statistics, Repairs, Costs & Tariffs**.
+
 ## v1.5.1 (2026-12-27)
 
 ### Fixed

@@ -37,7 +37,7 @@ const WHATS_NEW = {
 const STRINGS = {
   en: {
     title: "Energy Dashboard Toolbox",
-    subtitle: "All-in-one toolkit for the Home Assistant Energy Dashboard & Long-Term Statistics",
+    subtitle: "All-in-one toolkit for the Home Assistant Energy Dashboard — Statistics, Repairs, Costs & Tariffs",
     openHaMenu: "Open Home Assistant menu",
     alphaBadge: "BETA",
     tabs: {
@@ -201,6 +201,8 @@ const STRINGS = {
     obTitle: "Getting Started",
     obSubtitle: "Optional quick setup — the toolbox already works right away with your Energy Dashboard data.",
     obDismiss: "Hide checklist",
+    obRestoreBtn: "Show Getting Started again",
+    obRestoredToast: "Getting Started checklist restored on Overview.",
     obEmptyTitle: "No energy sources found yet",
     obEmptyText: "Add at least one electricity, gas, water, or solar sensor in Home Assistant's Energy Dashboard first — then everything here fills in automatically.",
     obStepSources: "Connect Home Assistant Energy Dashboard",
@@ -766,7 +768,7 @@ const STRINGS = {
   },
   de: {
     title: "Energy Dashboard Toolbox",
-    subtitle: "Zentraler Werkzeugkasten für das Home-Assistant-Energiedashboard & Langzeitstatistiken",
+    subtitle: "Zentraler Werkzeugkasten für das Home-Assistant-Energiedashboard – Statistiken, Reparaturen, Kosten & Tarife",
     openHaMenu: "Home-Assistant-Menü öffnen",
     alphaBadge: "BETA",
     tabs: {
@@ -930,6 +932,8 @@ const STRINGS = {
     obTitle: "Erste Schritte",
     obSubtitle: "Alles freiwillig – die Toolbox funktioniert sofort mit deinen Energiedashboard-Daten. Diese kurzen Schritte machen die Auswertung komplett:",
     obDismiss: "Checkliste ausblenden",
+    obRestoreBtn: "Erste Schritte wieder anzeigen",
+    obRestoredToast: "„Erste Schritte“-Checkliste wird auf der Übersicht wieder angezeigt.",
     obEmptyTitle: "Noch keine Energiequellen gefunden",
     obEmptyText: "Lege zuerst mindestens einen Strom-, Gas-, Wasser- oder Solarsensor im Home-Assistant-Energiedashboard an – danach füllt sich hier alles automatisch.",
     obStepSources: "Home-Assistant-Energiedashboard verbunden",
@@ -4700,16 +4704,24 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       const etLabel = (k) => (t.bcTypes && t.bcTypes[k]) || k;
       const periodTitle = t.repRanges[data.range_key] || data.period_label;
       const genDate = new Date(data.generated_at || Date.now()).toLocaleString(lang);
+      const fmtIso = (iso) => {
+        if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(String(iso))) return String(iso || "");
+        const [y, m, d] = String(iso).split("-").map(Number);
+        return new Date(y, m - 1, d).toLocaleDateString(lang);
+      };
+      const yoyNotes = [];
 
       const energiesRows = (data.energies || []).map((e) => {
-        const incNote = e.yoy_incomplete
-          ? `<div class="muted" style="font-size:10px">${esc(isDe ? `Vorjahr unvollständig (${e.prev_days} T.${e.prev_first_date ? `, ab ${e.prev_first_date}` : ""})` : `Prior year incomplete (${e.prev_days} d${e.prev_first_date ? `, from ${e.prev_first_date}` : ""})`)}</div>`
-          : "";
+        if (e.yoy_incomplete) {
+          yoyNotes.push(isDe
+            ? `${etLabel(e.energy_type)}: Vorjahresvergleich ausgeblendet – unvollständige Daten (${e.prev_days} Tage${e.prev_first_date ? `, ab ${fmtIso(e.prev_first_date)}` : ""}).`
+            : `${etLabel(e.energy_type)}: YoY comparison hidden — incomplete prior-year data (${e.prev_days} days${e.prev_first_date ? `, from ${fmtIso(e.prev_first_date)}` : ""}).`);
+        }
         const usageYoyCell = e.yoy_incomplete
-          ? `<span class="muted">—</span>${incNote}`
+          ? `<span class="muted">—</span>`
           : `${esc(yoy(e.usage_yoy_pct))}${e.prev_usage !== null && e.prev_usage !== undefined ? `<div class="muted" style="font-size:10px">${esc(num(e.prev_usage, e.unit))}</div>` : ""}`;
         const costYoyCell = e.yoy_incomplete
-          ? `<span class="muted">—</span>${incNote}`
+          ? `<span class="muted">—</span>`
           : `${esc(yoy(e.cost_yoy_pct))}${e.prev_total_cost !== null && e.prev_total_cost !== undefined ? `<div class="muted" style="font-size:10px">${esc(money(e.prev_total_cost))}</div>` : ""}`;
         return `
         <tr>
@@ -4813,7 +4825,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     <header>
       <div>
         <h1>${isDe ? "Energiebilanz" : "Energy Report"} · ${esc(periodTitle)}</h1>
-        <div class="muted" style="font-size:12px;margin-top:3px">${esc(data.start_date)} – ${esc(data.end_date)}</div>
+        <div class="muted" style="font-size:12px;margin-top:3px">${esc(fmtIso(data.start_date))} – ${esc(fmtIso(data.end_date))}</div>
       </div>
       <div class="meta">
         <div>${isDe ? "Erstellt am" : "Generated"}: ${esc(genDate)}</div>
@@ -4836,7 +4848,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       <div class="kpi">
         <div class="lbl">${isDe ? "Datenqualität" : "Data quality"}</div>
         <div class="val">${esc(q.monitored_sensors || 0)} ${isDe ? "Sensoren" : "sensors"}</div>
-        <div class="sub">${esc(q.anomaly_count || 0)} ${isDe ? "Auffälligkeiten" : "anomalies"} · ${esc(q.overtracking_count || 0)} ${isDe ? "Übererfassung" : "over-tracking"} · ${esc(q.backup_count || 0)} Backups</div>
+        <div class="sub">${esc(q.anomaly_count || 0)} ${isDe ? "Auffälligkeiten" : "anomalies"} · ${esc(q.overtracking_count || 0)} ${isDe ? "Übererfassung" : "over-tracking"} · <span style="white-space:nowrap">${esc(q.backup_count || 0)} Backups</span></div>
       </div>
     </div>
 
@@ -4856,6 +4868,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         </thead>
         <tbody>${energiesRows}</tbody>
       </table>
+      ${yoyNotes.length ? `<div class="muted" style="font-size:10px;margin-top:4px">${yoyNotes.map((n) => esc(n)).join(" ")}</div>` : ""}
     ` : ""}
 
     ${devRows ? `
@@ -6401,6 +6414,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         <div class="card" style="margin-bottom:16px">
           <h3>${t.setSecDisplay}</h3>
           <label class="chk block"><input id="opt-show-ids" type="checkbox" ${opts.show_sensor_ids ? "checked" : ""}/> ${t.setShowIds}</label>
+          ${this._onboardingDismissed ? `<div style="margin-top:10px"><button class="btn" id="btn-ob-restore" type="button">${this._esc(t.obRestoreBtn)}</button></div>` : ""}
         </div>
 
         <div class="toolbar">
@@ -6582,7 +6596,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">v${this._esc(this._overview?.version || "1.5.1")}</span>
+            <span class="alpha">v${this._esc(this._overview?.version || "1.5.2")}</span>
           </div>
         </div>
       </header>
@@ -6947,6 +6961,13 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     if (obDismiss) obDismiss.addEventListener("click", () => {
       this._onboardingDismissed = true;
       this._saveUiState({ onboarding_dismissed: true });
+      this._render();
+    });
+    const obRestore = this.shadowRoot.querySelector("#btn-ob-restore");
+    if (obRestore) obRestore.addEventListener("click", () => {
+      this._onboardingDismissed = false;
+      this._saveUiState({ onboarding_dismissed: false });
+      this._showToast(t.obRestoredToast);
       this._render();
     });
     const toggleOtOv = this.shadowRoot.querySelector("#btn-toggle-ot-overview");
