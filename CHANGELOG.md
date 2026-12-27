@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.2.5 (2026-12-27)
+
+### Improved
+- **Time Shift preview wording & safety / Zeitversatz Vorschau-Text & Sicherheitsabfrage:** Replaced misleading `Hours adjusted` / `Geändert` in the preview with **`Preview: … Would shift: …` / `Vorschau: … Würde … Std. verschieben`**, added sensor name & date range, and required a confirmation checkbox before enabling **Apply shift**.
+
 ## v1.2.4 (2026-12-27)
 
 ### Improved

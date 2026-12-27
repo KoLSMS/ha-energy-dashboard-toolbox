@@ -591,7 +591,8 @@ const STRINGS = {
     drShiftLabel: "Shift hours",
     drShiftPreviewBtn: "Preview shift",
     drShiftApplyBtn: "Apply shift",
-    drShiftSummary: "Window: {win} h · Hours adjusted: {hours} · Net total change: {net} (lossless)",
+    drShiftSummary: "Preview: {win} h checked · Would shift: {hours} h · Net change: {net} (lossless)",
+    drShiftAckLabel: "I checked the sensor, date range, and shift direction and want to apply this shift (with automatic Undo backup).",
     drShiftDone: "Shifted {hours} hour(s) (net diff: {net}). Undo backup: {id}",
     drConfirmScale: "Scale {hours} hour(s) from {old} to {new}? An undo backup will be saved automatically first.",
     drConfirmShift: "Shift hourly deltas inside this range by {shift} h ({hours} hours adjusted, lossless)? An undo backup will be saved automatically first.",
@@ -1305,7 +1306,8 @@ const STRINGS = {
     drShiftLabel: "Verschiebung (Std.)",
     drShiftPreviewBtn: "Vorschau berechnen",
     drShiftApplyBtn: "Zeitversatz anwenden",
-    drShiftSummary: "Zeitfenster: {win} Std. · Geändert: {hours} Std. · Netto-Differenz: {net} (verlustfrei)",
+    drShiftSummary: "Vorschau: {win} Std. geprüft · Würde {hours} Std. verschieben · Netto-Differenz: {net} (verlustfrei)",
+    drShiftAckLabel: "Ich habe Sensor, Zeitraum und Verschiebung geprüft und möchte den Zeitversatz jetzt mit automatischem Undo-Backup anwenden.",
     drShiftDone: "{hours} Stunde(n) verschoben (Netto-Diff.: {net}). Undo-Backup: {id}",
     drConfirmScale: "{hours} Stunde(n) von {old} auf {new} skalieren? Vorher wird automatisch ein Undo-Backup angelegt.",
     drConfirmShift: "Stundenwerte im Zeitraum um {shift} Std. verschieben ({hours} Stunden angepasst, verlustfrei)? Vorher wird automatisch ein Undo-Backup angelegt.",
@@ -1525,6 +1527,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this._drScaleAck = false;
     this._drShiftHours = "-1";
     this._drShiftPreview = null;
+    this._drShiftAck = false;
     this._drError = null;
     this._drDoneMsg = null;
     this._whatsNewUnread = false;
@@ -2477,14 +2480,23 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
             ` : `
               <div class="toolbar">
                 <button class="btn primary" id="btn-dr-shift-preview" type="button" ${canAct ? "" : "disabled"}>${this._esc(t.drShiftPreviewBtn)}</button>
-                ${this._drShiftPreview && Number(this._drShiftPreview.hours_count || 0) > 0 ? `<button class="btn danger" id="btn-dr-shift-apply" type="button" ${this._busy ? "disabled" : ""}>${this._esc(t.drShiftApplyBtn)}</button>` : ""}
+                ${this._drShiftPreview && Number(this._drShiftPreview.hours_count || 0) > 0 ? `<button class="btn danger" id="btn-dr-shift-apply" type="button" ${this._busy || !this._drShiftAck ? "disabled" : ""}>${this._esc(t.drShiftApplyBtn)}</button>` : ""}
               </div>
               ${this._drShiftPreview ? `
-                <div class="preview-box neutral">${this._esc(t.drShiftSummary
-                  .replace("{win}", String(this._drShiftPreview.window_hours))
-                  .replace("{hours}", String(this._drShiftPreview.hours_count))
-                  .replace("{net}", fmtSigned(this._drShiftPreview.net_adjustment, this._drShiftPreview.unit))
-                )}</div>
+                <div class="preview-box neutral">
+                  <div><strong>${this._esc(this._sensorName(this._drShiftPreview.statistic_id))}</strong> · ${this._esc(this._drStartDate)} – ${this._esc(this._drEndDate)}</div>
+                  <div style="margin-top:4px">${this._esc(t.drShiftSummary
+                    .replace("{win}", String(this._drShiftPreview.window_hours))
+                    .replace("{hours}", String(this._drShiftPreview.hours_count))
+                    .replace("{net}", fmtSigned(this._drShiftPreview.net_adjustment, this._drShiftPreview.unit))
+                  )}</div>
+                  ${Number(this._drShiftPreview.hours_count || 0) > 0 ? `
+                    <label class="chk block" style="margin-top:8px">
+                      <input type="checkbox" id="chk-dr-shift-ack" ${this._drShiftAck ? "checked" : ""} />
+                      <span>${this._esc(t.drShiftAckLabel)}</span>
+                    </label>
+                  ` : ""}
+                </div>
               ` : ""}
             `}
 
@@ -2593,14 +2605,14 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     const t = this._t();
     if (apply) {
       const p = this._drShiftPreview;
-      if (!p) return;
+      if (!p || !this._drShiftAck) return;
       if (!window.confirm(t.drConfirmShift
         .replace("{shift}", String(this._drShiftHours))
         .replace("{hours}", String(p.hours_count)))) return;
     }
     this._busy = true;
     this._drError = null;
-    if (!apply) this._drDoneMsg = null;
+    if (!apply) { this._drDoneMsg = null; this._drShiftAck = false; }
     this._render();
     try {
       const res = await this._hass.callWS({
@@ -6433,7 +6445,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">v${this._esc(this._overview?.version || "1.2.4")}</span>
+            <span class="alpha">v${this._esc(this._overview?.version || "1.2.5")}</span>
           </div>
         </div>
       </header>
@@ -6799,7 +6811,9 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     const drScaleAck = this.shadowRoot.querySelector("#chk-dr-scale-ack");
     if (drScaleAck) drScaleAck.addEventListener("change", (e) => { this._drScaleAck = Boolean(e.target.checked); this._render(); });
     const drShift = this.shadowRoot.querySelector("#dr-shift");
-    if (drShift) drShift.addEventListener("change", (e) => { this._drShiftHours = e.target.value; this._drShiftPreview = null; });
+    if (drShift) drShift.addEventListener("change", (e) => { this._drShiftHours = e.target.value; this._drShiftPreview = null; this._drShiftAck = false; this._render(); });
+    const drShiftAck = this.shadowRoot.querySelector("#chk-dr-shift-ack");
+    if (drShiftAck) drShiftAck.addEventListener("change", (e) => { this._drShiftAck = Boolean(e.target.checked); this._render(); });
     this.shadowRoot.querySelectorAll("[data-dr-gap]").forEach((chk) => {
       chk.addEventListener("change", (e) => {
         const key = e.target.dataset.drGap;
