@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.2.6 (2026-12-27)
+
+### Improved
+- **Plain everyday wording in Gap Smooth & Factor Scale:**
+  - Replaced awkward German *„Nachhol-Balken“* / *„Nachhol-Wert“* (EN: *catch-up bar*) with natural **„aufgelaufener Verbrauch“ / „Aufgelaufener Wert“ / „nächster Messwert“** (EN: *accumulated reading / accumulated value*).
+  - Replaced tiny, hard-to-read `÷` / `×` symbols in Factor Scale with clear localized text: **„durch 1.000“ / „mal 1.000“** (EN: **“divide by 1,000” / “multiply by 1,000”**).
+
 ## v1.2.5 (2026-12-27)
 
 ### Improved

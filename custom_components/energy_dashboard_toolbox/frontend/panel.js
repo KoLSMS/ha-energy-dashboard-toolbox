@@ -564,24 +564,24 @@ const STRINGS = {
     pbPvSavedToast: "PV settings saved.",
     pbDisclaimer: "Note: Payback calculations are non-binding estimates based on your recorded Home Assistant statistics.",
     drTitleGaps: "Gap Smooth",
-    drSubGaps: "Detects missing-hour gaps followed by catch-up bars and distributes the delta evenly across the missing hours — without losing a single kWh.",
+    drSubGaps: "Detects missing-hour gaps followed by an accumulated reading and distributes the usage evenly across the missing hours — without losing a single kWh.",
     drTitleScale: "Factor Scale",
-    drSubScale: "Fixes unit or decimal errors (e.g. Wh ↔ kWh, ×10, ÷1000) across a selected date range with preview and 1-click Undo backup.",
+    drSubScale: "Fixes unit or decimal errors (e.g. Wh ↔ kWh, multiply by 10, divide by 1,000) across a selected date range with preview and 1-click Undo backup.",
     drTitleShift: "Time Shift",
     drSubShift: "Shifts hourly deltas inside a date range by ±1 or ±2 hours losslessly to resolve cloud or daylight-saving offsets — with 1-click Undo backup.",
     drMinMissingLabel: "Min. missing hours",
     drScanGapsBtn: "Scan gaps",
     drApplyGapsBtn: "Smooth selected ({n})",
-    drNoGaps: "No missing-hour gaps with catch-up spikes found for this sensor.",
-    drGapNote: "Missing hours are filled by inserting interpolated sums up to the catch-up bar. Total consumption stays 100% unchanged; an audit backup record is saved (always keep a Home Assistant backup before major edits).",
+    drNoGaps: "No missing-hour gaps found for this sensor.",
+    drGapNote: "Missing hours are filled with evenly spaced values up to the next reading. Total consumption stays 100% unchanged; an audit backup record is saved (always keep a Home Assistant backup before major edits).",
     drGapDone: "Filled {gaps} gap(s) ({hours} interpolated hour(s)). Record: {id}",
     drColGapPeriod: "Gap period",
     drColMissing: "Missing",
-    drColCatchup: "Catch-up delta",
+    drColCatchup: "Accumulated value",
     drColSlice: "Per hour",
     drFactorLabel: "Scale factor",
     drFactorPlaceholder: "Select factor…",
-    drScaleExample: "Example: If a sensor accidentally logged 3,077 kWh instead of 3.077 kWh, choose ÷ 1,000. Leave correct sensors untouched.",
+    drScaleExample: "Example: If a sensor accidentally logged 3,077 kWh instead of 3.077 kWh, choose “divide by 1,000”. Leave correct sensors untouched.",
     drScalePreviewBtn: "Preview scaling",
     drScaleApplyBtn: "Apply scaling",
     drScaleSummary: "Hours affected: {hours} · Old total: {old} → New total: {new} (diff: {adj})",
@@ -1279,24 +1279,24 @@ const STRINGS = {
     pbPvSavedToast: "PV-Daten gespeichert.",
     pbDisclaimer: "Hinweis: Alle Amortisationswerte sind unverbindliche Schätzwerte auf Basis deiner aufgezeichneten Home-Assistant-Statistiken.",
     drTitleGaps: "Lücken glätten",
-    drSubGaps: "Findet fehlende Stunden mit anschließenden Nachhol-Balken und verteilt den Verbrauch verlustfrei gleichmäßig auf die Lücke.",
+    drSubGaps: "Findet fehlende Stunden mit anschließend aufgelaufenem Verbrauch und verteilt ihn verlustfrei gleichmäßig auf die Lücke.",
     drTitleScale: "Faktor-Korrektur",
-    drSubScale: "Behebt Einheiten- und Kommafehler (z. B. Wh ↔ kWh, ×10, ÷1000) für einen wählbaren Zeitraum inkl. Vorschau & 1-Klick-Undo.",
+    drSubScale: "Behebt Einheiten- und Kommafehler (z. B. Wh ↔ kWh, mal 10, durch 1.000) für einen wählbaren Zeitraum inkl. Vorschau & 1-Klick-Undo.",
     drTitleShift: "Zeitversatz",
     drSubShift: "Verschiebt Stundenwerte eines Sensors im gewählten Zeitraum verlustfrei um ±1 oder ±2 Std. (z. B. bei Cloud-/Sommerzeit-Versatz) inkl. 1-Klick-Undo.",
     drMinMissingLabel: "Min. fehlende Stunden",
     drScanGapsBtn: "Lücken suchen",
     drApplyGapsBtn: "Auswahl glätten ({n})",
-    drNoGaps: "Für diesen Sensor wurden keine Datenlücken mit Nachhol-Balken gefunden.",
-    drGapNote: "Fehlende Stunden werden durch gleichmäßige Zwischenwerte bis zum Nachhol-Balken aufgefüllt – der Gesamtverbrauch bleibt 100 % unverändert. Ein Protokoll-Backup wird angelegt (vor größeren Eingriffen empfiehlt sich immer ein Home-Assistant-Backup).",
+    drNoGaps: "Für diesen Sensor wurden keine Datenlücken gefunden.",
+    drGapNote: "Fehlende Stunden werden durch gleichmäßige Zwischenwerte bis zum nächsten Messwert aufgefüllt – der Gesamtverbrauch bleibt 100 % unverändert. Ein Protokoll-Backup wird angelegt (vor größeren Eingriffen empfiehlt sich immer ein Home-Assistant-Backup).",
     drGapDone: "{gaps} Lücke(n) geglättet ({hours} Stunden aufgefüllt). Protokoll: {id}",
     drColGapPeriod: "Lücken-Zeitraum",
     drColMissing: "Fehlend",
-    drColCatchup: "Nachhol-Wert",
+    drColCatchup: "Aufgelaufener Wert",
     drColSlice: "Pro Std.",
     drFactorLabel: "Faktor",
     drFactorPlaceholder: "Faktor wählen…",
-    drScaleExample: "Beispiel: Hat ein Sensor versehentlich 3.077 kWh statt 3,077 kWh gespeichert, wähle ÷ 1.000. Korrekte Sensoren bitte nicht verändern.",
+    drScaleExample: "Beispiel: Hat ein Sensor versehentlich 3.077 kWh statt 3,077 kWh gespeichert, wähle „durch 1.000“. Korrekte Sensoren bitte nicht verändern.",
     drScalePreviewBtn: "Vorschau berechnen",
     drScaleApplyBtn: "Faktor anwenden",
     drScaleSummary: "Betroffene Stunden: {hours} · Alt: {old} → Neu: {new} (Diff.: {adj})",
@@ -2395,14 +2395,21 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
                 <label>${this._esc(t.drFactorLabel)}
                   <select id="dr-factor">
                     <option value="" ${!this._drFactor ? "selected" : ""}>${this._esc(t.drFactorPlaceholder)}</option>
-                    ${[
-                      ["0.001", "÷ 1.000 (Wh → kWh / L → m³)"],
-                      ["0.01", "÷ 100"],
-                      ["0.1", "÷ 10"],
-                      ["10", "× 10"],
-                      ["100", "× 100"],
-                      ["1000", "× 1.000 (kWh → Wh / m³ → L)"],
-                    ].map(([val, lbl]) => `<option value="${val}" ${this._drFactor === val ? "selected" : ""}>${this._esc(lbl)}</option>`).join("")}
+                    ${(lang.startsWith("de") ? [
+                      ["0.001", "durch 1.000 (Wh → kWh / L → m³)"],
+                      ["0.01", "durch 100"],
+                      ["0.1", "durch 10"],
+                      ["10", "mal 10"],
+                      ["100", "mal 100"],
+                      ["1000", "mal 1.000 (kWh → Wh / m³ → L)"],
+                    ] : [
+                      ["0.001", "divide by 1,000 (Wh → kWh / L → m³)"],
+                      ["0.01", "divide by 100"],
+                      ["0.1", "divide by 10"],
+                      ["10", "multiply by 10"],
+                      ["100", "multiply by 100"],
+                      ["1000", "multiply by 1,000 (kWh → Wh / m³ → L)"],
+                    ]).map(([val, lbl]) => `<option value="${val}" ${this._drFactor === val ? "selected" : ""}>${this._esc(lbl)}</option>`).join("")}
                   </select>
                 </label>
               ` : `
@@ -6445,7 +6452,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">v${this._esc(this._overview?.version || "1.2.5")}</span>
+            <span class="alpha">v${this._esc(this._overview?.version || "1.2.6")}</span>
           </div>
         </div>
       </header>
