@@ -4377,12 +4377,36 @@ async def _build_payback_payload(hass: HomeAssistant) -> dict[str, Any]:
     has_solar = bool(solar_ids)
     has_battery = bool(battery_in_ids or battery_out_ids)
     pv_result = None
+    pv_data_start: str | None = None
+    pv_data_end: str | None = None
+    pv_data_days = 0
     if has_solar:
         sol_kwh = _sum_kwh(solar_ids, pv_start_utc.timestamp())
         exp_kwh = _sum_kwh(grid_to_ids, pv_start_utc.timestamp())
         imp_kwh = _sum_kwh(grid_from_ids, pv_start_utc.timestamp())
         b_in_kwh = _sum_kwh(battery_in_ids, pv_start_utc.timestamp())
         b_out_kwh = _sum_kwh(battery_out_ids, pv_start_utc.timestamp())
+        pv_first_ts: float | None = None
+        pv_last_ts: float | None = None
+        for sid in solar_ids:
+            ser = series_map.get(sid)
+            if not ser:
+                continue
+            for pt in ser.points:
+                if pt.start_ts < pv_start_utc.timestamp():
+                    continue
+                if pt.sum is None and pt.state is None:
+                    continue
+                if pv_first_ts is None or pt.start_ts < pv_first_ts:
+                    pv_first_ts = pt.start_ts
+                if pv_last_ts is None or pt.start_ts > pv_last_ts:
+                    pv_last_ts = pt.start_ts
+        if pv_first_ts is not None and pv_last_ts is not None:
+            fd = dt_util.as_local(datetime.fromtimestamp(pv_first_ts, tz=timezone.utc)).date()
+            ld = dt_util.as_local(datetime.fromtimestamp(pv_last_ts, tz=timezone.utc)).date()
+            pv_data_start = fd.isoformat()
+            pv_data_end = ld.isoformat()
+            pv_data_days = max(1, (ld - fd).days + 1)
         months_cov = max(0.1, (now_utc - pv_start_utc).total_seconds() / (86400.0 * 30.4375))
         pv_result = compute_pv_battery_payback(
             solar_kwh=sol_kwh,
@@ -4406,6 +4430,9 @@ async def _build_payback_payload(hass: HomeAssistant) -> dict[str, Any]:
             "has_solar": has_solar,
             "has_battery": has_battery,
             "has_grid_to": bool(grid_to_ids),
+            "data_start_date": pv_data_start,
+            "data_end_date": pv_data_end,
+            "data_days": pv_data_days,
             "investment_cost": float(pv_cfg.get("investment_cost") or 0.0),
             "subsidy": float(pv_cfg.get("subsidy") or 0.0),
             "feed_in_tariff": float(pv_cfg.get("feed_in_tariff") or 0.08),

@@ -194,7 +194,7 @@ const STRINGS = {
     silentHintMany: "{n} sensors / price sensors need attention →",
     silentReasonUnavailable: "Unavailable",
     silentReasonUnknown: "Unknown",
-    silentReasonStale: "No new data for {h} h",
+    silentReasonStale: "No new data for {dur}",
     silentReasonPriceUnavail: "Price sensor unavailable",
     silentReasonPriceZero: "Price sensor is 0",
     setStaleSensorHours: "Silent sensor alert after (hours, 0 = off)",
@@ -564,6 +564,9 @@ const STRINGS = {
     pbSavedToast: "Calculation saved.",
     pbDeletedToast: "Calculation deleted.",
     pbConfirmDelete: "Delete this calculation?",
+    pbPvDataRange: "Data range: {start} – {end} ({days} days)",
+    pbPvDataRangeHint: "Enter and save your investment cost below to calculate payback time.",
+    pbPvInvPlaceholder: "e.g. 15000",
     pbPvTitle: "Solar & Battery Payback",
     pbPvSubtitle: "Tracks self-consumption, autarky, battery losses, and remaining payback time based on your Energy Dashboard data.",
     pbPvNotConfigured: "No solar or battery source is configured in your Energy Dashboard yet. This section activates automatically once you add one.",
@@ -616,6 +619,10 @@ const STRINGS = {
     drConfirmGaps: "Smooth {n} selected gap(s) by inserting interpolated hours? Total sum stays unchanged.",
     repGenerating: "Generating report...",
     repDownloadedToast: "Popup blocked — report downloaded as HTML (open & print as PDF).",
+    repBlockedTitle: "Popup blocked — report downloaded",
+    repBlockedBody: "Your browser blocked opening the report in a new tab, so it was saved to your Downloads folder as {file}. Open that file and choose Print → Save as PDF.",
+    repBlockedTip: "Tip: Allow pop-ups for your Home Assistant URL to open reports directly in a new tab.",
+    repBlockedOk: "Got it",
     repRanges: {
       this_year: "This year",
       last_year: "Last year",
@@ -924,7 +931,7 @@ const STRINGS = {
     silentHintMany: "{n} Sensoren / Preis-Sensoren auffällig →",
     silentReasonUnavailable: "Nicht verfügbar",
     silentReasonUnknown: "Unbekannt",
-    silentReasonStale: "Seit {h} Std. keine neuen Daten",
+    silentReasonStale: "Seit {dur} keine neuen Daten",
     silentReasonPriceUnavail: "Preis-Sensor nicht verfügbar",
     silentReasonPriceZero: "Preis-Sensor ist 0",
     setStaleSensorHours: "Warnung bei fehlenden Daten nach (Std., 0 = aus)",
@@ -1294,6 +1301,9 @@ const STRINGS = {
     pbSavedToast: "Berechnung gespeichert.",
     pbDeletedToast: "Berechnung gelöscht.",
     pbConfirmDelete: "Diese Berechnung löschen?",
+    pbPvDataRange: "Datenbasis: {start} – {end} ({days} Tage)",
+    pbPvDataRangeHint: "Für die Amortisationszeit unten die Anschaffungskosten eingeben & speichern.",
+    pbPvInvPlaceholder: "z. B. 15000",
     pbPvTitle: "PV- & Speicher-Amortisation",
     pbPvSubtitle: "Zeigt Eigenverbrauch, Autarkie, Speicherverluste und geschätzte Restlaufzeit direkt aus deinen Energiedashboard-Daten.",
     pbPvNotConfigured: "Im Energiedashboard ist aktuell noch keine Solar- oder Batteriequelle eingerichtet. Dieser Bereich aktiviert sich automatisch, sobald eine Quelle vorhanden ist.",
@@ -1346,6 +1356,10 @@ const STRINGS = {
     drConfirmGaps: "{n} ausgewählte Lücke(n) durch Zwischenwerte glätten? Die Gesamtsumme bleibt unverändert.",
     repGenerating: "Bericht wird erstellt...",
     repDownloadedToast: "Popup blockiert – Bericht als HTML heruntergeladen (öffnen & als PDF drucken).",
+    repBlockedTitle: "Popup blockiert – Bericht heruntergeladen",
+    repBlockedBody: "Dein Browser hat das neue Tab blockiert. Deshalb wurde der Bericht als {file} in deinen Downloads gespeichert. Öffne die Datei und wähle Drucken → Als PDF speichern.",
+    repBlockedTip: "Tipp: Erlaube Pop-ups für deine Home-Assistant-Adresse, um den Bericht künftig direkt zu öffnen.",
+    repBlockedOk: "Verstanden",
     repRanges: {
       this_year: "Dieses Jahr",
       last_year: "Letztes Jahr",
@@ -1538,6 +1552,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this._showWhatsNew = false;
     this._showFeedback = false;
     this._showReport = false;
+    this._reportBlockedFile = null;
     this._reportRange = "this_year";
     this._reportBusy = false;
     this._pbData = null;
@@ -4421,10 +4436,22 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
             ${pvr.battery_efficiency_pct !== null ? `
               <div class="note-box" style="margin:0 0 14px">${this._esc(t.pbPvBatteryLoss.replace("{kwh}", kwhFmt(pvr.battery_loss_kwh)).replace("{cost}", money(pvr.battery_loss_cost)).replace("{eff}", Number(pvr.battery_efficiency_pct).toLocaleString(lang, { maximumFractionDigits: 1 })))}</div>
             ` : ""}
+            ${pv.data_start_date && pv.data_end_date ? (() => {
+              const fmtIso = (iso) => {
+                if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(String(iso))) return String(iso || "");
+                const [y, m, d] = String(iso).split("-").map(Number);
+                return new Date(y, m - 1, d).toLocaleDateString(lang);
+              };
+              const rangeTxt = t.pbPvDataRange
+                .replace("{start}", fmtIso(pv.data_start_date))
+                .replace("{end}", fmtIso(pv.data_end_date))
+                .replace("{days}", String(pv.data_days || 0));
+              return `<div class="muted" style="font-size:12px;margin:2px 0 14px">${this._esc(rangeTxt)}${pvr.net_investment <= 0 ? ` · ${this._esc(t.pbPvDataRangeHint)}` : ""}</div>`;
+            })() : ""}
           ` : ""}
           <div class="form-grid" style="margin-top:0">
             <label>${this._esc(t.pbPvInvLabel.replace("{cur}", cur))}
-              <input id="pb-pv-inv" type="number" step="100" min="0" placeholder="15000" value="${this._esc(this._pbPvForm.investment_cost)}"/>
+              <input id="pb-pv-inv" type="number" step="100" min="0" placeholder="${this._esc(t.pbPvInvPlaceholder)}" value="${this._esc(this._pbPvForm.investment_cost)}"/>
             </label>
             <label>${this._esc(t.pbPvSubsidyLabel.replace("{cur}", cur))}
               <input id="pb-pv-sub" type="number" step="100" min="0" placeholder="0" value="${this._esc(this._pbPvForm.subsidy)}"/>
@@ -4693,10 +4720,11 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       const money = (v) => `${Number(v || 0).toLocaleString(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${cur}`;
       const num = (v, u) => `${Number(v || 0).toLocaleString(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${u ? " " + u : ""}`;
       const yoy = (pct) => {
-        if (pct === null || pct === undefined) return "—";
+        if (pct === null || pct === undefined) return `<span class="muted">—</span>`;
         const n = Number(pct);
         const arrow = n >= 5 ? "↗" : n <= -5 ? "↘" : "→";
-        return `${arrow} ${n > 0 ? "+" : ""}${n.toLocaleString(lang, { maximumFractionDigits: 1 })} %`;
+        const cls = n >= 5 ? "yoy-up" : n <= -5 ? "yoy-down" : "yoy-flat";
+        return `<span class="${cls}">${esc(`${arrow} ${n > 0 ? "+" : ""}${n.toLocaleString(lang, { maximumFractionDigits: 1 })} %`)}</span>`;
       };
       const esc = (v) => this._esc(String(v ?? ""));
       const etLabel = (k) => (t.bcTypes && t.bcTypes[k]) || k;
@@ -4717,10 +4745,10 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         }
         const usageYoyCell = e.yoy_incomplete
           ? `<span class="muted">—</span>`
-          : `${esc(yoy(e.usage_yoy_pct))}${e.prev_usage !== null && e.prev_usage !== undefined ? `<div class="muted" style="font-size:10px">${esc(num(e.prev_usage, e.unit))}</div>` : ""}`;
+          : `${yoy(e.usage_yoy_pct)}${e.prev_usage !== null && e.prev_usage !== undefined ? `<div class="muted" style="font-size:10px">${esc(num(e.prev_usage, e.unit))}</div>` : ""}`;
         const costYoyCell = e.yoy_incomplete
           ? `<span class="muted">—</span>`
-          : `${esc(yoy(e.cost_yoy_pct))}${e.prev_total_cost !== null && e.prev_total_cost !== undefined ? `<div class="muted" style="font-size:10px">${esc(money(e.prev_total_cost))}</div>` : ""}`;
+          : `${yoy(e.cost_yoy_pct)}${e.prev_total_cost !== null && e.prev_total_cost !== undefined ? `<div class="muted" style="font-size:10px">${esc(money(e.prev_total_cost))}</div>` : ""}`;
         return `
         <tr>
           <td><strong>${esc(etLabel(e.energy_type))}</strong></td>
@@ -4742,7 +4770,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           <td class="num">${esc(num(d.kwh, "kWh"))}</td>
           <td class="num">${esc(money(d.cost))}</td>
           <td class="num">${esc(Number(d.share_pct || 0).toLocaleString(lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 }))} %</td>
-          <td class="num">${esc(yoy(d.trend_pct))}${d.prev_kwh !== null && d.prev_kwh !== undefined ? `<div class="muted" style="font-size:10px">${esc(num(d.prev_kwh, "kWh"))}</div>` : ""}</td>
+          <td class="num">${yoy(d.trend_pct)}${d.prev_kwh !== null && d.prev_kwh !== undefined ? `<div class="muted" style="font-size:10px">${esc(num(d.prev_kwh, "kWh"))}</div>` : ""}</td>
         </tr>
       `).join("");
 
@@ -4753,7 +4781,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           <td class="num">${esc(num(a.kwh, "kWh"))}</td>
           <td class="num">${esc(money(a.cost))}</td>
           <td class="num">${esc(Number(a.share_pct || 0).toLocaleString(lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 }))} %</td>
-          <td class="num">${esc(yoy(a.trend_pct))}${a.prev_kwh !== null && a.prev_kwh !== undefined ? `<div class="muted" style="font-size:10px">${esc(num(a.prev_kwh, "kWh"))}</div>` : ""}</td>
+          <td class="num">${yoy(a.trend_pct)}${a.prev_kwh !== null && a.prev_kwh !== undefined ? `<div class="muted" style="font-size:10px">${esc(num(a.prev_kwh, "kWh"))}</div>` : ""}</td>
         </tr>
       `).join("");
 
@@ -4785,26 +4813,31 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
 <title>${esc(isDe ? "Energiebilanz" : "Energy Report")} – ${esc(data.period_label)}</title>
 <style>
   @page { size: A4; margin: 14mm; }
-  * { box-sizing: border-box; }
+  * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #1c2430; background: #f4f6f8; margin: 0; padding: 20px; line-height: 1.45; }
   .toolbar { max-width: 210mm; margin: 0 auto 14px; display: flex; justify-content: flex-end; gap: 8px; }
   .toolbar button { border: 1px solid #cbd5e1; background: #fff; color: #1c2430; padding: 8px 14px; border-radius: 6px; font-size: 13px; cursor: pointer; font-weight: 500; }
   .toolbar button.primary { background: #03a9f4; border-color: #03a9f4; color: #fff; }
   .page { max-width: 210mm; margin: 0 auto; background: #fff; padding: 24px 28px; border: 1px solid #e2e8f0; border-radius: 8px; }
-  header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #03a9f4; padding-bottom: 12px; margin-bottom: 18px; }
-  header h1 { margin: 0; font-size: 22px; }
+  header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 3px solid #0284c7; padding-bottom: 12px; margin-bottom: 18px; }
+  header h1 { margin: 0; font-size: 22px; color: #0f172a; }
   header .meta { font-size: 11px; color: #64748b; text-align: right; }
   .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 18px; }
-  .kpi { border: 1px solid #e2e8f0; border-radius: 6px; padding: 10px 12px; }
-  .kpi .lbl { font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b; }
-  .kpi .val { font-size: 19px; font-weight: 600; margin-top: 3px; }
+  .kpi { border: 1px solid #e2e8f0; border-top: 3px solid #0284c7; background: #f8fbff; border-radius: 6px; padding: 10px 12px; }
+  .kpi:nth-child(2) { border-top-color: #10b981; background: #f4fbf8; }
+  .kpi:nth-child(3) { border-top-color: #6366f1; background: #f6f7ff; }
+  .kpi .lbl { font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; color: #475569; }
+  .kpi .val { font-size: 19px; font-weight: 600; margin-top: 3px; color: #0f172a; }
   .kpi .sub { font-size: 11px; color: #64748b; margin-top: 2px; }
-  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.05em; color: #334155; border-bottom: 1px solid #e2e8f0; padding-bottom: 4px; margin: 18px 0 8px; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.05em; color: #0369a1; border-bottom: 1px solid #bae6fd; padding-bottom: 4px; margin: 18px 0 8px; }
   table { width: 100%; border-collapse: collapse; font-size: 12px; }
   th, td { padding: 6px 8px; border-bottom: 1px solid #f1f5f9; text-align: left; }
-  th { font-size: 10px; text-transform: uppercase; color: #64748b; border-bottom: 1px solid #cbd5e1; }
+  th { font-size: 10px; text-transform: uppercase; color: #475569; background: #f8fafc; border-bottom: 1px solid #cbd5e1; }
   .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .muted { color: #64748b; }
+  .yoy-up { color: #dc2626; font-weight: 600; }
+  .yoy-down { color: #16a34a; font-weight: 600; }
+  .yoy-flat { color: #64748b; font-weight: 500; }
   footer { margin-top: 22px; padding-top: 10px; border-top: 1px solid #e2e8f0; font-size: 10px; color: #64748b; display: flex; justify-content: space-between; }
   @media print {
     body { background: #fff; padding: 0; }
@@ -4959,7 +4992,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         document.body.removeChild(a);
         setTimeout(() => URL.revokeObjectURL(url), 1000);
         this._showReport = false;
-        this._showToast(t.repDownloadedToast);
+        this._reportBlockedFile = `energy-report-${data.period_label}.html`;
       }
     } catch (err) {
       this._showToast(err.message || String(err), true);
@@ -5889,11 +5922,25 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
               <table>
                 <tbody>
                   ${silentSensors.map((ss) => {
+                    const isDeUi = (this._hass?.language || "en").startsWith("de");
+                    const hTot = Math.max(0, Math.round(Number(ss.hours_stale ?? 0)));
+                    let durTxt = isDeUi ? `${hTot} Std.` : `${hTot} h`;
+                    if (hTot > 24) {
+                      const d = Math.floor(hTot / 24);
+                      const remH = hTot % 24;
+                      if (isDeUi) {
+                        const dTxt = `${d.toLocaleString("de-DE")} ${d === 1 ? "Tag" : "Tagen"}`;
+                        durTxt = remH > 0 ? `${dTxt}, ${remH} Std.` : dTxt;
+                      } else {
+                        const dTxt = `${d.toLocaleString("en-US")} ${d === 1 ? "day" : "days"}`;
+                        durTxt = remH > 0 ? `${dTxt}, ${remH} h` : dTxt;
+                      }
+                    }
                     const reasonTxt = ss.reason === "unavailable" ? t.silentReasonUnavailable
                       : ss.reason === "unknown" ? t.silentReasonUnknown
                       : ss.reason === "price_unavailable" ? t.silentReasonPriceUnavail
                       : ss.reason === "price_zero" ? t.silentReasonPriceZero
-                      : t.silentReasonStale.replace("{h}", String(ss.hours_stale ?? 0));
+                      : t.silentReasonStale.replace("{dur}", durTxt);
                     return `
                       <tr>
                         <td><strong>${this._esc(this._sensorName(ss.statistic_id))}</strong> <span class="muted mono" style="font-size:11px">${this._esc(ss.statistic_id)}</span></td>
@@ -6629,7 +6676,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">v${this._esc(this._overview?.version || "1.5.5")}</span>
+            <span class="alpha">v${this._esc(this._overview?.version || "1.5.6")}</span>
           </div>
         </div>
       </header>
@@ -6803,6 +6850,18 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </div>
         </div>
       ` : ""}
+      ${this._reportBlockedFile ? `
+        <div class="modal-backdrop" id="report-blocked-backdrop">
+          <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="report-blocked-title">
+            <h2 id="report-blocked-title">${this._esc(t.repBlockedTitle)}</h2>
+            <p style="margin:0 0 10px;font-size:13px;line-height:1.5">${this._esc(t.repBlockedBody.replace("{file}", this._reportBlockedFile))}</p>
+            <div class="muted" style="font-size:12px;margin-bottom:16px">${this._esc(t.repBlockedTip)}</div>
+            <div class="modal-actions">
+              <button class="btn primary" id="btn-report-blocked-ok" type="button">${this._esc(t.repBlockedOk)}</button>
+            </div>
+          </div>
+        </div>
+      ` : ""}
       ${this._toast ? `<div class="toast ${this._toast.isError ? "err" : ""}">${this._esc(this._toast.message)}</div>` : ""}
     `;
 
@@ -6869,6 +6928,12 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     if (repRangeSel) repRangeSel.addEventListener("change", (e) => { this._reportRange = e.target.value; });
     const repGen = this.shadowRoot.querySelector("#btn-report-generate");
     if (repGen) repGen.addEventListener("click", () => this._openPrintableReport());
+    const repBlockedOk = this.shadowRoot.querySelector("#btn-report-blocked-ok");
+    if (repBlockedOk) repBlockedOk.addEventListener("click", () => { this._reportBlockedFile = null; this._render(); });
+    const repBlockedBackdrop = this.shadowRoot.querySelector("#report-blocked-backdrop");
+    if (repBlockedBackdrop) repBlockedBackdrop.addEventListener("click", (e) => {
+      if (e.target === repBlockedBackdrop) { this._reportBlockedFile = null; this._render(); }
+    });
 
 
     this.shadowRoot.querySelectorAll("[data-tab]").forEach((btn) => {
@@ -6977,6 +7042,23 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     if (kpiHints) kpiHints.addEventListener("click", () => this._switchTab("spike_cleaner"));
     this.shadowRoot.querySelectorAll("[data-goto-cleanup]").forEach((btn) => {
       btn.addEventListener("click", () => this._switchTab("spike_cleaner"));
+    });
+    const silentLink = this.shadowRoot.querySelector("#link-silent-sensors");
+    if (silentLink) silentLink.addEventListener("click", (e) => {
+      e.preventDefault();
+      const box = this.shadowRoot.querySelector("#silent-sensors-box");
+      if (box) {
+        const det = box.querySelector("details");
+        if (det) det.open = true;
+        box.scrollIntoView({ behavior: "smooth", block: "center" });
+        box.style.transition = "box-shadow 0.25s ease, border-color 0.25s ease";
+        box.style.borderColor = "var(--warning-color, #ff9800)";
+        box.style.boxShadow = "0 0 0 3px rgba(255, 152, 0, 0.28)";
+        setTimeout(() => {
+          box.style.borderColor = "";
+          box.style.boxShadow = "";
+        }, 1800);
+      }
     });
     this.shadowRoot.querySelectorAll("[data-goto-fees]").forEach((btn) => {
       btn.addEventListener("click", () => this._switchTab("base_fee"));
