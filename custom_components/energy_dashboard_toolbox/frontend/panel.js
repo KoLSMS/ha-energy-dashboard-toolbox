@@ -3,30 +3,30 @@
 const WHATS_NEW_STORAGE_KEY = "energy_dashboard_toolbox_seen_whats_new";
 // Only bump `id` for major feature updates (not small bugfixes) so users aren't spammed.
 const WHATS_NEW = {
-  id: "1.1.0",
+  id: "1.2.0",
   en: {
-    title: "What's new in v1.1.0",
-    subtitle: "New top-level section: Payback & Amortization:",
+    title: "What's new in v1.2.0",
+    subtitle: "New Data Repair Tools under Repair:",
     items: [
-      "Device replacement calculator: pick any measured device (real yearly kWh auto-filled!), enter the purchase price and new consumption, and see annual savings, payback time, and 5/10-year balance.",
-      "PV & battery payback (automatically active when solar or battery is configured): self-consumption, autarky, battery losses in kWh & EUR, and remaining payback time.",
-      "Available directly in the sidebar as its own top-level item — not hidden under Costs.",
+      "Gap Smooth: finds missing-hour gaps followed by catch-up bars and distributes the delta evenly across the missing hours without losing a single kWh.",
+      "Factor Scale: fixes unit/decimal errors (÷1000, ÷100, ÷10, ×10, ×1000) across any date range with preview and 1-click Undo backup.",
+      "Time Shift (±1 h): shifts hourly deltas inside a range forward or backward losslessly to resolve cloud/DST offset issues.",
     ],
-    ctaTab: "payback",
-    ctaLabel: "Open Payback →",
+    ctaTab: "data_repair",
+    ctaLabel: "Open Data Repair Tools →",
     closeLabel: "Got it",
     reopenTitle: "What's new",
   },
   de: {
-    title: "Was ist neu in v1.1.0",
-    subtitle: "Neuer eigener Menüpunkt: Amortisierung:",
+    title: "Was ist neu in v1.2.0",
+    subtitle: "Neue Daten-Werkzeuge unter REPARATUR:",
     items: [
-      "Geräte-Austausch-Rechner: Wähle ein gemessenes Gerät (echter Jahresverbrauch wird automatisch übernommen!), trage Kaufpreis und neuen Verbrauch ein und sieh sofort Ersparnis, Amortisationszeit und 5-/10-Jahres-Bilanz.",
-      "PV- & Speicher-Amortisation (automatisch aktiv, sobald Solar/Batterie eingerichtet ist): Eigenverbrauch, Autarkie, Speicherverluste in kWh & EUR sowie geschätzte Restlaufzeit.",
-      "Direkt als eigener Hauptpunkt in der Menüleiste – nicht unter Kosten versteckt.",
+      "Lücken glätten: Findet Datenlücken mit anschließenden Nachhol-Balken und verteilt den Verbrauch verlustfrei gleichmäßig auf die fehlenden Stunden.",
+      "Faktor-Korrektur: Behebt Einheiten- und Kommafehler (÷1000, ÷100, ÷10, ×10, ×1000) für einen wählbaren Zeitraum inkl. Vorschau & 1-Klick-Undo.",
+      "Zeitversatz (±1 Std.): Verschiebt Stundenwerte eines Sensors verlustfrei nach vorn oder hinten (z. B. bei Cloud-/Sommerzeit-Versatz).",
     ],
-    ctaTab: "payback",
-    ctaLabel: "Amortisierung öffnen →",
+    ctaTab: "data_repair",
+    ctaLabel: "Daten-Werkzeuge öffnen →",
     closeLabel: "Verstanden",
     reopenTitle: "Was ist neu",
   },
@@ -44,6 +44,7 @@ const STRINGS = {
       overtracking: "Fix Over-tracking",
       meter_replace: "Meter Replacement",
       meter_reading: "Meter Reading",
+      data_repair: "Data Tools",
       cost_backfill: "Historic Costs",
       device_costs: "Cost Analysis",
       bill_check: "Prepayments & Bills",
@@ -108,6 +109,7 @@ const STRINGS = {
       overtracking: "Fix Over-tracking",
       meter_replace: "Meter Replacement",
       meter_reading: "Meter Reading",
+      data_repair: "Data Tools",
       cost_backfill: "Historic Costs",
       device_costs: "Cost Analysis",
       bill_check: "Prepayments & Bills",
@@ -555,6 +557,35 @@ const STRINGS = {
     pbPvSaveBtn: "Save PV settings",
     pbPvSavedToast: "PV settings saved.",
     pbDisclaimer: "Note: Payback calculations are non-binding estimates based on your recorded Home Assistant statistics.",
+    drTitle: "Data Repair Tools",
+    drSubtitle: "Three safe repair utilities for common Home Assistant statistics issues: smooth missing-hour catch-up bars, fix unit/factor errors, or shift hourly offsets (±1 h).",
+    drTabGaps: "Gap Smooth",
+    drTabScale: "Factor Scale",
+    drTabShift: "Time Shift",
+    drMinMissingLabel: "Min. missing hours",
+    drScanGapsBtn: "Scan gaps",
+    drApplyGapsBtn: "Smooth selected ({n})",
+    drNoGaps: "No missing-hour gaps with catch-up spikes found for this sensor.",
+    drGapNote: "Missing hours are filled by inserting interpolated sums up to the catch-up bar. Total consumption stays 100% unchanged; an audit backup record is saved (always keep a Home Assistant backup before major edits).",
+    drGapDone: "Filled {gaps} gap(s) ({hours} interpolated hour(s)). Record: {id}",
+    drColGapPeriod: "Gap period",
+    drColMissing: "Missing",
+    drColCatchup: "Catch-up delta",
+    drColSlice: "Per hour",
+    drFactorLabel: "Scale factor",
+    drFactorCustomLabel: "Custom factor",
+    drScalePreviewBtn: "Preview scaling",
+    drScaleApplyBtn: "Apply scaling",
+    drScaleSummary: "Hours affected: {hours} · Old total: {old} → New total: {new} (diff: {adj})",
+    drScaleDone: "Scaled {hours} hour(s) ({adj}). Undo backup: {id}",
+    drShiftLabel: "Shift hours",
+    drShiftPreviewBtn: "Preview shift",
+    drShiftApplyBtn: "Apply shift",
+    drShiftSummary: "Window: {win} h · Hours adjusted: {hours} · Net total change: {net} (lossless)",
+    drShiftDone: "Shifted {hours} hour(s) (net diff: {net}). Undo backup: {id}",
+    drConfirmScale: "Scale {hours} hour(s) from {old} to {new}? An undo backup will be saved automatically first.",
+    drConfirmShift: "Shift hourly deltas inside this range by {shift} h ({hours} hours adjusted, lossless)? An undo backup will be saved automatically first.",
+    drConfirmGaps: "Smooth {n} selected gap(s) by inserting interpolated hours? Total sum stays unchanged.",
     repGenerating: "Generating report...",
     repDownloadedToast: "Popup blocked — report downloaded as HTML (open & print as PDF).",
     repRanges: {
@@ -717,6 +748,7 @@ const STRINGS = {
       overtracking: "Übererfassung beheben",
       meter_replace: "Zählerwechsel",
       meter_reading: "Zählerstands-Abgleich",
+      data_repair: "Daten-Werkzeuge",
       cost_backfill: "Historische Kosten",
       device_costs: "Kostenauswertung",
       bill_check: "Abschlag & Rechnung",
@@ -781,6 +813,7 @@ const STRINGS = {
       overtracking: "Übererfassung beheben",
       meter_replace: "Zählerwechsel",
       meter_reading: "Zählerstands-Abgleich",
+      data_repair: "Daten-Werkzeuge",
       cost_backfill: "Historische Kosten",
       device_costs: "Kostenauswertung",
       bill_check: "Abschlag & Rechnung",
@@ -1228,6 +1261,35 @@ const STRINGS = {
     pbPvSaveBtn: "PV-Daten speichern",
     pbPvSavedToast: "PV-Daten gespeichert.",
     pbDisclaimer: "Hinweis: Alle Amortisationswerte sind unverbindliche Schätzwerte auf Basis deiner aufgezeichneten Home-Assistant-Statistiken.",
+    drTitle: "Daten-Werkzeuge (Reparatur)",
+    drSubtitle: "Drei gezielte Werkzeuge für typische Statistik-Probleme: Nachhol-Balken nach Ausfällen glätten, Einheiten-/Faktorfehler korrigieren und Stundenversatz (±1 Std.) beheben.",
+    drTabGaps: "Lücken glätten",
+    drTabScale: "Faktor-Korrektur",
+    drTabShift: "Zeitversatz",
+    drMinMissingLabel: "Min. fehlende Stunden",
+    drScanGapsBtn: "Lücken suchen",
+    drApplyGapsBtn: "Auswahl glätten ({n})",
+    drNoGaps: "Für diesen Sensor wurden keine Datenlücken mit Nachhol-Balken gefunden.",
+    drGapNote: "Fehlende Stunden werden durch gleichmäßige Zwischenwerte bis zum Nachhol-Balken aufgefüllt – der Gesamtverbrauch bleibt 100 % unverändert. Ein Protokoll-Backup wird angelegt (vor größeren Eingriffen empfiehlt sich immer ein Home-Assistant-Backup).",
+    drGapDone: "{gaps} Lücke(n) geglättet ({hours} Stunden aufgefüllt). Protokoll: {id}",
+    drColGapPeriod: "Lücken-Zeitraum",
+    drColMissing: "Fehlend",
+    drColCatchup: "Nachhol-Wert",
+    drColSlice: "Pro Std.",
+    drFactorLabel: "Faktor",
+    drFactorCustomLabel: "Eigener Faktor",
+    drScalePreviewBtn: "Vorschau berechnen",
+    drScaleApplyBtn: "Faktor anwenden",
+    drScaleSummary: "Betroffene Stunden: {hours} · Alt: {old} → Neu: {new} (Diff.: {adj})",
+    drScaleDone: "{hours} Stunde(n) skaliert ({adj}). Undo-Backup: {id}",
+    drShiftLabel: "Verschiebung (Std.)",
+    drShiftPreviewBtn: "Vorschau berechnen",
+    drShiftApplyBtn: "Zeitversatz anwenden",
+    drShiftSummary: "Zeitfenster: {win} Std. · Geändert: {hours} Std. · Netto-Differenz: {net} (verlustfrei)",
+    drShiftDone: "{hours} Stunde(n) verschoben (Netto-Diff.: {net}). Undo-Backup: {id}",
+    drConfirmScale: "{hours} Stunde(n) von {old} auf {new} skalieren? Vorher wird automatisch ein Undo-Backup angelegt.",
+    drConfirmShift: "Stundenwerte im Zeitraum um {shift} Std. verschieben ({hours} Stunden angepasst, verlustfrei)? Vorher wird automatisch ein Undo-Backup angelegt.",
+    drConfirmGaps: "{n} ausgewählte Lücke(n) durch Zwischenwerte glätten? Die Gesamtsumme bleibt unverändert.",
     repGenerating: "Bericht wird erstellt...",
     repDownloadedToast: "Popup blockiert – Bericht als HTML heruntergeladen (öffnen & als PDF drucken).",
     repRanges: {
@@ -1431,6 +1493,19 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this._pbEditingId = null;
     this._pbForm = { name: "", statistic_id: "", purchase_price: "", new_yearly_kwh: "", unit_price_override: "" };
     this._pbPvForm = { investment_cost: "", subsidy: "", feed_in_tariff: "0.08", commission_date: "" };
+    this._drMode = "gaps";
+    this._drSensorId = "";
+    this._drStartDate = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
+    this._drEndDate = new Date().toISOString().slice(0, 10);
+    this._drMinMissing = "2";
+    this._drGaps = null;
+    this._drGapSelected = new Set();
+    this._drFactor = "0.001";
+    this._drScalePreview = null;
+    this._drShiftHours = "-1";
+    this._drShiftPreview = null;
+    this._drError = null;
+    this._drDoneMsg = null;
     this._whatsNewUnread = false;
     try {
       this._whatsNewUnread = window.localStorage.getItem(WHATS_NEW_STORAGE_KEY) !== WHATS_NEW.id;
@@ -1921,6 +1996,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     if (tab === "overtracking" && !this._otLoaded) this._loadLastOvertracking();
     if (tab === "meter_replace" && !this._mrLoaded) this._loadMeterReplaceSources();
     if (tab === "meter_reading" && !this._mrLoaded) this._loadMeterReplaceSources();
+    if (tab === "data_repair" && !this._mrLoaded) this._loadMeterReplaceSources();
     this._render();
   }
 
@@ -2238,6 +2314,279 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       this._loadOverview();
     } catch (err) {
       this._mrdError = err.message || String(err);
+    } finally {
+      this._busy = false;
+      this._render();
+    }
+  }
+
+  _renderDataRepair(t) {
+    const lang = this._hass?.language || "en";
+    const fmtVal = (v, u) => `${Number(v || 0).toLocaleString(lang, { maximumFractionDigits: 3 })}${u ? " " + u : ""}`;
+    const fmtSigned = (v, u) => `${Number(v) > 0 ? "+" : ""}${Number(v || 0).toLocaleString(lang, { maximumFractionDigits: 3 })}${u ? " " + u : ""}`;
+    const canAct = !this._busy && Boolean(this._drSensorId);
+    const genericNames = new Set(["energie", "energy", "strom", "power", "gas", "wasser", "water"]);
+    const nameCounts = {};
+    for (const s of this._mrSources) {
+      const n = this._sensorName(s.statistic_id);
+      nameCounts[n] = (nameCounts[n] || 0) + 1;
+    }
+    const optionLabel = (s) => {
+      const name = this._sensorName(s.statistic_id);
+      const needsId = nameCounts[name] > 1 || genericNames.has(name.trim().toLowerCase());
+      const tag = s.in_energy_dashboard ? ` · ${t.mrEnergyTag}` : "";
+      const idHint = needsId && name !== s.statistic_id ? ` · ${s.statistic_id}` : "";
+      return `${name} (${s.unit}${tag}${idHint})`;
+    };
+    const selSrc = this._mrSources.find((s) => s.statistic_id === this._drSensorId);
+    const unit = selSrc ? selSrc.unit : "";
+
+    return `
+      <div class="card">
+        <h3 style="margin-bottom:4px">${this._esc(t.drTitle)}</h3>
+        <p class="muted" style="margin:0 0 14px;font-size:13px;max-width:780px">${this._esc(t.drSubtitle)}</p>
+
+        <div class="toolbar" style="margin-bottom:14px">
+          <button class="btn ${this._drMode === "gaps" ? "primary" : ""}" type="button" data-dr-mode="gaps">${this._esc(t.drTabGaps)}</button>
+          <button class="btn ${this._drMode === "scale" ? "primary" : ""}" type="button" data-dr-mode="scale">${this._esc(t.drTabScale)}</button>
+          <button class="btn ${this._drMode === "shift" ? "primary" : ""}" type="button" data-dr-mode="shift">${this._esc(t.drTabShift)}</button>
+        </div>
+
+        ${!this._mrLoaded ? `<div class="muted">${this._esc(t.mrLoading)}</div>` :
+          !this._mrSources.length ? `<div class="preview-box warn">${this._esc(t.mrNoSources)}</div>` : `
+            <div class="form-grid" style="margin-top:0;margin-bottom:12px">
+              <label style="grid-column:1 / -1">${this._esc(t.mrdSensorLabel)}
+                <select id="dr-sensor">
+                  <option value="" ${!this._drSensorId ? "selected" : ""}>${this._esc(t.mrSelectPlaceholder)}</option>
+                  ${this._mrSources.map((s) => `<option value="${this._esc(s.statistic_id)}" ${this._drSensorId === s.statistic_id ? "selected" : ""}>${this._esc(optionLabel(s))}</option>`).join("")}
+                </select>
+              </label>
+              <label>${this._esc(t.bcFrom)}
+                <input type="date" id="dr-start" value="${this._esc(this._drStartDate)}" />
+              </label>
+              <label>${this._esc(t.bcUntil)}
+                <input type="date" id="dr-end" value="${this._esc(this._drEndDate)}" />
+              </label>
+              ${this._drMode === "gaps" ? `
+                <label>${this._esc(t.drMinMissingLabel)}
+                  <input type="number" id="dr-min-missing" min="1" max="720" value="${this._esc(this._drMinMissing)}" />
+                </label>
+              ` : this._drMode === "scale" ? `
+                <label>${this._esc(t.drFactorLabel)}
+                  <select id="dr-factor">
+                    ${[
+                      ["0.001", "÷ 1.000 (Wh → kWh / L → m³)"],
+                      ["0.01", "÷ 100"],
+                      ["0.1", "÷ 10"],
+                      ["10", "× 10"],
+                      ["100", "× 100"],
+                      ["1000", "× 1.000 (kWh → Wh / m³ → L)"],
+                    ].map(([val, lbl]) => `<option value="${val}" ${this._drFactor === val ? "selected" : ""}>${this._esc(lbl)}</option>`).join("")}
+                  </select>
+                </label>
+              ` : `
+                <label>${this._esc(t.drShiftLabel)}
+                  <select id="dr-shift">
+                    ${["-2", "-1", "1", "2"].map((val) => `<option value="${val}" ${String(this._drShiftHours) === val ? "selected" : ""}>${Number(val) > 0 ? "+" : ""}${val} Std.</option>`).join("")}
+                  </select>
+                </label>
+              `}
+            </div>
+
+            ${this._drMode === "gaps" ? `
+              <div class="toolbar">
+                <button class="btn primary" id="btn-dr-gap-scan" type="button" ${canAct ? "" : "disabled"}>${this._esc(t.drScanGapsBtn)}</button>
+                ${this._drGaps && this._drGapSelected.size > 0 ? `<button class="btn danger" id="btn-dr-gap-apply" type="button" ${this._busy ? "disabled" : ""}>${this._esc(t.drApplyGapsBtn.replace("{n}", String(this._drGapSelected.size)))}</button>` : ""}
+              </div>
+              <p class="muted" style="margin:0 0 10px;font-size:12px">${this._esc(t.drGapNote)}</p>
+              ${this._drGaps !== null ? (this._drGaps.length === 0 ? `<div class="note-box">${this._esc(t.drNoGaps)}</div>` : `
+                <div class="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th style="width:32px"></th>
+                        <th>${this._esc(t.drColGapPeriod)}</th>
+                        <th class="num-col">${this._esc(t.drColMissing)}</th>
+                        <th class="num-col">${this._esc(t.drColCatchup)}</th>
+                        <th class="num-col">${this._esc(t.drColSlice)}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      ${this._drGaps.map((g) => {
+                        const key = String(g.catchup_ts);
+                        return `
+                          <tr>
+                            <td><input type="checkbox" data-dr-gap="${this._esc(key)}" ${this._drGapSelected.has(key) ? "checked" : ""}/></td>
+                            <td class="mono" style="font-size:12px">${this._esc(this._fmtTs(g.prev_ts))} → ${this._esc(this._fmtTs(g.catchup_ts))}</td>
+                            <td class="mono num-col">${this._esc(g.missing_hours)} h</td>
+                            <td class="mono num-col">${this._esc(fmtVal(g.catchup_delta, unit))}</td>
+                            <td class="mono num-col">${this._esc(fmtVal(g.per_hour_slice, unit))}</td>
+                          </tr>
+                        `;
+                      }).join("")}
+                    </tbody>
+                  </table>
+                </div>
+              `) : ""}
+            ` : this._drMode === "scale" ? `
+              <div class="toolbar">
+                <button class="btn primary" id="btn-dr-scale-preview" type="button" ${canAct ? "" : "disabled"}>${this._esc(t.drScalePreviewBtn)}</button>
+                ${this._drScalePreview && Number(this._drScalePreview.hours_count || 0) > 0 ? `<button class="btn danger" id="btn-dr-scale-apply" type="button" ${this._busy ? "disabled" : ""}>${this._esc(t.drScaleApplyBtn)}</button>` : ""}
+              </div>
+              ${this._drScalePreview ? `
+                <div class="preview-box neutral">${this._esc(t.drScaleSummary
+                  .replace("{hours}", String(this._drScalePreview.hours_count))
+                  .replace("{old}", fmtVal(this._drScalePreview.old_total, this._drScalePreview.unit))
+                  .replace("{new}", fmtVal(this._drScalePreview.new_total, this._drScalePreview.unit))
+                  .replace("{adj}", fmtSigned(this._drScalePreview.total_adjustment, this._drScalePreview.unit))
+                )}</div>
+              ` : ""}
+            ` : `
+              <div class="toolbar">
+                <button class="btn primary" id="btn-dr-shift-preview" type="button" ${canAct ? "" : "disabled"}>${this._esc(t.drShiftPreviewBtn)}</button>
+                ${this._drShiftPreview && Number(this._drShiftPreview.hours_count || 0) > 0 ? `<button class="btn danger" id="btn-dr-shift-apply" type="button" ${this._busy ? "disabled" : ""}>${this._esc(t.drShiftApplyBtn)}</button>` : ""}
+              </div>
+              ${this._drShiftPreview ? `
+                <div class="preview-box neutral">${this._esc(t.drShiftSummary
+                  .replace("{win}", String(this._drShiftPreview.window_hours))
+                  .replace("{hours}", String(this._drShiftPreview.hours_count))
+                  .replace("{net}", fmtSigned(this._drShiftPreview.net_adjustment, this._drShiftPreview.unit))
+                )}</div>
+              ` : ""}
+            `}
+
+            ${this._drError ? `<div class="preview-box error" style="margin-top:10px">${this._esc(this._drError)}</div>` : ""}
+            ${this._drDoneMsg ? `<div class="preview-box" style="margin-top:10px">${this._esc(this._drDoneMsg)}</div>` : ""}
+          `}
+      </div>
+    `;
+  }
+
+  async _runDataRepairGapScan() {
+    this._busy = true;
+    this._drError = null;
+    this._drDoneMsg = null;
+    this._render();
+    try {
+      const res = await this._hass.callWS({
+        type: "energy_dashboard_toolbox/data_repair_gaps_scan",
+        statistic_id: this._drSensorId,
+        min_missing_hours: Number(this._drMinMissing || 2),
+        start_date: this._drStartDate || null,
+        end_date: this._drEndDate || null,
+      });
+      this._drGaps = res.gaps || [];
+      this._drGapSelected = new Set(this._drGaps.map((g) => String(g.catchup_ts)));
+    } catch (err) {
+      this._drError = err.message || String(err);
+    } finally {
+      this._busy = false;
+      this._render();
+    }
+  }
+
+  async _applyDataRepairGaps() {
+    const t = this._t();
+    if (!this._drGapSelected.size) return;
+    if (!window.confirm(t.drConfirmGaps.replace("{n}", String(this._drGapSelected.size)))) return;
+    this._busy = true;
+    this._drError = null;
+    this._render();
+    try {
+      const res = await this._hass.callWS({
+        type: "energy_dashboard_toolbox/data_repair_gaps_apply",
+        statistic_id: this._drSensorId,
+        catchup_timestamps: Array.from(this._drGapSelected).map(Number),
+        min_missing_hours: Number(this._drMinMissing || 2),
+      });
+      this._drDoneMsg = t.drGapDone
+        .replace("{gaps}", String(res.filled_gaps))
+        .replace("{hours}", String(res.inserted_hours))
+        .replace("{id}", res.backup_id || "—");
+      this._drGaps = null;
+      this._drGapSelected = new Set();
+      this._loadOverview();
+    } catch (err) {
+      this._drError = err.message || String(err);
+    } finally {
+      this._busy = false;
+      this._render();
+    }
+  }
+
+  async _runDataRepairScale(apply = false) {
+    const t = this._t();
+    if (apply) {
+      const p = this._drScalePreview;
+      if (!p) return;
+      if (!window.confirm(t.drConfirmScale
+        .replace("{hours}", String(p.hours_count))
+        .replace("{old}", `${p.old_total} ${p.unit || ""}`)
+        .replace("{new}", `${p.new_total} ${p.unit || ""}`))) return;
+    }
+    this._busy = true;
+    this._drError = null;
+    if (!apply) this._drDoneMsg = null;
+    this._render();
+    try {
+      const res = await this._hass.callWS({
+        type: apply ? "energy_dashboard_toolbox/data_repair_scale_apply" : "energy_dashboard_toolbox/data_repair_scale_preview",
+        statistic_id: this._drSensorId,
+        start_date: this._drStartDate,
+        end_date: this._drEndDate,
+        factor: Number(this._drFactor),
+      });
+      if (apply) {
+        this._drDoneMsg = t.drScaleDone
+          .replace("{hours}", String(res.hours_count))
+          .replace("{adj}", `${Number(res.total_adjustment) > 0 ? "+" : ""}${res.total_adjustment}`)
+          .replace("{id}", res.backup_id || "—");
+        this._drScalePreview = null;
+        this._loadOverview();
+      } else {
+        this._drScalePreview = res;
+      }
+    } catch (err) {
+      this._drError = err.message || String(err);
+    } finally {
+      this._busy = false;
+      this._render();
+    }
+  }
+
+  async _runDataRepairShift(apply = false) {
+    const t = this._t();
+    if (apply) {
+      const p = this._drShiftPreview;
+      if (!p) return;
+      if (!window.confirm(t.drConfirmShift
+        .replace("{shift}", String(this._drShiftHours))
+        .replace("{hours}", String(p.hours_count)))) return;
+    }
+    this._busy = true;
+    this._drError = null;
+    if (!apply) this._drDoneMsg = null;
+    this._render();
+    try {
+      const res = await this._hass.callWS({
+        type: apply ? "energy_dashboard_toolbox/data_repair_shift_apply" : "energy_dashboard_toolbox/data_repair_shift_preview",
+        statistic_id: this._drSensorId,
+        start_date: this._drStartDate,
+        end_date: this._drEndDate,
+        shift_hours: Number(this._drShiftHours),
+      });
+      if (apply) {
+        this._drDoneMsg = t.drShiftDone
+          .replace("{hours}", String(res.hours_count))
+          .replace("{net}", String(res.net_adjustment))
+          .replace("{id}", res.backup_id || "—");
+        this._drShiftPreview = null;
+        this._loadOverview();
+      } else {
+        this._drShiftPreview = res;
+      }
+    } catch (err) {
+      this._drError = err.message || String(err);
     } finally {
       this._busy = false;
       this._render();
@@ -5888,6 +6237,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     else if (this._tab === "overtracking") body = this._renderOvertracking(t);
     else if (this._tab === "meter_replace") body = this._renderMeterReplace(t);
     else if (this._tab === "meter_reading") body = this._renderMeterReading(t);
+    else if (this._tab === "data_repair") body = this._renderDataRepair(t);
     else if (this._tab === "cost_backfill") body = this._renderCostBackfill(t);
     else if (this._tab === "device_costs") body = this._renderDeviceCosts(t);
     else if (this._tab === "bill_check") body = this._renderBillCheck(t);
@@ -6048,7 +6398,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">v${this._esc(this._overview?.version || "1.1.3")}</span>
+            <span class="alpha">v${this._esc(this._overview?.version || "1.2.0")}</span>
           </div>
         </div>
       </header>
@@ -6070,6 +6420,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
                 ${navBtn("overtracking", otCount)}
                 ${navBtn("meter_replace")}
                 ${navBtn("meter_reading")}
+                ${navBtn("data_repair")}
               </div>
               <div class="nav-group">
                 <div class="nav-group-title">${this._esc(t.navGroupCosts)}</div>
@@ -6119,6 +6470,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           overtracking: "Fix Over-tracking",
           meter_replace: "Meter Replacement",
           meter_reading: "Meter Reading",
+          data_repair: "Data Tools",
           device_costs: "Cost Analysis",
           bill_check: "Prepayments & Bills",
           tariff_sim: "Tariff Simulator",
@@ -6394,6 +6746,41 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     if (mrdApplyBtn) mrdApplyBtn.addEventListener("click", () => this._applyMeterReading());
     const mrdBackupsBtn = this.shadowRoot.querySelector("#btn-mrd-backups");
     if (mrdBackupsBtn) mrdBackupsBtn.addEventListener("click", () => this._setTab("backups"));
+    this.shadowRoot.querySelectorAll("[data-dr-mode]").forEach((btn) => {
+      btn.addEventListener("click", () => { this._drMode = btn.dataset.drMode; this._drError = null; this._drDoneMsg = null; this._render(); });
+    });
+    const drSensor = this.shadowRoot.querySelector("#dr-sensor");
+    if (drSensor) drSensor.addEventListener("change", (e) => { this._drSensorId = e.target.value; this._drGaps = null; this._drScalePreview = null; this._drShiftPreview = null; this._drError = null; this._drDoneMsg = null; this._render(); });
+    const drStart = this.shadowRoot.querySelector("#dr-start");
+    if (drStart) drStart.addEventListener("change", (e) => { this._drStartDate = e.target.value; this._drScalePreview = null; this._drShiftPreview = null; });
+    const drEnd = this.shadowRoot.querySelector("#dr-end");
+    if (drEnd) drEnd.addEventListener("change", (e) => { this._drEndDate = e.target.value; this._drScalePreview = null; this._drShiftPreview = null; });
+    const drMin = this.shadowRoot.querySelector("#dr-min-missing");
+    if (drMin) drMin.addEventListener("change", (e) => { this._drMinMissing = e.target.value; });
+    const drFactor = this.shadowRoot.querySelector("#dr-factor");
+    if (drFactor) drFactor.addEventListener("change", (e) => { this._drFactor = e.target.value; this._drScalePreview = null; });
+    const drShift = this.shadowRoot.querySelector("#dr-shift");
+    if (drShift) drShift.addEventListener("change", (e) => { this._drShiftHours = e.target.value; this._drShiftPreview = null; });
+    this.shadowRoot.querySelectorAll("[data-dr-gap]").forEach((chk) => {
+      chk.addEventListener("change", (e) => {
+        const key = e.target.dataset.drGap;
+        if (e.target.checked) this._drGapSelected.add(key);
+        else this._drGapSelected.delete(key);
+        this._render();
+      });
+    });
+    const drGapScan = this.shadowRoot.querySelector("#btn-dr-gap-scan");
+    if (drGapScan) drGapScan.addEventListener("click", () => this._runDataRepairGapScan());
+    const drGapApply = this.shadowRoot.querySelector("#btn-dr-gap-apply");
+    if (drGapApply) drGapApply.addEventListener("click", () => this._applyDataRepairGaps());
+    const drScalePrev = this.shadowRoot.querySelector("#btn-dr-scale-preview");
+    if (drScalePrev) drScalePrev.addEventListener("click", () => this._runDataRepairScale(false));
+    const drScaleApply = this.shadowRoot.querySelector("#btn-dr-scale-apply");
+    if (drScaleApply) drScaleApply.addEventListener("click", () => this._runDataRepairScale(true));
+    const drShiftPrev = this.shadowRoot.querySelector("#btn-dr-shift-preview");
+    if (drShiftPrev) drShiftPrev.addEventListener("click", () => this._runDataRepairShift(false));
+    const drShiftApply = this.shadowRoot.querySelector("#btn-dr-shift-apply");
+    if (drShiftApply) drShiftApply.addEventListener("click", () => this._runDataRepairShift(true));
     const otScanBtn = this.shadowRoot.querySelector("#btn-ot-scan");
     if (otScanBtn) otScanBtn.addEventListener("click", () => this._runOvertrackingScan());
     const otFilter = this.shadowRoot.querySelector("#ot-filter-select");

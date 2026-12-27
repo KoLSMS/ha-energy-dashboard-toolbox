@@ -69,6 +69,7 @@ from .const import (
     ENERGY_TYPES,
     MODULE_BASE_FEE,
     MODULE_COST_BACKFILL,
+    MODULE_DATA_REPAIR,
     MODULE_METER_READING,
     MODULE_METER_REPLACE,
     MODULE_OVERTRACKING,
@@ -119,6 +120,11 @@ from .modules.cost_backfill.calculator import (
     validate_price_periods,
 )
 from .modules.cost_backfill.periods import PricePeriod
+from .modules.data_repair.tools import (
+    detect_and_plan_gaps,
+    plan_factor_scale,
+    plan_time_shift,
+)
 from .modules.device_costs.calculator import (
     compute_device_costs,
     sum_net_deltas,
@@ -321,6 +327,12 @@ def async_register_websocket_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_payback_save_pv)
     websocket_api.async_register_command(hass, ws_payback_save_scenario)
     websocket_api.async_register_command(hass, ws_payback_delete_scenario)
+    websocket_api.async_register_command(hass, ws_data_repair_gaps_scan)
+    websocket_api.async_register_command(hass, ws_data_repair_gaps_apply)
+    websocket_api.async_register_command(hass, ws_data_repair_scale_preview)
+    websocket_api.async_register_command(hass, ws_data_repair_scale_apply)
+    websocket_api.async_register_command(hass, ws_data_repair_shift_preview)
+    websocket_api.async_register_command(hass, ws_data_repair_shift_apply)
     websocket_api.async_register_command(hass, ws_bill_check_get)
     websocket_api.async_register_command(hass, ws_bill_check_list)
     websocket_api.async_register_command(hass, ws_bill_check_save)
@@ -4470,3 +4482,405 @@ async def ws_payback_delete_scenario(
     ]
     hass.config_entries.async_update_entry(entry, options=opts)
     connection.send_result(msg["id"], await _build_payback_payload(hass))
+
+
+def _date_bounds_to_ts(hass: HomeAssistant, start_date: str | None, end_date: str | None) -> tuple[float | None, float | None]:
+    s_ts = _local_date_hour_to_ts(hass, start_date, 0) if start_date else None
+    e_ts = _local_date_hour_to_ts(hass, end_date, 23) if end_date else None
+    return s_ts, e_ts
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/data_repair_gaps_scan",
+        vol.Required("statistic_id"): str,
+        vol.Optional("min_missing_hours", default=2): vol.All(vol.Coerce(int), vol.Range(min=1, max=720)),
+        vol.Optional("start_date"): vol.Any(str, None),
+        vol.Optional("end_date"): vol.Any(str, None),
+    }
+)
+@websocket_api.async_response
+async def ws_data_repair_gaps_scan(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Scan a statistic for missing-hour gaps followed by catch-up spikes."""
+    sid = str(msg["statistic_id"]).strip()
+    try:
+        s_ts, e_ts = _date_bounds_to_ts(hass, msg.get("start_date"), msg.get("end_date"))
+    except ValueError:
+        connection.send_error(msg["id"], "invalid_date", "Invalid date format (expected YYYY-MM-DD).")
+        return
+    series_map = await async_load_statistics_series(hass, [sid], start_time=None, table=TABLE_STATISTICS)
+    if sid not in series_map:
+        connection.send_error(msg["id"], "not_found", f"No statistics found for '{sid}'.")
+        return
+    ser = series_map[sid]
+    gaps = detect_and_plan_gaps(
+        ser.points,
+        min_missing_hours=int(msg["min_missing_hours"]),
+        start_ts=s_ts,
+        end_ts=e_ts,
+    )
+    connection.send_result(
+        msg["id"],
+        {
+            "statistic_id": sid,
+            "unit": ser.unit_of_measurement,
+            "gaps": [g.to_dict() for g in gaps],
+        },
+    )
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/data_repair_gaps_apply",
+        vol.Required("statistic_id"): str,
+        vol.Required("catchup_timestamps"): [vol.Coerce(float)],
+        vol.Optional("min_missing_hours", default=2): vol.All(vol.Coerce(int), vol.Range(min=1, max=720)),
+    }
+)
+@websocket_api.async_response
+async def ws_data_repair_gaps_apply(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Fill selected missing-hour gaps losslessly by inserting interpolated hourly sums."""
+    from functools import partial
+
+    from homeassistant.components.recorder import get_instance
+    from homeassistant.components.recorder.models import StatisticData, StatisticMetaData
+    from homeassistant.components.recorder.statistics import (
+        async_add_external_statistics,
+        async_import_statistics,
+        get_metadata,
+    )
+
+    sid = str(msg["statistic_id"]).strip()
+    selected = {round(float(x), 1) for x in msg["catchup_timestamps"]}
+    series_map = await async_load_statistics_series(hass, [sid], start_time=None, table=TABLE_STATISTICS)
+    if sid not in series_map:
+        connection.send_error(msg["id"], "not_found", f"No statistics found for '{sid}'.")
+        return
+    ser = series_map[sid]
+    gaps = [
+        g
+        for g in detect_and_plan_gaps(ser.points, min_missing_hours=int(msg["min_missing_hours"]))
+        if round(g.catchup_ts, 1) in selected
+    ]
+    if not gaps:
+        connection.send_result(msg["id"], {"backup_id": None, "filled_gaps": 0, "inserted_hours": 0})
+        return
+
+    instance = get_instance(hass)
+    meta_map = await instance.async_add_executor_job(partial(get_metadata, hass, statistic_ids={sid}))
+    raw_meta = dict(meta_map[sid][1]) if sid in meta_map else {}
+    is_external = ":" in sid
+    metadata = StatisticMetaData(
+        has_mean=bool(raw_meta.get("has_mean", False)),
+        has_sum=True,
+        name=raw_meta.get("name"),
+        source=str(raw_meta.get("source") or (sid.split(":", 1)[0] if is_external else "recorder")),
+        statistic_id=sid,
+        unit_of_measurement=ser.unit_of_measurement,
+        mean_type=raw_meta.get("mean_type", 0),
+    )
+
+    stat_rows: list[StatisticData] = []
+    backup_entries: list[BackupEntry] = []
+    for g in gaps:
+        for ts, s_val in g.inserted_rows:
+            stat_rows.append(
+                StatisticData(start=datetime.fromtimestamp(ts, tz=timezone.utc), sum=s_val)
+            )
+            backup_entries.append(
+                BackupEntry(
+                    statistic_id=sid,
+                    table=TABLE_STATISTICS,
+                    unit_of_measurement=ser.unit_of_measurement,
+                    start_ts=ts,
+                    old_state=None,
+                    new_state=None,
+                    old_sum=None,
+                    applied_adjustment=0.0,
+                    state_updated=False,
+                )
+            )
+
+    backup_dir = _backup_dir(hass)
+    record = await hass.async_add_executor_job(
+        lambda: create_backup(
+            backup_dir,
+            module=MODULE_DATA_REPAIR,
+            strategy="gap_smooth",
+            update_state=False,
+            entries=backup_entries,
+        )
+    )
+    if is_external:
+        async_add_external_statistics(hass, metadata, stat_rows)
+    else:
+        async_import_statistics(hass, metadata, stat_rows)
+
+    opts = _current_options(hass)
+    await hass.async_add_executor_job(
+        lambda: prune_backups(
+            backup_dir,
+            max_count=int(opts[CONF_BACKUP_RETENTION_COUNT]),
+            max_age_days=int(opts[CONF_BACKUP_RETENTION_DAYS]),
+        )
+    )
+    connection.send_result(
+        msg["id"],
+        {
+            "backup_id": record.backup_id,
+            "filled_gaps": len(gaps),
+            "inserted_hours": len(stat_rows),
+        },
+    )
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/data_repair_scale_preview",
+        vol.Required("statistic_id"): str,
+        vol.Required("start_date"): str,
+        vol.Required("end_date"): str,
+        vol.Required("factor"): vol.Coerce(float),
+    }
+)
+@websocket_api.async_response
+async def ws_data_repair_scale_preview(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Preview scaling hourly deltas by a factor across a date range."""
+    sid = str(msg["statistic_id"]).strip()
+    try:
+        s_ts, e_ts = _date_bounds_to_ts(hass, str(msg["start_date"]).strip(), str(msg["end_date"]).strip())
+        assert s_ts is not None and e_ts is not None
+    except ValueError:
+        connection.send_error(msg["id"], "invalid_date", "Invalid date format (expected YYYY-MM-DD).")
+        return
+    series_map = await async_load_statistics_series(hass, [sid], start_time=None, table=TABLE_STATISTICS)
+    if sid not in series_map:
+        connection.send_error(msg["id"], "not_found", f"No statistics found for '{sid}'.")
+        return
+    ser = series_map[sid]
+    try:
+        plan = plan_factor_scale(ser.points, start_ts=s_ts, end_ts=e_ts, factor=float(msg["factor"]))
+    except ValueError as err:
+        connection.send_error(msg["id"], "invalid_scale", str(err))
+        return
+    plan.pop("adjustments", None)
+    connection.send_result(msg["id"], {"statistic_id": sid, "unit": ser.unit_of_measurement, **plan})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/data_repair_scale_apply",
+        vol.Required("statistic_id"): str,
+        vol.Required("start_date"): str,
+        vol.Required("end_date"): str,
+        vol.Required("factor"): vol.Coerce(float),
+    }
+)
+@websocket_api.async_response
+async def ws_data_repair_scale_apply(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Apply factor scaling adjustments with full Undo backup."""
+    sid = str(msg["statistic_id"]).strip()
+    try:
+        s_ts, e_ts = _date_bounds_to_ts(hass, str(msg["start_date"]).strip(), str(msg["end_date"]).strip())
+        assert s_ts is not None and e_ts is not None
+    except ValueError:
+        connection.send_error(msg["id"], "invalid_date", "Invalid date format (expected YYYY-MM-DD).")
+        return
+    series_map = await async_load_statistics_series(hass, [sid], start_time=None, table=TABLE_STATISTICS)
+    if sid not in series_map:
+        connection.send_error(msg["id"], "not_found", f"No statistics found for '{sid}'.")
+        return
+    ser = series_map[sid]
+    try:
+        plan = plan_factor_scale(ser.points, start_ts=s_ts, end_ts=e_ts, factor=float(msg["factor"]))
+    except ValueError as err:
+        connection.send_error(msg["id"], "invalid_scale", str(err))
+        return
+    adjs: list[tuple[float, float]] = plan["adjustments"]
+    if not adjs:
+        connection.send_result(msg["id"], {"backup_id": None, "hours_count": 0, "total_adjustment": 0.0})
+        return
+    sum_by_ts = {p.start_ts: p.sum for p in ser.points}
+    backup_entries = [
+        BackupEntry(
+            statistic_id=sid,
+            table=TABLE_STATISTICS,
+            unit_of_measurement=ser.unit_of_measurement,
+            start_ts=ts,
+            old_state=None,
+            new_state=None,
+            old_sum=float(sum_by_ts[ts]) if sum_by_ts.get(ts) is not None else None,
+            applied_adjustment=delta,
+            state_updated=False,
+        )
+        for ts, delta in adjs
+    ]
+    backup_dir = _backup_dir(hass)
+    record = await hass.async_add_executor_job(
+        lambda: create_backup(
+            backup_dir,
+            module=MODULE_DATA_REPAIR,
+            strategy=f"factor_scale_{msg['factor']}",
+            update_state=False,
+            entries=backup_entries,
+        )
+    )
+    for ts, delta in adjs:
+        apply_sum_adjustment(hass, statistic_id=sid, start_ts=ts, adjustment=delta, unit_of_measurement=ser.unit_of_measurement)
+    opts = _current_options(hass)
+    await hass.async_add_executor_job(
+        lambda: prune_backups(
+            backup_dir,
+            max_count=int(opts[CONF_BACKUP_RETENTION_COUNT]),
+            max_age_days=int(opts[CONF_BACKUP_RETENTION_DAYS]),
+        )
+    )
+    connection.send_result(
+        msg["id"],
+        {
+            "backup_id": record.backup_id,
+            "hours_count": len(adjs),
+            "total_adjustment": plan["total_adjustment"],
+        },
+    )
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/data_repair_shift_preview",
+        vol.Required("statistic_id"): str,
+        vol.Required("start_date"): str,
+        vol.Required("end_date"): str,
+        vol.Required("shift_hours"): vol.All(vol.Coerce(int), vol.Range(min=-24, max=24)),
+    }
+)
+@websocket_api.async_response
+async def ws_data_repair_shift_preview(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Preview shifting hourly deltas by ±shift_hours."""
+    sid = str(msg["statistic_id"]).strip()
+    try:
+        s_ts, e_ts = _date_bounds_to_ts(hass, str(msg["start_date"]).strip(), str(msg["end_date"]).strip())
+        assert s_ts is not None and e_ts is not None
+    except ValueError:
+        connection.send_error(msg["id"], "invalid_date", "Invalid date format (expected YYYY-MM-DD).")
+        return
+    series_map = await async_load_statistics_series(hass, [sid], start_time=None, table=TABLE_STATISTICS)
+    if sid not in series_map:
+        connection.send_error(msg["id"], "not_found", f"No statistics found for '{sid}'.")
+        return
+    ser = series_map[sid]
+    try:
+        plan = plan_time_shift(ser.points, start_ts=s_ts, end_ts=e_ts, shift_hours=int(msg["shift_hours"]))
+    except ValueError as err:
+        connection.send_error(msg["id"], "invalid_shift", str(err))
+        return
+    plan.pop("adjustments", None)
+    connection.send_result(msg["id"], {"statistic_id": sid, "unit": ser.unit_of_measurement, **plan})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/data_repair_shift_apply",
+        vol.Required("statistic_id"): str,
+        vol.Required("start_date"): str,
+        vol.Required("end_date"): str,
+        vol.Required("shift_hours"): vol.All(vol.Coerce(int), vol.Range(min=-24, max=24)),
+    }
+)
+@websocket_api.async_response
+async def ws_data_repair_shift_apply(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Apply lossless hourly time shift adjustments with full Undo backup."""
+    sid = str(msg["statistic_id"]).strip()
+    try:
+        s_ts, e_ts = _date_bounds_to_ts(hass, str(msg["start_date"]).strip(), str(msg["end_date"]).strip())
+        assert s_ts is not None and e_ts is not None
+    except ValueError:
+        connection.send_error(msg["id"], "invalid_date", "Invalid date format (expected YYYY-MM-DD).")
+        return
+    series_map = await async_load_statistics_series(hass, [sid], start_time=None, table=TABLE_STATISTICS)
+    if sid not in series_map:
+        connection.send_error(msg["id"], "not_found", f"No statistics found for '{sid}'.")
+        return
+    ser = series_map[sid]
+    try:
+        plan = plan_time_shift(ser.points, start_ts=s_ts, end_ts=e_ts, shift_hours=int(msg["shift_hours"]))
+    except ValueError as err:
+        connection.send_error(msg["id"], "invalid_shift", str(err))
+        return
+    adjs: list[tuple[float, float]] = plan["adjustments"]
+    if not adjs:
+        connection.send_result(msg["id"], {"backup_id": None, "hours_count": 0, "net_adjustment": 0.0})
+        return
+    sum_by_ts = {p.start_ts: p.sum for p in ser.points}
+    backup_entries = [
+        BackupEntry(
+            statistic_id=sid,
+            table=TABLE_STATISTICS,
+            unit_of_measurement=ser.unit_of_measurement,
+            start_ts=ts,
+            old_state=None,
+            new_state=None,
+            old_sum=float(sum_by_ts[ts]) if sum_by_ts.get(ts) is not None else None,
+            applied_adjustment=delta,
+            state_updated=False,
+        )
+        for ts, delta in adjs
+    ]
+    backup_dir = _backup_dir(hass)
+    record = await hass.async_add_executor_job(
+        lambda: create_backup(
+            backup_dir,
+            module=MODULE_DATA_REPAIR,
+            strategy=f"time_shift_{msg['shift_hours']:+d}h",
+            update_state=False,
+            entries=backup_entries,
+        )
+    )
+    for ts, delta in adjs:
+        apply_sum_adjustment(hass, statistic_id=sid, start_ts=ts, adjustment=delta, unit_of_measurement=ser.unit_of_measurement)
+    opts = _current_options(hass)
+    await hass.async_add_executor_job(
+        lambda: prune_backups(
+            backup_dir,
+            max_count=int(opts[CONF_BACKUP_RETENTION_COUNT]),
+            max_age_days=int(opts[CONF_BACKUP_RETENTION_DAYS]),
+        )
+    )
+    connection.send_result(
+        msg["id"],
+        {
+            "backup_id": record.backup_id,
+            "hours_count": len(adjs),
+            "net_adjustment": plan["net_adjustment"],
+        },
+    )

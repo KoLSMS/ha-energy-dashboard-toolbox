@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.2.0 (2026-12-27)
+
+### Added
+- **Data Tools / Daten-Werkzeuge (Repair — 3 safe repair utilities in one compact tab):**
+  - **Gap Smooth (`Lücken glätten`):** Detects missing-hour gaps followed by catch-up spikes and fills the missing hours with evenly interpolated sums — 100 % lossless, with selectable gap table and audit backup record.
+  - **Factor Scale (`Faktor-Korrektur`):** Scales hourly deltas across a chosen date range (`÷1000`, `÷100`, `÷10`, `×10`, `×100`, `×1000`) to fix unit or decimal errors, with dry-run preview and full **1-click Undo** backup.
+  - **Time Shift (`Zeitversatz`):** Losslessly shifts hourly deltas inside a date range by `±1` or `±2` hours (fixes cloud/DST offsets) while keeping total cumulative consumption unchanged, with full **1-click Undo** backup.
+  - New `modules/data_repair/tools.py`, 6 WebSocket commands, unit test `test_data_repair_gaps_scale_and_shift`, updated **What's New** (`v1.2.0`), `.github/ISSUE_TEMPLATE/02_bug_report.yml`, and **README.md**.
+
 ## v1.1.3 (2026-12-26)
 
 ### Fixed

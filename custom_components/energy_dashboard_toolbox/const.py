@@ -6,7 +6,7 @@ from typing import Final
 
 DOMAIN: Final = "energy_dashboard_toolbox"
 NAME: Final = "Energy Dashboard Toolbox"
-VERSION: Final = "1.1.3"
+VERSION: Final = "1.2.0"
 
 PANEL_URL_PATH: Final = "energy-toolbox"
 PANEL_TITLE: Final = "Energy Toolbox"
@@ -27,6 +27,7 @@ MODULE_BASE_FEE: Final = "base_fee"
 MODULE_OVERTRACKING: Final = "overtracking"
 MODULE_METER_REPLACE: Final = "meter_replace"
 MODULE_METER_READING: Final = "meter_reading"
+MODULE_DATA_REPAIR: Final = "data_repair"
 
 ALL_MODULES: Final[tuple[str, ...]] = (
     MODULE_SPIKE_CLEANER,
@@ -35,6 +36,7 @@ ALL_MODULES: Final[tuple[str, ...]] = (
     MODULE_OVERTRACKING,
     MODULE_METER_REPLACE,
     MODULE_METER_READING,
+    MODULE_DATA_REPAIR,
 )
 
 # Config / options keys

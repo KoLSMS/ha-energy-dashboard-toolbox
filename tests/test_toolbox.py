@@ -38,6 +38,11 @@ from custom_components.energy_dashboard_toolbox.modules.cost_backfill.calculator
     validate_price_periods,
 )
 from custom_components.energy_dashboard_toolbox.modules.cost_backfill.periods import PricePeriod
+from custom_components.energy_dashboard_toolbox.modules.data_repair.tools import (
+    detect_and_plan_gaps,
+    plan_factor_scale,
+    plan_time_shift,
+)
 from custom_components.energy_dashboard_toolbox.modules.bill_check.calculator import (
     compute_bill_check,
 )
@@ -610,3 +615,40 @@ def test_payback_device_and_pv_battery() -> None:
     assert pv["battery_efficiency_pct"] == 85.0
     assert pv["net_investment"] == 10000.0
     assert pv["amortized_pct"] == 8.4
+
+
+def test_data_repair_gaps_scale_and_shift() -> None:
+    t0 = 1700000000.0
+    # Gap of 3 missing hours followed by 4.0 kWh catch-up bar (sum 10 -> 14)
+    gap_pts = [
+        StatPoint(t0, 9.0, 9.0),
+        StatPoint(t0 + 3600.0, 10.0, 10.0),
+        StatPoint(t0 + 5 * 3600.0, 14.0, 14.0),
+    ]
+    gaps = detect_and_plan_gaps(gap_pts, min_missing_hours=2, min_catchup_delta=0.1)
+    assert len(gaps) == 1
+    assert gaps[0].missing_hours == 3
+    assert len(gaps[0].inserted_rows) == 3
+    assert round(gaps[0].inserted_rows[-1][1], 4) == 13.0
+
+    # Factor scale Wh -> kWh (÷ 1000)
+    scale_pts = [
+        StatPoint(t0, 1000.0, 1000.0),
+        StatPoint(t0 + 3600.0, 2000.0, 2000.0),
+        StatPoint(t0 + 7200.0, 3500.0, 3500.0),
+    ]
+    sc = plan_factor_scale(scale_pts, start_ts=t0 + 3600.0, end_ts=t0 + 7200.0, factor=0.001)
+    assert sc["old_total"] == 2500.0
+    assert sc["new_total"] == 2.5
+    assert sc["hours_count"] == 2
+
+    # Lossless +1h shift
+    shift_pts = [
+        StatPoint(t0, 10.0, 10.0),
+        StatPoint(t0 + 3600.0, 12.0, 12.0),   # +2
+        StatPoint(t0 + 7200.0, 13.0, 13.0),   # +1
+        StatPoint(t0 + 10800.0, 13.0, 13.0),  # +0
+    ]
+    sh = plan_time_shift(shift_pts, start_ts=t0 + 3600.0, end_ts=t0 + 10800.0, shift_hours=1)
+    assert sh["net_adjustment"] == 0.0
+    assert sh["hours_count"] == 3
