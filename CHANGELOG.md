@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.2.4 (2026-12-27)
+
+### Improved
+- **Factor Scale safety guard / Faktor-Korrektur Sicherheitsabfrage:** Added a clear inline preview box (showing sensor name, date range, and old → new totals), a large-change warning banner, and a mandatory confirmation checkbox before enabling **Apply scaling** — matching Meter Replacement's safety pattern. Also localized numbers in the final confirm dialog.
+
 ## v1.2.3 (2026-12-27)
 
 ### Improved

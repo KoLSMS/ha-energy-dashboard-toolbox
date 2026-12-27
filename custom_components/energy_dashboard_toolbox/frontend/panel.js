@@ -585,6 +585,8 @@ const STRINGS = {
     drScalePreviewBtn: "Preview scaling",
     drScaleApplyBtn: "Apply scaling",
     drScaleSummary: "Hours affected: {hours} · Old total: {old} → New total: {new} (diff: {adj})",
+    drScaleWarnLarge: "Caution: Very large change ({adj}). Please double-check that this sensor truly logged wrong units or decimals.",
+    drScaleAckLabel: "I checked the sensor, date range, and old → new totals and want to apply this change (with automatic Undo backup).",
     drScaleDone: "Scaled {hours} hour(s) ({adj}). Undo backup: {id}",
     drShiftLabel: "Shift hours",
     drShiftPreviewBtn: "Preview shift",
@@ -1297,6 +1299,8 @@ const STRINGS = {
     drScalePreviewBtn: "Vorschau berechnen",
     drScaleApplyBtn: "Faktor anwenden",
     drScaleSummary: "Betroffene Stunden: {hours} · Alt: {old} → Neu: {new} (Diff.: {adj})",
+    drScaleWarnLarge: "Achtung: Sehr große Änderung ({adj})! Bitte prüfe genau, ob dieser Sensor wirklich falsche Einheiten oder Kommastellen gespeichert hat.",
+    drScaleAckLabel: "Ich habe Sensor, Zeitraum und Alt → Neu geprüft und möchte die Änderung jetzt mit automatischem Undo-Backup anwenden.",
     drScaleDone: "{hours} Stunde(n) skaliert ({adj}). Undo-Backup: {id}",
     drShiftLabel: "Verschiebung (Std.)",
     drShiftPreviewBtn: "Vorschau berechnen",
@@ -1518,6 +1522,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this._drGapSelected = new Set();
     this._drFactor = "";
     this._drScalePreview = null;
+    this._drScaleAck = false;
     this._drShiftHours = "-1";
     this._drShiftPreview = null;
     this._drError = null;
@@ -2444,17 +2449,31 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
             ` : this._drMode === "scale" ? `
               <div class="toolbar">
                 <button class="btn primary" id="btn-dr-scale-preview" type="button" ${canAct && this._drFactor ? "" : "disabled"}>${this._esc(t.drScalePreviewBtn)}</button>
-                ${this._drScalePreview && Number(this._drScalePreview.hours_count || 0) > 0 ? `<button class="btn danger" id="btn-dr-scale-apply" type="button" ${this._busy ? "disabled" : ""}>${this._esc(t.drScaleApplyBtn)}</button>` : ""}
+                ${this._drScalePreview && Number(this._drScalePreview.hours_count || 0) > 0 ? `<button class="btn danger" id="btn-dr-scale-apply" type="button" ${this._busy || !this._drScaleAck ? "disabled" : ""}>${this._esc(t.drScaleApplyBtn)}</button>` : ""}
               </div>
               <p class="muted" style="margin:0 0 10px;font-size:12px">${this._esc(t.drScaleExample)}</p>
-              ${this._drScalePreview ? `
-                <div class="preview-box neutral">${this._esc(t.drScaleSummary
-                  .replace("{hours}", String(this._drScalePreview.hours_count))
-                  .replace("{old}", fmtVal(this._drScalePreview.old_total, this._drScalePreview.unit))
-                  .replace("{new}", fmtVal(this._drScalePreview.new_total, this._drScalePreview.unit))
-                  .replace("{adj}", fmtSigned(this._drScalePreview.total_adjustment, this._drScalePreview.unit))
-                )}</div>
-              ` : ""}
+              ${this._drScalePreview ? (() => {
+                const sp = this._drScalePreview;
+                const isLarge = Math.abs(Number(sp.total_adjustment || 0)) >= 100 || Number(sp.factor) >= 10 || Number(sp.factor) <= 0.1;
+                return `
+                  <div class="preview-box ${isLarge ? "warn" : "neutral"}">
+                    <div><strong>${this._esc(this._sensorName(sp.statistic_id))}</strong> · ${this._esc(this._drStartDate)} – ${this._esc(this._drEndDate)}</div>
+                    <div style="margin-top:4px">${this._esc(t.drScaleSummary
+                      .replace("{hours}", String(sp.hours_count))
+                      .replace("{old}", fmtVal(sp.old_total, sp.unit))
+                      .replace("{new}", fmtVal(sp.new_total, sp.unit))
+                      .replace("{adj}", fmtSigned(sp.total_adjustment, sp.unit))
+                    )}</div>
+                    ${Number(sp.hours_count || 0) > 0 ? `
+                      ${isLarge ? `<div style="margin-top:6px"><strong>${this._esc(t.drScaleWarnLarge.replace("{adj}", fmtSigned(sp.total_adjustment, sp.unit)))}</strong></div>` : ""}
+                      <label class="chk block" style="margin-top:8px">
+                        <input type="checkbox" id="chk-dr-scale-ack" ${this._drScaleAck ? "checked" : ""} />
+                        <span>${this._esc(t.drScaleAckLabel)}</span>
+                      </label>
+                    ` : ""}
+                  </div>
+                `;
+              })() : ""}
             ` : `
               <div class="toolbar">
                 <button class="btn primary" id="btn-dr-shift-preview" type="button" ${canAct ? "" : "disabled"}>${this._esc(t.drShiftPreviewBtn)}</button>
@@ -2532,15 +2551,17 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     const t = this._t();
     if (apply) {
       const p = this._drScalePreview;
-      if (!p) return;
+      if (!p || !this._drScaleAck) return;
+      const lang = this._hass?.language || "en";
+      const fmtV = (v, u) => `${Number(v || 0).toLocaleString(lang, { maximumFractionDigits: 3 })}${u ? " " + u : ""}`;
       if (!window.confirm(t.drConfirmScale
         .replace("{hours}", String(p.hours_count))
-        .replace("{old}", `${p.old_total} ${p.unit || ""}`)
-        .replace("{new}", `${p.new_total} ${p.unit || ""}`))) return;
+        .replace("{old}", fmtV(p.old_total, p.unit))
+        .replace("{new}", fmtV(p.new_total, p.unit)))) return;
     }
     this._busy = true;
     this._drError = null;
-    if (!apply) this._drDoneMsg = null;
+    if (!apply) { this._drDoneMsg = null; this._drScaleAck = false; }
     this._render();
     try {
       const res = await this._hass.callWS({
@@ -6412,7 +6433,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">v${this._esc(this._overview?.version || "1.2.3")}</span>
+            <span class="alpha">v${this._esc(this._overview?.version || "1.2.4")}</span>
           </div>
         </div>
       </header>
@@ -6774,7 +6795,9 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     const drMin = this.shadowRoot.querySelector("#dr-min-missing");
     if (drMin) drMin.addEventListener("change", (e) => { this._drMinMissing = e.target.value; });
     const drFactor = this.shadowRoot.querySelector("#dr-factor");
-    if (drFactor) drFactor.addEventListener("change", (e) => { this._drFactor = e.target.value; this._drScalePreview = null; this._render(); });
+    if (drFactor) drFactor.addEventListener("change", (e) => { this._drFactor = e.target.value; this._drScalePreview = null; this._drScaleAck = false; this._render(); });
+    const drScaleAck = this.shadowRoot.querySelector("#chk-dr-scale-ack");
+    if (drScaleAck) drScaleAck.addEventListener("change", (e) => { this._drScaleAck = Boolean(e.target.checked); this._render(); });
     const drShift = this.shadowRoot.querySelector("#dr-shift");
     if (drShift) drShift.addEventListener("change", (e) => { this._drShiftHours = e.target.value; this._drShiftPreview = null; });
     this.shadowRoot.querySelectorAll("[data-dr-gap]").forEach((chk) => {
