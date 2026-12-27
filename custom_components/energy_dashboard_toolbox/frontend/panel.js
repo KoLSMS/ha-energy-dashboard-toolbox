@@ -6471,7 +6471,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">v${this._esc(this._overview?.version || "1.3.0")}</span>
+            <span class="alpha">v${this._esc(this._overview?.version || "1.3.1")}</span>
           </div>
         </div>
       </header>
@@ -6482,7 +6482,14 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         const feeWarnCount = Array.isArray(this._overview?.unlinked_base_fees) ? this._overview.unlinked_base_fees.length : 0;
         const repairTotal = anomalyCount + otCount;
         const wnTitle = ((this._hass?.language || "en").startsWith("de") ? WHATS_NEW.de : WHATS_NEW.en).reopenTitle;
-        const isCol = (g) => Boolean(this._navCollapsed && this._navCollapsed[g]);
+        const isCol = (g) => {
+          if (this._navCollapsed && this._navCollapsed[g] !== undefined) {
+            return Boolean(this._navCollapsed[g]);
+          }
+          if (g === "repair") return repairTotal === 0;
+          if (g === "costs") return feeWarnCount === 0;
+          return true;
+        };
         const navBtn = (key, badge = 0) => `<button class="nav-item ${this._tab === key ? "active" : ""}" data-tab="${key}"><span>${this._esc(t.tabs[key])}</span>${badge > 0 ? `<span class="nav-badge">${badge}</span>` : ""}</button>`;
         const grpHead = (key, label, badge = 0, dot = false) => `
           <button class="nav-group-title" type="button" data-nav-group="${key}" aria-expanded="${isCol(key) ? "false" : "true"}">
@@ -6712,7 +6719,8 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this.shadowRoot.querySelectorAll("[data-nav-group]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const g = btn.dataset.navGroup;
-        this._navCollapsed[g] = !this._navCollapsed[g];
+        const currentlyCollapsed = btn.getAttribute("aria-expanded") !== "true";
+        this._navCollapsed[g] = !currentlyCollapsed;
         try { window.localStorage.setItem(NAV_GROUPS_STORAGE_KEY, JSON.stringify(this._navCollapsed)); } catch { /* ignore */ }
         this._render();
       });

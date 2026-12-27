@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.3.1 (2026-12-27)
+
+### Improved
+- **Smart default sidebar state:** Desktop sidebar groups now start **collapsed by default**, automatically expanding only groups with active issues (`Repair` when anomalies/over-tracking exist, `Costs` when unlinked base fees exist). Manual toggles continue to persist in `localStorage`.
+
 ## v1.3.0 (2026-12-27)
 
 ### Improved
