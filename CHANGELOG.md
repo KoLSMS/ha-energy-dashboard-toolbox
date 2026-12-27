@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.2.2 (2026-12-27)
+
+### Removed
+- Cleaned up unused legacy `data_repair` sub-tab string keys (`drTitle`, `drSubtitle`, `drTab*`, `drFactorCustomLabel`) and unused `[data-dr-mode]` listener; pointed **What's New** CTA directly to `dr_gaps`.
+
 ## v1.2.1 (2026-12-27)
 
 ### Improved

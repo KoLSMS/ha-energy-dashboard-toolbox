@@ -12,7 +12,7 @@ const WHATS_NEW = {
       "Factor Scale: fixes unit/decimal errors (÷1000, ÷100, ÷10, ×10, ×1000) across any date range with preview and 1-click Undo backup.",
       "Time Shift (±1 h): shifts hourly deltas inside a range forward or backward losslessly to resolve cloud/DST offset issues.",
     ],
-    ctaTab: "data_repair",
+    ctaTab: "dr_gaps",
     ctaLabel: "Open Data Repair Tools →",
     closeLabel: "Got it",
     reopenTitle: "What's new",
@@ -25,7 +25,7 @@ const WHATS_NEW = {
       "Faktor-Korrektur: Behebt Einheiten- und Kommafehler (÷1000, ÷100, ÷10, ×10, ×1000) für einen wählbaren Zeitraum inkl. Vorschau & 1-Klick-Undo.",
       "Zeitversatz (±1 Std.): Verschiebt Stundenwerte eines Sensors verlustfrei nach vorn oder hinten (z. B. bei Cloud-/Sommerzeit-Versatz).",
     ],
-    ctaTab: "data_repair",
+    ctaTab: "dr_gaps",
     ctaLabel: "Daten-Werkzeuge öffnen →",
     closeLabel: "Verstanden",
     reopenTitle: "Was ist neu",
@@ -563,17 +563,12 @@ const STRINGS = {
     pbPvSaveBtn: "Save PV settings",
     pbPvSavedToast: "PV settings saved.",
     pbDisclaimer: "Note: Payback calculations are non-binding estimates based on your recorded Home Assistant statistics.",
-    drTitle: "Data Repair Tools",
-    drSubtitle: "Three safe repair utilities for common Home Assistant statistics issues: smooth missing-hour catch-up bars, fix unit/factor errors, or shift hourly offsets (±1 h).",
     drTitleGaps: "Gap Smooth",
     drSubGaps: "Detects missing-hour gaps followed by catch-up bars and distributes the delta evenly across the missing hours — without losing a single kWh.",
     drTitleScale: "Factor Scale",
     drSubScale: "Fixes unit or decimal errors (e.g. Wh ↔ kWh, ×10, ÷1000) across a selected date range with preview and 1-click Undo backup.",
     drTitleShift: "Time Shift",
     drSubShift: "Shifts hourly deltas inside a date range by ±1 or ±2 hours losslessly to resolve cloud or daylight-saving offsets — with 1-click Undo backup.",
-    drTabGaps: "Gap Smooth",
-    drTabScale: "Factor Scale",
-    drTabShift: "Time Shift",
     drMinMissingLabel: "Min. missing hours",
     drScanGapsBtn: "Scan gaps",
     drApplyGapsBtn: "Smooth selected ({n})",
@@ -585,7 +580,6 @@ const STRINGS = {
     drColCatchup: "Catch-up delta",
     drColSlice: "Per hour",
     drFactorLabel: "Scale factor",
-    drFactorCustomLabel: "Custom factor",
     drScalePreviewBtn: "Preview scaling",
     drScaleApplyBtn: "Apply scaling",
     drScaleSummary: "Hours affected: {hours} · Old total: {old} → New total: {new} (diff: {adj})",
@@ -1279,17 +1273,12 @@ const STRINGS = {
     pbPvSaveBtn: "PV-Daten speichern",
     pbPvSavedToast: "PV-Daten gespeichert.",
     pbDisclaimer: "Hinweis: Alle Amortisationswerte sind unverbindliche Schätzwerte auf Basis deiner aufgezeichneten Home-Assistant-Statistiken.",
-    drTitle: "Daten-Werkzeuge (Reparatur)",
-    drSubtitle: "Drei gezielte Werkzeuge für typische Statistik-Probleme: Nachhol-Balken nach Ausfällen glätten, Einheiten-/Faktorfehler korrigieren und Stundenversatz (±1 Std.) beheben.",
     drTitleGaps: "Lücken glätten",
     drSubGaps: "Findet fehlende Stunden mit anschließenden Nachhol-Balken und verteilt den Verbrauch verlustfrei gleichmäßig auf die Lücke.",
     drTitleScale: "Faktor-Korrektur",
     drSubScale: "Behebt Einheiten- und Kommafehler (z. B. Wh ↔ kWh, ×10, ÷1000) für einen wählbaren Zeitraum inkl. Vorschau & 1-Klick-Undo.",
     drTitleShift: "Zeitversatz",
     drSubShift: "Verschiebt Stundenwerte eines Sensors im gewählten Zeitraum verlustfrei um ±1 oder ±2 Std. (z. B. bei Cloud-/Sommerzeit-Versatz) inkl. 1-Klick-Undo.",
-    drTabGaps: "Lücken glätten",
-    drTabScale: "Faktor-Korrektur",
-    drTabShift: "Zeitversatz",
     drMinMissingLabel: "Min. fehlende Stunden",
     drScanGapsBtn: "Lücken suchen",
     drApplyGapsBtn: "Auswahl glätten ({n})",
@@ -1301,7 +1290,6 @@ const STRINGS = {
     drColCatchup: "Nachhol-Wert",
     drColSlice: "Pro Std.",
     drFactorLabel: "Faktor",
-    drFactorCustomLabel: "Eigener Faktor",
     drScalePreviewBtn: "Vorschau berechnen",
     drScaleApplyBtn: "Faktor anwenden",
     drScaleSummary: "Betroffene Stunden: {hours} · Alt: {old} → Neu: {new} (Diff.: {adj})",
@@ -6418,7 +6406,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">v${this._esc(this._overview?.version || "1.2.1")}</span>
+            <span class="alpha">v${this._esc(this._overview?.version || "1.2.2")}</span>
           </div>
         </div>
       </header>
@@ -6771,9 +6759,6 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     if (mrdApplyBtn) mrdApplyBtn.addEventListener("click", () => this._applyMeterReading());
     const mrdBackupsBtn = this.shadowRoot.querySelector("#btn-mrd-backups");
     if (mrdBackupsBtn) mrdBackupsBtn.addEventListener("click", () => this._setTab("backups"));
-    this.shadowRoot.querySelectorAll("[data-dr-mode]").forEach((btn) => {
-      btn.addEventListener("click", () => { this._drMode = btn.dataset.drMode; this._drError = null; this._drDoneMsg = null; this._render(); });
-    });
     const drSensor = this.shadowRoot.querySelector("#dr-sensor");
     if (drSensor) drSensor.addEventListener("change", (e) => { this._drSensorId = e.target.value; this._drGaps = null; this._drScalePreview = null; this._drShiftPreview = null; this._drError = null; this._drDoneMsg = null; this._render(); });
     const drStart = this.shadowRoot.querySelector("#dr-start");
