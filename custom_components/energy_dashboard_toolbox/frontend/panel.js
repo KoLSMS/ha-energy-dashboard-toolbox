@@ -580,6 +580,8 @@ const STRINGS = {
     drColCatchup: "Catch-up delta",
     drColSlice: "Per hour",
     drFactorLabel: "Scale factor",
+    drFactorPlaceholder: "Select factor…",
+    drScaleExample: "Example: If a sensor accidentally logged 3,077 kWh instead of 3.077 kWh, choose ÷ 1,000. Leave correct sensors untouched.",
     drScalePreviewBtn: "Preview scaling",
     drScaleApplyBtn: "Apply scaling",
     drScaleSummary: "Hours affected: {hours} · Old total: {old} → New total: {new} (diff: {adj})",
@@ -1290,6 +1292,8 @@ const STRINGS = {
     drColCatchup: "Nachhol-Wert",
     drColSlice: "Pro Std.",
     drFactorLabel: "Faktor",
+    drFactorPlaceholder: "Faktor wählen…",
+    drScaleExample: "Beispiel: Hat ein Sensor versehentlich 3.077 kWh statt 3,077 kWh gespeichert, wähle ÷ 1.000. Korrekte Sensoren bitte nicht verändern.",
     drScalePreviewBtn: "Vorschau berechnen",
     drScaleApplyBtn: "Faktor anwenden",
     drScaleSummary: "Betroffene Stunden: {hours} · Alt: {old} → Neu: {new} (Diff.: {adj})",
@@ -1512,7 +1516,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this._drMinMissing = "2";
     this._drGaps = null;
     this._drGapSelected = new Set();
-    this._drFactor = "0.001";
+    this._drFactor = "";
     this._drScalePreview = null;
     this._drShiftHours = "-1";
     this._drShiftPreview = null;
@@ -2382,6 +2386,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
               ` : this._drMode === "scale" ? `
                 <label>${this._esc(t.drFactorLabel)}
                   <select id="dr-factor">
+                    <option value="" ${!this._drFactor ? "selected" : ""}>${this._esc(t.drFactorPlaceholder)}</option>
                     ${[
                       ["0.001", "÷ 1.000 (Wh → kWh / L → m³)"],
                       ["0.01", "÷ 100"],
@@ -2438,9 +2443,10 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
               `) : ""}
             ` : this._drMode === "scale" ? `
               <div class="toolbar">
-                <button class="btn primary" id="btn-dr-scale-preview" type="button" ${canAct ? "" : "disabled"}>${this._esc(t.drScalePreviewBtn)}</button>
+                <button class="btn primary" id="btn-dr-scale-preview" type="button" ${canAct && this._drFactor ? "" : "disabled"}>${this._esc(t.drScalePreviewBtn)}</button>
                 ${this._drScalePreview && Number(this._drScalePreview.hours_count || 0) > 0 ? `<button class="btn danger" id="btn-dr-scale-apply" type="button" ${this._busy ? "disabled" : ""}>${this._esc(t.drScaleApplyBtn)}</button>` : ""}
               </div>
+              <p class="muted" style="margin:0 0 10px;font-size:12px">${this._esc(t.drScaleExample)}</p>
               ${this._drScalePreview ? `
                 <div class="preview-box neutral">${this._esc(t.drScaleSummary
                   .replace("{hours}", String(this._drScalePreview.hours_count))
@@ -6406,7 +6412,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">v${this._esc(this._overview?.version || "1.2.2")}</span>
+            <span class="alpha">v${this._esc(this._overview?.version || "1.2.3")}</span>
           </div>
         </div>
       </header>
@@ -6768,7 +6774,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     const drMin = this.shadowRoot.querySelector("#dr-min-missing");
     if (drMin) drMin.addEventListener("change", (e) => { this._drMinMissing = e.target.value; });
     const drFactor = this.shadowRoot.querySelector("#dr-factor");
-    if (drFactor) drFactor.addEventListener("change", (e) => { this._drFactor = e.target.value; this._drScalePreview = null; });
+    if (drFactor) drFactor.addEventListener("change", (e) => { this._drFactor = e.target.value; this._drScalePreview = null; this._render(); });
     const drShift = this.shadowRoot.querySelector("#dr-shift");
     if (drShift) drShift.addEventListener("change", (e) => { this._drShiftHours = e.target.value; this._drShiftPreview = null; });
     this.shadowRoot.querySelectorAll("[data-dr-gap]").forEach((chk) => {

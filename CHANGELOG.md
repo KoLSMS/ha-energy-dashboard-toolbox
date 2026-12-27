@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.2.3 (2026-12-27)
+
+### Improved
+- **Factor Scale clarity & safety / Faktor-Korrektur verständlicher & sicherer:** Defaulted the factor dropdown to an empty **`Select factor…` / `Faktor wählen…`** placeholder (disabling Preview until chosen) and added a clear one-line example (`3,077 kWh` instead of `3.077 kWh` → `÷ 1,000`).
+
 ## v1.2.2 (2026-12-27)
 
 ### Removed
