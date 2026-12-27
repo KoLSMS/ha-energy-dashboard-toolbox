@@ -44,7 +44,10 @@ const STRINGS = {
       overtracking: "Fix Over-tracking",
       meter_replace: "Meter Replacement",
       meter_reading: "Meter Reading",
-      data_repair: "Data Tools",
+      data_repair: "Gap Smooth",
+      dr_gaps: "Gap Smooth",
+      dr_scale: "Factor Scale",
+      dr_shift: "Time Shift",
       cost_backfill: "Historic Costs",
       device_costs: "Cost Analysis",
       bill_check: "Prepayments & Bills",
@@ -109,7 +112,10 @@ const STRINGS = {
       overtracking: "Fix Over-tracking",
       meter_replace: "Meter Replacement",
       meter_reading: "Meter Reading",
-      data_repair: "Data Tools",
+      data_repair: "Gap Smooth",
+      dr_gaps: "Gap Smooth",
+      dr_scale: "Factor Scale",
+      dr_shift: "Time Shift",
       cost_backfill: "Historic Costs",
       device_costs: "Cost Analysis",
       bill_check: "Prepayments & Bills",
@@ -559,6 +565,12 @@ const STRINGS = {
     pbDisclaimer: "Note: Payback calculations are non-binding estimates based on your recorded Home Assistant statistics.",
     drTitle: "Data Repair Tools",
     drSubtitle: "Three safe repair utilities for common Home Assistant statistics issues: smooth missing-hour catch-up bars, fix unit/factor errors, or shift hourly offsets (±1 h).",
+    drTitleGaps: "Gap Smooth",
+    drSubGaps: "Detects missing-hour gaps followed by catch-up bars and distributes the delta evenly across the missing hours — without losing a single kWh.",
+    drTitleScale: "Factor Scale",
+    drSubScale: "Fixes unit or decimal errors (e.g. Wh ↔ kWh, ×10, ÷1000) across a selected date range with preview and 1-click Undo backup.",
+    drTitleShift: "Time Shift",
+    drSubShift: "Shifts hourly deltas inside a date range by ±1 or ±2 hours losslessly to resolve cloud or daylight-saving offsets — with 1-click Undo backup.",
     drTabGaps: "Gap Smooth",
     drTabScale: "Factor Scale",
     drTabShift: "Time Shift",
@@ -748,7 +760,10 @@ const STRINGS = {
       overtracking: "Übererfassung beheben",
       meter_replace: "Zählerwechsel",
       meter_reading: "Zählerstands-Abgleich",
-      data_repair: "Daten-Werkzeuge",
+      data_repair: "Lücken glätten",
+      dr_gaps: "Lücken glätten",
+      dr_scale: "Faktor-Korrektur",
+      dr_shift: "Zeitversatz",
       cost_backfill: "Historische Kosten",
       device_costs: "Kostenauswertung",
       bill_check: "Abschlag & Rechnung",
@@ -813,7 +828,10 @@ const STRINGS = {
       overtracking: "Übererfassung beheben",
       meter_replace: "Zählerwechsel",
       meter_reading: "Zählerstands-Abgleich",
-      data_repair: "Daten-Werkzeuge",
+      data_repair: "Lücken glätten",
+      dr_gaps: "Lücken glätten",
+      dr_scale: "Faktor-Korrektur",
+      dr_shift: "Zeitversatz",
       cost_backfill: "Historische Kosten",
       device_costs: "Kostenauswertung",
       bill_check: "Abschlag & Rechnung",
@@ -1263,6 +1281,12 @@ const STRINGS = {
     pbDisclaimer: "Hinweis: Alle Amortisationswerte sind unverbindliche Schätzwerte auf Basis deiner aufgezeichneten Home-Assistant-Statistiken.",
     drTitle: "Daten-Werkzeuge (Reparatur)",
     drSubtitle: "Drei gezielte Werkzeuge für typische Statistik-Probleme: Nachhol-Balken nach Ausfällen glätten, Einheiten-/Faktorfehler korrigieren und Stundenversatz (±1 Std.) beheben.",
+    drTitleGaps: "Lücken glätten",
+    drSubGaps: "Findet fehlende Stunden mit anschließenden Nachhol-Balken und verteilt den Verbrauch verlustfrei gleichmäßig auf die Lücke.",
+    drTitleScale: "Faktor-Korrektur",
+    drSubScale: "Behebt Einheiten- und Kommafehler (z. B. Wh ↔ kWh, ×10, ÷1000) für einen wählbaren Zeitraum inkl. Vorschau & 1-Klick-Undo.",
+    drTitleShift: "Zeitversatz",
+    drSubShift: "Verschiebt Stundenwerte eines Sensors im gewählten Zeitraum verlustfrei um ±1 oder ±2 Std. (z. B. bei Cloud-/Sommerzeit-Versatz) inkl. 1-Klick-Undo.",
     drTabGaps: "Lücken glätten",
     drTabScale: "Faktor-Korrektur",
     drTabShift: "Zeitversatz",
@@ -1996,7 +2020,9 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     if (tab === "overtracking" && !this._otLoaded) this._loadLastOvertracking();
     if (tab === "meter_replace" && !this._mrLoaded) this._loadMeterReplaceSources();
     if (tab === "meter_reading" && !this._mrLoaded) this._loadMeterReplaceSources();
-    if (tab === "data_repair" && !this._mrLoaded) this._loadMeterReplaceSources();
+    if (tab === "data_repair" || tab === "dr_gaps") { this._drMode = "gaps"; this._drError = null; this._drDoneMsg = null; if (!this._mrLoaded) this._loadMeterReplaceSources(); }
+    if (tab === "dr_scale") { this._drMode = "scale"; this._drError = null; this._drDoneMsg = null; if (!this._mrLoaded) this._loadMeterReplaceSources(); }
+    if (tab === "dr_shift") { this._drMode = "shift"; this._drError = null; this._drDoneMsg = null; if (!this._mrLoaded) this._loadMeterReplaceSources(); }
     this._render();
   }
 
@@ -2343,14 +2369,8 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
 
     return `
       <div class="card">
-        <h3 style="margin-bottom:4px">${this._esc(t.drTitle)}</h3>
-        <p class="muted" style="margin:0 0 14px;font-size:13px;max-width:780px">${this._esc(t.drSubtitle)}</p>
-
-        <div class="toolbar" style="margin-bottom:14px">
-          <button class="btn ${this._drMode === "gaps" ? "primary" : ""}" type="button" data-dr-mode="gaps">${this._esc(t.drTabGaps)}</button>
-          <button class="btn ${this._drMode === "scale" ? "primary" : ""}" type="button" data-dr-mode="scale">${this._esc(t.drTabScale)}</button>
-          <button class="btn ${this._drMode === "shift" ? "primary" : ""}" type="button" data-dr-mode="shift">${this._esc(t.drTabShift)}</button>
-        </div>
+        <h3 style="margin-bottom:4px">${this._esc(this._drMode === "scale" ? t.drTitleScale : this._drMode === "shift" ? t.drTitleShift : t.drTitleGaps)}</h3>
+        <p class="muted" style="margin:0 0 14px;font-size:13px;max-width:780px">${this._esc(this._drMode === "scale" ? t.drSubScale : this._drMode === "shift" ? t.drSubShift : t.drSubGaps)}</p>
 
         ${!this._mrLoaded ? `<div class="muted">${this._esc(t.mrLoading)}</div>` :
           !this._mrSources.length ? `<div class="preview-box warn">${this._esc(t.mrNoSources)}</div>` : `
@@ -6237,7 +6257,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     else if (this._tab === "overtracking") body = this._renderOvertracking(t);
     else if (this._tab === "meter_replace") body = this._renderMeterReplace(t);
     else if (this._tab === "meter_reading") body = this._renderMeterReading(t);
-    else if (this._tab === "data_repair") body = this._renderDataRepair(t);
+    else if (this._tab === "data_repair" || this._tab === "dr_gaps" || this._tab === "dr_scale" || this._tab === "dr_shift") body = this._renderDataRepair(t);
     else if (this._tab === "cost_backfill") body = this._renderCostBackfill(t);
     else if (this._tab === "device_costs") body = this._renderDeviceCosts(t);
     else if (this._tab === "bill_check") body = this._renderBillCheck(t);
@@ -6398,7 +6418,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">v${this._esc(this._overview?.version || "1.2.0")}</span>
+            <span class="alpha">v${this._esc(this._overview?.version || "1.2.1")}</span>
           </div>
         </div>
       </header>
@@ -6420,7 +6440,9 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
                 ${navBtn("overtracking", otCount)}
                 ${navBtn("meter_replace")}
                 ${navBtn("meter_reading")}
-                ${navBtn("data_repair")}
+                ${navBtn("dr_gaps")}
+                ${navBtn("dr_scale")}
+                ${navBtn("dr_shift")}
               </div>
               <div class="nav-group">
                 <div class="nav-group-title">${this._esc(t.navGroupCosts)}</div>
@@ -6470,7 +6492,10 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           overtracking: "Fix Over-tracking",
           meter_replace: "Meter Replacement",
           meter_reading: "Meter Reading",
-          data_repair: "Data Tools",
+          data_repair: "Gap Smooth",
+      dr_gaps: "Gap Smooth",
+      dr_scale: "Factor Scale",
+      dr_shift: "Time Shift",
           device_costs: "Cost Analysis",
           bill_check: "Prepayments & Bills",
           tariff_sim: "Tariff Simulator",

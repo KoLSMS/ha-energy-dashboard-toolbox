@@ -30,7 +30,9 @@ body:
         - Fix Over-tracking
         - Meter Replacement
         - Meter Reading
-        - Data Tools
+        - Gap Smooth
+        - Factor Scale
+        - Time Shift
         - Cost Analysis
         - Bill Check
         - Tariff Simulator

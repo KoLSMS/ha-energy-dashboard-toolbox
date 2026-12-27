@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.2.1 (2026-12-27)
+
+### Improved
+- **Direct Repair menu items / Einzelne Menüpunkte unter REPARATUR:** Replaced the generic **Data Tools (`Daten-Werkzeuge`)** wrapper with three clear standalone entries directly under **Repair (`REPARATUR`)**: **Gap Smooth (`Lücken glätten`)**, **Factor Scale (`Faktor-Korrektur`)**, and **Time Shift (`Zeitversatz`)** — each with its own focused heading and description.
+
 ## v1.2.0 (2026-12-27)
 
 ### Added
