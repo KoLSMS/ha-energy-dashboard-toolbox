@@ -20,7 +20,7 @@
 > Just like my earlier focused integrations — [Energy Cost Backfill & Fix](https://github.com/KoLSMS/ha-energy-cost-backfill), [Energy Base Fee](https://github.com/KoLSMS/ha-energy-base-fee), and [Energy Spike & Anomaly Cleaner](https://github.com/KoLSMS/ha-energy-spike-cleaner) — this project was inspired by [simon42](https://www.youtube.com/@simon42). Watching his Home Assistant videos over the years sparked the motivation to build clean, UI-based tools for the Energy Dashboard, and **Energy Dashboard Toolbox** takes that idea a step further as an extensible all-in-one solution with its own sidebar panel. Thank you for all the incredible Home Assistant content!
 
 > [!TIP]
-> **Stable Release (`v1.5.3`)**  
+> **Stable Release (`v1.5.4`)**  
 > All core tools are stable and tested across different Home Assistant setups.  
 > Always create a Home Assistant backup before modifying recorder statistics.
 
@@ -85,22 +85,33 @@ The panel organizes all tools into the same clear groups you see in the sidebar:
 
 ## Screenshots
 
-> **Note:** Screenshots show the UI as of **`v0.6.0-alpha.1`** — refreshed German/current-version screenshots will be updated soon.
+> **Note:** Screenshots show the **German UI** as of **`v1.5.3`** (the UI switches automatically between English and German based on your Home Assistant language).
 
 ### Overview
 ![Overview](docs/screenshots/overview.jpg)
 
-### Statistics Cleanup
-![Statistics Cleanup](docs/screenshots/statistics_cleanup.jpg)
-
-### Fix Over-tracking
-![Fix Over-tracking](docs/screenshots/fix_overtracking.jpg)
-
 ### Cost Analysis
 ![Cost Analysis](docs/screenshots/cost_analysis.jpg)
 
-### Historic Costs
-![Historic Costs](docs/screenshots/historic_costs.jpg)
+### Printable Energy Report (PDF)
+![Printable Energy Report](docs/screenshots/energy_report_pdf.jpg)
+
+### Tariff Simulator
+![Tariff Simulator](docs/screenshots/tariff_sim.jpg)
+
+### Payback & Amortization
+![Payback & Amortization](docs/screenshots/payback.jpg)
+
+### Prepayments & Bills
+![Prepayments & Bills](docs/screenshots/bill_check.jpg)
+
+### Statistics Cleanup
+![Statistics Cleanup](docs/screenshots/statistics_cleanup.jpg)
+
+### Mobile View
+<p align="center">
+  <img src="docs/screenshots/mobile_view.jpg" alt="Mobile View" width="360" />
+</p>
 
 ## Support
 
