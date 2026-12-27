@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.5.3 (2026-12-27)
+
+### Improved
+- **Consistent Display settings toggle / Einheitliche Checkbox unter Darstellung:** Replaced the standalone conditional **`Show Getting Started again`** button with a permanent matching checkbox (**`Show “Getting Started” checklist on Overview`**) right beneath **Show technical sensor IDs**. Saves immediately cross-device.
+
 ## v1.5.2 (2026-12-27)
 
 ### Improved

@@ -201,8 +201,7 @@ const STRINGS = {
     obTitle: "Getting Started",
     obSubtitle: "Optional quick setup — the toolbox already works right away with your Energy Dashboard data.",
     obDismiss: "Hide checklist",
-    obRestoreBtn: "Show Getting Started again",
-    obRestoredToast: "Getting Started checklist restored on Overview.",
+    obShowToggle: "Show “Getting Started” checklist on Overview (while steps are open)",
     obEmptyTitle: "No energy sources found yet",
     obEmptyText: "Add at least one electricity, gas, water, or solar sensor in Home Assistant's Energy Dashboard first — then everything here fills in automatically.",
     obStepSources: "Connect Home Assistant Energy Dashboard",
@@ -932,8 +931,7 @@ const STRINGS = {
     obTitle: "Erste Schritte",
     obSubtitle: "Alles freiwillig – die Toolbox funktioniert sofort mit deinen Energiedashboard-Daten. Diese kurzen Schritte machen die Auswertung komplett:",
     obDismiss: "Checkliste ausblenden",
-    obRestoreBtn: "Erste Schritte wieder anzeigen",
-    obRestoredToast: "„Erste Schritte“-Checkliste wird auf der Übersicht wieder angezeigt.",
+    obShowToggle: "„Erste Schritte“-Checkliste auf der Übersicht anzeigen (solange Punkte offen sind)",
     obEmptyTitle: "Noch keine Energiequellen gefunden",
     obEmptyText: "Lege zuerst mindestens einen Strom-, Gas-, Wasser- oder Solarsensor im Home-Assistant-Energiedashboard an – danach füllt sich hier alles automatisch.",
     obStepSources: "Home-Assistant-Energiedashboard verbunden",
@@ -6414,7 +6412,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         <div class="card" style="margin-bottom:16px">
           <h3>${t.setSecDisplay}</h3>
           <label class="chk block"><input id="opt-show-ids" type="checkbox" ${opts.show_sensor_ids ? "checked" : ""}/> ${t.setShowIds}</label>
-          ${this._onboardingDismissed ? `<div style="margin-top:10px"><button class="btn" id="btn-ob-restore" type="button">${this._esc(t.obRestoreBtn)}</button></div>` : ""}
+          <label class="chk block" style="margin-bottom:0"><input id="opt-show-onboarding" type="checkbox" ${!this._onboardingDismissed ? "checked" : ""}/> ${this._esc(t.obShowToggle)}</label>
         </div>
 
         <div class="toolbar">
@@ -6596,7 +6594,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">v${this._esc(this._overview?.version || "1.5.2")}</span>
+            <span class="alpha">v${this._esc(this._overview?.version || "1.5.3")}</span>
           </div>
         </div>
       </header>
@@ -6963,12 +6961,10 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       this._saveUiState({ onboarding_dismissed: true });
       this._render();
     });
-    const obRestore = this.shadowRoot.querySelector("#btn-ob-restore");
-    if (obRestore) obRestore.addEventListener("click", () => {
-      this._onboardingDismissed = false;
-      this._saveUiState({ onboarding_dismissed: false });
-      this._showToast(t.obRestoredToast);
-      this._render();
+    const obRestore = this.shadowRoot.querySelector("#opt-show-onboarding");
+    if (obRestore) obRestore.addEventListener("change", (e) => {
+      this._onboardingDismissed = !Boolean(e.target.checked);
+      this._saveUiState({ onboarding_dismissed: this._onboardingDismissed });
     });
     const toggleOtOv = this.shadowRoot.querySelector("#btn-toggle-ot-overview");
     if (toggleOtOv) toggleOtOv.addEventListener("click", async () => {
