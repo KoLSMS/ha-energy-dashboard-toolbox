@@ -2,6 +2,7 @@
 
 const WHATS_NEW_STORAGE_KEY = "energy_dashboard_toolbox_seen_whats_new";
 const NAV_GROUPS_STORAGE_KEY = "energy_dashboard_toolbox_nav_groups";
+const EXPANDED_CATS_STORAGE_KEY = "energy_dashboard_toolbox_expanded_cats";
 // Only bump `id` for major feature updates (not small bugfixes) so users aren't spammed.
 const WHATS_NEW = {
   id: "1.2.0",
@@ -1549,6 +1550,15 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this._backups = [];
     this._expandedBackups = new Set();
     this._expandedCategories = new Set();
+    try {
+      const savedCats = window.localStorage.getItem(EXPANDED_CATS_STORAGE_KEY);
+      if (savedCats) {
+        const parsed = JSON.parse(savedCats);
+        if (Array.isArray(parsed)) this._expandedCategories = new Set(parsed.map(String));
+      }
+    } catch {
+      this._expandedCategories = new Set();
+    }
     this._backupDetails = {};
     this._haBackups = [];
     this._baseFees = [];
@@ -1700,6 +1710,17 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         this._showWhatsNew = true;
       }
       this._loadOverviewCosts();
+      const uiState = this._overview.options?.ui_state;
+      if (uiState && typeof uiState === "object") {
+        if (uiState.nav_collapsed && typeof uiState.nav_collapsed === "object") {
+          this._navCollapsed = { ...uiState.nav_collapsed };
+          try { window.localStorage.setItem(NAV_GROUPS_STORAGE_KEY, JSON.stringify(this._navCollapsed)); } catch { /* ignore */ }
+        }
+        if (Array.isArray(uiState.expanded_categories)) {
+          this._expandedCategories = new Set(uiState.expanded_categories.map(String));
+          try { window.localStorage.setItem(EXPANDED_CATS_STORAGE_KEY, JSON.stringify(Array.from(this._expandedCategories))); } catch { /* ignore */ }
+        }
+      }
     } catch (err) {
       this._showToast(err.message || String(err), true);
     }
@@ -2014,6 +2035,21 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     }
   }
 
+  _saveUiState() {
+    const cats = Array.from(this._expandedCategories || []);
+    try {
+      window.localStorage.setItem(NAV_GROUPS_STORAGE_KEY, JSON.stringify(this._navCollapsed || {}));
+      window.localStorage.setItem(EXPANDED_CATS_STORAGE_KEY, JSON.stringify(cats));
+    } catch { /* ignore */ }
+    if (this._hass) {
+      this._hass.callWS({
+        type: "energy_dashboard_toolbox/ui_state_save",
+        nav_collapsed: this._navCollapsed || {},
+        expanded_categories: cats,
+      }).catch(() => { /* silent best-effort sync */ });
+    }
+  }
+
   _switchTab(tab) {
     this._tab = tab;
     const tabGroupMap = {
@@ -2024,7 +2060,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     const activeGrp = tabGroupMap[tab];
     if (activeGrp && this._navCollapsed[activeGrp]) {
       this._navCollapsed[activeGrp] = false;
-      try { window.localStorage.setItem(NAV_GROUPS_STORAGE_KEY, JSON.stringify(this._navCollapsed)); } catch { /* ignore */ }
+      this._saveUiState();
     }
     if (tab === "backups") this._loadBackups();
     if (tab === "overview") this._loadOverview();
@@ -6471,7 +6507,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">v${this._esc(this._overview?.version || "1.3.1")}</span>
+            <span class="alpha">v${this._esc(this._overview?.version || "1.4.0")}</span>
           </div>
         </div>
       </header>
@@ -6721,7 +6757,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         const g = btn.dataset.navGroup;
         const currentlyCollapsed = btn.getAttribute("aria-expanded") !== "true";
         this._navCollapsed[g] = !currentlyCollapsed;
-        try { window.localStorage.setItem(NAV_GROUPS_STORAGE_KEY, JSON.stringify(this._navCollapsed)); } catch { /* ignore */ }
+        this._saveUiState();
         this._render();
       });
     });
@@ -6980,6 +7016,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         const cat = btn.dataset.toggleCat;
         if (this._expandedCategories.has(cat)) this._expandedCategories.delete(cat);
         else this._expandedCategories.add(cat);
+        this._saveUiState();
         this._render();
       });
     });

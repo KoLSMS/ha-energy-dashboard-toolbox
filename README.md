@@ -20,7 +20,7 @@
 > Just like my earlier focused integrations — [Energy Cost Backfill & Fix](https://github.com/KoLSMS/ha-energy-cost-backfill), [Energy Base Fee](https://github.com/KoLSMS/ha-energy-base-fee), and [Energy Spike & Anomaly Cleaner](https://github.com/KoLSMS/ha-energy-spike-cleaner) — this project was inspired by [simon42](https://www.youtube.com/@simon42). Watching his Home Assistant videos over the years sparked the motivation to build clean, UI-based tools for the Energy Dashboard, and **Energy Dashboard Toolbox** takes that idea a step further as an extensible all-in-one solution with its own sidebar panel. Thank you for all the incredible Home Assistant content!
 
 > [!TIP]
-> **Stable Release (`v1.3.1`)**  
+> **Stable Release (`v1.4.0`)**  
 > All core tools are stable and tested across different Home Assistant setups.  
 > Always create a Home Assistant backup before modifying recorder statistics.
 
@@ -44,7 +44,7 @@
 
 ## Interface
 
-- Built-in **Energy Toolbox** sidebar panel with **clearly divided, indented left sidebar navigation** (**Repair**, **Costs**, **System**) and live issue badges (zero build step, fast load).
+- Built-in **Energy Toolbox** sidebar panel with **collapsible left sidebar navigation** (collapsed by default except groups with open issues, **cross-device synced** via Home Assistant options together with expanded **Overview** categories) and a **grouped mobile dropdown** (`≤ 820 px`) with live badges.
 - Native-style **mobile header** with Home Assistant menu button (`☰`) so you can always open the sidebar on phones and in the companion app.
 - One-time **What's New** splash dialog after major updates — **cross-device synced** via Home Assistant options (no accidental backdrop dismiss), also accessible anytime under **System** with a blue unread dot until viewed.
 - **Feedback & Bugs** dialog under **System** with direct links to prefilled GitHub issue templates (`integration_version`, `ha_version`, active `area`) and community forums.

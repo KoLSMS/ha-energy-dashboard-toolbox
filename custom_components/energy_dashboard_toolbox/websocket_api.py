@@ -48,6 +48,7 @@ from .const import (
     CONF_PERIOD_START,
     CONF_SHOW_SENSOR_IDS,
     CONF_WHATS_NEW_SEEN_ID,
+    CONF_UI_STATE,
     CONF_STALE_SCAN_DAYS,
     CONF_STALE_SENSOR_HOURS,
     CONF_STARTUP_REMINDER_ENABLED,
@@ -265,6 +266,7 @@ def _current_options(hass: HomeAssistant) -> dict[str, Any]:
             opts.get(CONF_SHOW_SENSOR_IDS, DEFAULT_SHOW_SENSOR_IDS)
         ),
         CONF_WHATS_NEW_SEEN_ID: str(opts.get(CONF_WHATS_NEW_SEEN_ID) or ""),
+        CONF_UI_STATE: dict(opts.get(CONF_UI_STATE) or {}) if isinstance(opts.get(CONF_UI_STATE), dict) else {},
     }
 
 
@@ -342,6 +344,7 @@ def async_register_websocket_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_tariff_sim_save)
     websocket_api.async_register_command(hass, ws_tariff_sim_delete)
     websocket_api.async_register_command(hass, ws_whats_new_ack)
+    websocket_api.async_register_command(hass, ws_ui_state_save)
     websocket_api.async_register_command(hass, ws_meter_replace_sources)
     websocket_api.async_register_command(hass, ws_meter_replace_preview)
     websocket_api.async_register_command(hass, ws_meter_replace_execute)
@@ -1212,6 +1215,7 @@ async def ws_settings_update(
         CONF_MOOD_RED_THRESHOLD,
         CONF_SHOW_SENSOR_IDS,
     CONF_WHATS_NEW_SEEN_ID,
+    CONF_UI_STATE,
     ):
         if key in msg:
             new_opts[key] = msg[key]
@@ -3136,6 +3140,40 @@ async def ws_whats_new_ack(
     opts[CONF_WHATS_NEW_SEEN_ID] = vid
     hass.config_entries.async_update_entry(entry, options=opts)
     connection.send_result(msg["id"], {CONF_WHATS_NEW_SEEN_ID: vid})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/ui_state_save",
+        vol.Optional("nav_collapsed"): vol.Any(dict, None),
+        vol.Optional("expanded_categories"): vol.Any([str], None),
+    }
+)
+@websocket_api.async_response
+async def ws_ui_state_save(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Persist cross-device UI collapse/expand state (sidebar groups & overview categories)."""
+    entry = _get_entry(hass)
+    if entry is None:
+        connection.send_error(msg["id"], "not_found", "Config entry not found.")
+        return
+    opts = dict(entry.options)
+    cur_state = dict(opts.get(CONF_UI_STATE) or {}) if isinstance(opts.get(CONF_UI_STATE), dict) else {}
+    if msg.get("nav_collapsed") is not None:
+        cur_state["nav_collapsed"] = {
+            str(k): bool(v)
+            for k, v in dict(msg["nav_collapsed"]).items()
+            if str(k) in ("repair", "costs", "system")
+        }
+    if msg.get("expanded_categories") is not None:
+        cur_state["expanded_categories"] = [str(x) for x in msg["expanded_categories"]][:30]
+    opts[CONF_UI_STATE] = cur_state
+    hass.config_entries.async_update_entry(entry, options=opts)
+    connection.send_result(msg["id"], {CONF_UI_STATE: cur_state})
 
 
 @websocket_api.require_admin

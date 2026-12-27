@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.4.0 (2026-12-27)
+
+### Added
+- **Cross-device persisted UI state / Geräteübergreifend gespeicherte Klappzustände:** Both **sidebar groups** (`Repair`, `Costs`, `System`) and **Overview category rows** (`Strombezug`, `Einzelgeräte`, etc.) now persist server-side in Home Assistant options (`ui_state_save`) with instant `localStorage` caching — so desktop, tablet, and mobile app always open exactly how you left them.
+
 ## v1.3.1 (2026-12-27)
 
 ### Improved
