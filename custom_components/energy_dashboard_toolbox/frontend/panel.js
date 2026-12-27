@@ -5748,10 +5748,11 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         ? `<line x1="8" y1="15" x2="16" y2="15" />`
         : `<path d="M8 16s1.5-2 4-2 4 2 4 2" />`;
     const moodSvg = `<svg class="mood-icon" viewBox="0 0 24 24" fill="none" stroke="${moodColor}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /><circle cx="9" cy="9.5" r="0.8" fill="${moodColor}" stroke="none" /><circle cx="15" cy="9.5" r="0.8" fill="${moodColor}" stroke="none" />${moodMouth}</svg>`;
+    const fmtHint = (s) => this._esc(String(s || "").replace(/\s+→$/, "\u00a0→"));
     const hintLinks = [];
     if (anomalyCount > 0) {
       hintLinks.push(
-        `<button class="hint-link-btn" data-goto-cleanup="1">${this._esc(
+        `<button class="hint-link-btn" data-goto-cleanup="1">${fmtHint(
           anomalyCount === 1
             ? t.hintAnomaliesOne
             : t.hintAnomaliesMany.replace("{n}", String(anomalyCount))
@@ -5760,7 +5761,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     }
     if (unlinkedFees.length > 0) {
       hintLinks.push(
-        `<button class="hint-link-btn" data-goto-fees="1">${this._esc(
+        `<button class="hint-link-btn" data-goto-fees="1">${fmtHint(
           unlinkedFees.length === 1
             ? t.hintFeesOne
             : t.hintFeesMany.replace("{n}", String(unlinkedFees.length))
@@ -5769,7 +5770,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     }
     if (overCount > 0) {
       hintLinks.push(
-        `<button class="hint-link-btn" data-goto-ot="1">${this._esc(
+        `<button class="hint-link-btn" data-goto-ot="1">${fmtHint(
           overCount === 1
             ? t.hintOverOne
             : t.hintOverMany.replace("{n}", String(overCount))
@@ -5785,14 +5786,14 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       const label = days < 0
         ? t.hintContractExpired.replace("{type}", etName).replace("{date}", et.valid_to)
         : t.hintContractExpiring.replace("{type}", etName).replace("{d}", String(days));
-      hintLinks.push(`<button class="hint-link-btn" data-goto-tariff-sim="1">${this._esc(label)}</button>`);
+      hintLinks.push(`<button class="hint-link-btn" data-goto-tariff-sim="1">${fmtHint(label)}</button>`);
     }
     const silentSensors = Array.isArray(this._overview?.silent_sensors)
       ? this._overview.silent_sensors
       : [];
     if (silentSensors.length > 0) {
       hintLinks.push(
-        `<a class="hint-link-btn" href="#silent-sensors-box" id="link-silent-sensors" style="text-decoration:none">${this._esc(
+        `<a class="hint-link-btn" href="#silent-sensors-box" id="link-silent-sensors" style="text-decoration:none">${fmtHint(
           silentSensors.length === 1
             ? t.silentHintOne
             : t.silentHintMany.replace("{n}", String(silentSensors.length))
@@ -5835,9 +5836,9 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
             const bal = Number(this._ovElecBill.balance || 0);
             const fmtB = `${Math.abs(bal).toLocaleString(this._hass?.language || "en", { minimumFractionDigits: 0, maximumFractionDigits: 0 })} ${this._ovElecBill.currency || "EUR"}`;
             const lbl = (bal >= 0 ? t.kpiCostCreditShort : t.kpiCostOwedShort).replace("{v}", fmtB);
-            return `<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:4px"><button class="hint-link-btn" data-goto-bill-check="1" style="font-size:12px;font-weight:500;color:${bal >= 0 ? "#4caf50" : "#db4437"};padding:0">${this._esc(lbl)}</button>${bal < 0 ? `<button class="hint-link-btn" data-goto-tariff-sim="1" style="font-size:12px;padding:0">· ${this._esc(t.kpiCostCheckTariffsLink)}</button>` : ""}</div>`;
+            return `<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:4px"><button class="hint-link-btn" data-goto-bill-check="1" style="font-size:12px;font-weight:500;color:${bal >= 0 ? "#4caf50" : "#db4437"};padding:0">${this._esc(lbl)}</button>${bal < 0 ? `<button class="hint-link-btn" data-goto-tariff-sim="1" style="font-size:12px;padding:0">· ${fmtHint(t.kpiCostCheckTariffsLink)}</button>` : ""}</div>`;
           })() : ""}
-          <div class="kpi-link">${this._esc(t.kpiCostMonthLink)}</div>
+          <div class="kpi-link">${fmtHint(t.kpiCostMonthLink)}</div>
         </div>
       </div>
       ${sources.length === 0 ? `
@@ -6058,6 +6059,14 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
   }
 
   _renderSpikeCleaner(t) {
+    const lang = this._hass?.language || "en";
+    const fmtVal = (v, unit) => {
+      const n = Number(v);
+      const numStr = Number.isFinite(n)
+        ? n.toLocaleString(lang, { maximumFractionDigits: 4 })
+        : String(v ?? "");
+      return `${numStr}${unit ? " " + unit : ""}`;
+    };
     const opts = this._overview?.options || {};
     const activeChecks = [];
     if (opts.detect_negative_jumps !== false) activeChecks.push(t.anomalyTypes.negative_jump);
@@ -6157,8 +6166,8 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
                       <td class="mono">${this._esc(this._fmtTs(p.start_ts, p.local_time || p.utc_time))}</td>
                       <td>${this._sensorCell(p.statistic_id)}</td>
                       <td><span class="badge warn">${this._esc(t.anomalyTypes[p.anomaly_type] || p.anomaly_type)}</span></td>
-                      <td class="mono">${this._esc(p.delta_sum)} ${this._esc(p.unit_of_measurement || "")}</td>
-                      <td class="mono">${this._esc(p.adjustment)} ${this._esc(p.unit_of_measurement || "")}</td>
+                      <td class="mono">${this._esc(fmtVal(p.delta_sum, p.unit_of_measurement || ""))}</td>
+                      <td class="mono">${this._esc(fmtVal(p.adjustment, p.unit_of_measurement || ""))}</td>
                     </tr>`;
                 }).join("")}
               </tbody>
@@ -6195,7 +6204,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
                       <td class="mono">${this._esc(this._fmtTs(ig.start_ts, ig.local_time || ""))}</td>
                       <td>${this._sensorCell(ig.statistic_id)}</td>
                       <td><span class="badge muted-b">${this._esc(t.anomalyTypes[ig.anomaly_type] || ig.anomaly_type || "—")}</span></td>
-                      <td class="mono">${ig.delta_sum !== null && ig.delta_sum !== undefined ? `${this._esc(ig.delta_sum)} ${this._esc(ig.unit_of_measurement || "")}` : "—"}</td>
+                      <td class="mono">${ig.delta_sum !== null && ig.delta_sum !== undefined ? this._esc(fmtVal(ig.delta_sum, ig.unit_of_measurement || "")) : "—"}</td>
                     </tr>`;
                   }).join("")}
                 </tbody>
@@ -6594,7 +6603,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">v${this._esc(this._overview?.version || "1.5.3")}</span>
+            <span class="alpha">v${this._esc(this._overview?.version || "1.5.4")}</span>
           </div>
         </div>
       </header>
