@@ -24,18 +24,6 @@
 > All core tools are stable and tested across different Home Assistant setups.  
 > Always create a Home Assistant backup before modifying recorder statistics.
 
-## Video Walkthrough (German)
-
-<p align="center">
-  <a href="https://youtu.be/3_0YYlNZH7E">
-    <img src="docs/screenshots/video_thumbnail.jpg" alt="Watch the Energy Dashboard Toolbox walkthrough on YouTube" width="720" />
-  </a>
-</p>
-
-<p align="center">
-  <em>Quick 2-minute tour covering Overview, Repair tools, Cost Analysis, Tariff Simulator, Payback &amp; PDF Report (German voiceover — the UI switches automatically between English and German).</em>
-</p>
-
 ## Built-in Tools
 
 The panel organizes all tools into the same clear groups you see in the sidebar:
@@ -94,6 +82,18 @@ The panel organizes all tools into the same clear groups you see in the sidebar:
 [![Open your Home Assistant instance and start setting up a new integration.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=energy_dashboard_toolbox)
 
 5. Open **Energy Toolbox** in your sidebar.
+
+## Video Walkthrough (German)
+
+<p align="center">
+  <a href="https://youtu.be/3_0YYlNZH7E">
+    <img src="docs/screenshots/video_thumbnail.jpg" alt="Watch the Energy Dashboard Toolbox walkthrough on YouTube" width="720" />
+  </a>
+</p>
+
+<p align="center">
+  <em>Quick 2-minute tour covering Overview, Repair tools, Cost Analysis, Tariff Simulator, Payback &amp; PDF Report (German voiceover — the UI switches automatically between English and German).</em>
+</p>
 
 ## Screenshots
 
