@@ -24,6 +24,18 @@
 > All core tools are stable and tested across different Home Assistant setups.  
 > Always create a Home Assistant backup before modifying recorder statistics.
 
+## Video Walkthrough (German)
+
+<p align="center">
+  <a href="https://youtu.be/3_0YYlNZH7E">
+    <img src="docs/screenshots/video_thumbnail.jpg" alt="Watch the Energy Dashboard Toolbox walkthrough on YouTube" width="720" />
+  </a>
+</p>
+
+<p align="center">
+  <em>Quick 2-minute tour covering Overview, Repair tools, Cost Analysis, Tariff Simulator, Payback &amp; PDF Report (German voiceover — the UI switches automatically between English and German).</em>
+</p>
+
 ## Built-in Tools
 
 The panel organizes all tools into the same clear groups you see in the sidebar:
