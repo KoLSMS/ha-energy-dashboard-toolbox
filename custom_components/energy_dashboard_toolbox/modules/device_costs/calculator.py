@@ -91,6 +91,58 @@ def _estimate_base_fee_for_dates(
     return round(total, 2)
 
 
+def estimate_native_fixed_costs_for_dates(
+    start_day: date,
+    end_day: date,
+    native_fixed_costs: list[dict[str, Any]],
+    *,
+    resource: str = "electricity",
+    resolve_entity_amount: Any = None,
+) -> float:
+    """Estimate total native HA 2027.1+ fixed costs across [start_day, end_day] inclusive."""
+    if end_day < start_day or not native_fixed_costs:
+        return 0.0
+    total = 0.0
+    for item in native_fixed_costs:
+        if str(item.get("resource") or "") != resource:
+            continue
+        amount: float | None = None
+        if item.get("number_amount") is not None:
+            try:
+                amount = float(item["number_amount"])
+            except (TypeError, ValueError):
+                amount = None
+        elif item.get("entity_amount") and callable(resolve_entity_amount):
+            try:
+                raw = resolve_entity_amount(str(item["entity_amount"]))
+                amount = float(raw) if raw is not None else None
+            except (TypeError, ValueError):
+                amount = None
+        if amount is None or amount <= 0:
+            continue
+        period = str(item.get("period") or "month")
+        cur_y, cur_m = start_day.year, start_day.month
+        while (cur_y, cur_m) <= (end_day.year, end_day.month):
+            days_in_m = monthrange(cur_y, cur_m)[1]
+            m_first = date(cur_y, cur_m, 1)
+            m_last = date(cur_y, cur_m, days_in_m)
+            eff_start = max(start_day, m_first)
+            eff_end = min(end_day, m_last)
+            covered_days = (eff_end - eff_start).days + 1
+            if period == "day":
+                total += amount * covered_days
+            elif period == "year":
+                total += (amount / 12.0) * (covered_days / days_in_m)
+            else:
+                total += amount * (covered_days / days_in_m)
+            if cur_m == 12:
+                cur_y += 1
+                cur_m = 1
+            else:
+                cur_m += 1
+    return round(total, 2)
+
+
 def compute_device_costs(
     *,
     grid_deltas_kwh: dict[float, float],
@@ -101,6 +153,7 @@ def compute_device_costs(
     to_local: Any,
     recorded_grid_cost: float | None = None,
     recorded_base_fee_cost: float | None = None,
+    native_fixed_cost_amount: float = 0.0,
     price_source: str = "none",
     currency: str = "EUR",
     baseline_device_deltas_kwh: dict[str, dict[float, float]] | None = None,
@@ -294,15 +347,32 @@ def compute_device_costs(
         reverse=True,
     )[:5]
 
-    base_fee_cost = (
-        recorded_base_fee_cost
-        if recorded_base_fee_cost is not None and recorded_base_fee_cost > 0
-        else (
-            _estimate_base_fee_for_dates(min_day, max_day, base_fee_configs)
-            if min_day and max_day
-            else 0.0
-        )
+    has_recorded_bf = recorded_base_fee_cost is not None and recorded_base_fee_cost > 0
+    has_native_bf = native_fixed_cost_amount is not None and float(native_fixed_cost_amount) > 0
+    est_toolbox_bf = (
+        _estimate_base_fee_for_dates(min_day, max_day, base_fee_configs)
+        if min_day and max_day
+        else 0.0
     )
+    has_toolbox_bf = est_toolbox_bf > 0
+
+    # Never double-count base fees: prefer recorded sensor > HA native fixed_costs > Toolbox config estimate
+    if has_recorded_bf:
+        base_fee_cost = float(recorded_base_fee_cost)
+        base_fee_source = "recorded_sensor"
+        native_fixed_cost_overlap = has_native_bf
+    elif has_native_bf:
+        base_fee_cost = float(native_fixed_cost_amount)
+        base_fee_source = "ha_native"
+        native_fixed_cost_overlap = has_toolbox_bf
+    elif has_toolbox_bf:
+        base_fee_cost = est_toolbox_bf
+        base_fee_source = "toolbox_config"
+        native_fixed_cost_overlap = False
+    else:
+        base_fee_cost = 0.0
+        base_fee_source = "none"
+        native_fixed_cost_overlap = False
 
     return {
         "currency": currency,
@@ -312,6 +382,8 @@ def compute_device_costs(
         "grid_kwh": round(grid_kwh, 3),
         "grid_cost": round(grid_cost, 2),
         "base_fee_cost": round(base_fee_cost, 2),
+        "base_fee_source": base_fee_source,
+        "native_fixed_cost_overlap": native_fixed_cost_overlap,
         "total_cost": round(grid_cost + base_fee_cost, 2),
         "devices_total_kwh": round(devices_total_kwh, 3),
         "devices_total_cost": round(devices_total_cost, 2),

@@ -73,6 +73,9 @@ const STRINGS = {
     kpiFixLink: "Review & fix →",
     issuesCountOne: "1 issue",
     issuesCountMany: "{n} issues",
+    hintDupBaseFee: "Duplicate base fee detected ({types}) →",
+    dcDupBaseFeeWarn: "Duplicate base fee detected: Home Assistant tracks native fixed costs while a Toolbox/external base fee is also active. Cost Analysis avoids double-counting — please review your base fees so the Energy Dashboard doesn't count them twice.",
+    dcKpiBaseSubNative: "incl. {fee} native HA fixed cost",
     hintAnomaliesOne: "1 issue in statistics →",
     hintAnomaliesMany: "{n} issues in statistics →",
     hintFeesOne: "1 base fee not linked →",
@@ -810,6 +813,9 @@ const STRINGS = {
     kpiFixLink: "Prüfen & beheben →",
     issuesCountOne: "1 Auffälligkeit",
     issuesCountMany: "{n} Auffälligkeiten",
+    hintDupBaseFee: "Doppelte Grundgebühr erkannt ({types}) →",
+    dcDupBaseFeeWarn: "Doppelte Grundgebühr erkannt: Home Assistant erfasst native Grundgebühren und zusätzlich ist eine Toolbox-/externe Grundgebühr aktiv. In der Kostenauswertung wird nichts doppelt gezählt – bitte prüfe deine Grundgebühren, damit im Energiedashboard nichts zweimal berechnet wird.",
+    dcKpiBaseSubNative: "inkl. {fee} nativer HA-Grundgebühr",
     hintAnomaliesOne: "1 Auffälligkeit in Statistiken →",
     hintAnomaliesMany: "{n} Auffälligkeiten in Statistiken →",
     hintFeesOne: "1 Grundgebühr nicht verknüpft →",
@@ -5150,7 +5156,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           <div class="kpi-label">${rep && Number(rep.base_fee_cost) > 0 ? t.dcKpiTotal : t.dcKpiTotalNoBase}</div>
           <div class="kpi-val">${rep ? this._esc(fmtMoney(rep.total_cost)) : "—"}</div>
           ${rep && Number(rep.base_fee_cost) > 0
-            ? `<div class="muted" style="font-size:12px;margin-top:4px">${this._esc(t.dcKpiBaseSub.replace("{fee}", fmtMoney(rep.base_fee_cost)))}</div>`
+            ? `<div class="muted" style="font-size:12px;margin-top:4px">${this._esc((rep.base_fee_source === "ha_native" ? t.dcKpiBaseSubNative : t.dcKpiBaseSub).replace("{fee}", fmtMoney(rep.base_fee_cost)))}</div>`
             : rep ? `<div class="hint-links"><button class="hint-link-btn" data-goto-fees="1">${this._esc(t.dcAddBaseFeeLink)}</button></div>` : ""}
         </div>
         <div class="kpi">
@@ -5209,6 +5215,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           <button class="btn" id="btn-open-report-dc" type="button">${this._esc(t.repBtn)}</button>
         </div>
 
+        ${rep && rep.native_fixed_cost_overlap ? `<div class="note-box" style="margin:0 0 12px;border-left:4px solid #ff9800;background:rgba(255,152,0,0.08)">${this._esc(t.dcDupBaseFeeWarn)}</div>` : ""}
         ${rep ? `<div class="muted" style="font-size:12px;margin:-4px 0 12px">${this._esc(
           rep.price_source === "manual" ? t.dcUsingManual
             : rep.price_source === "profile" ? t.dcUsingProfile
@@ -5773,7 +5780,10 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       ? this._overview.unlinked_base_fees
       : [];
     const overCount = Number(this._overview?.overtracking_summary?.count || 0);
-    const totalHints = issues.length + anomalyCount + unlinkedFees.length + overCount;
+    const dupFees = Array.isArray(this._overview?.duplicate_base_fee_warning)
+      ? this._overview.duplicate_base_fee_warning
+      : [];
+    const totalHints = issues.length + anomalyCount + unlinkedFees.length + overCount + dupFees.length;
     const moodColor = totalHints === 0 ? "#4caf50" : totalHints <= 10 ? "#ff9800" : "#db4437";
     const moodMouth = totalHints === 0
       ? `<path d="M8 14s1.5 2 4 2 4-2 4-2" />`
@@ -5799,6 +5809,12 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
             ? t.hintFeesOne
             : t.hintFeesMany.replace("{n}", String(unlinkedFees.length))
         )}</button>`
+      );
+    }
+    if (dupFees.length > 0) {
+      const dupLabels = dupFees.map((k) => (t.bcTypes && t.bcTypes[k]) || k).join(", ");
+      hintLinks.push(
+        `<button class="hint-link-btn" data-goto-fees="1">${fmtHint(t.hintDupBaseFee.replace("{types}", dupLabels))}</button>`
       );
     }
     if (overCount > 0) {
@@ -6676,7 +6692,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">v${this._esc(this._overview?.version || "1.5.6")}</span>
+            <span class="alpha">v${this._esc(this._overview?.version || "1.6.0-beta.1")}</span>
           </div>
         </div>
       </header>

@@ -652,3 +652,197 @@ def test_data_repair_gaps_scale_and_shift() -> None:
     sh = plan_time_shift(shift_pts, start_ts=t0 + 3600.0, end_ts=t0 + 10800.0, shift_hours=1)
     assert sh["net_adjustment"] == 0.0
     assert sh["hours_count"] == 3
+
+
+def test_extract_source_entries_v1_and_gas_devices() -> None:
+    from custom_components.energy_dashboard_toolbox.core.energy_sources import (
+        extract_source_entries,
+    )
+
+    data = {
+        "energy_sources": [
+            {
+                "type": "grid",
+                "flow_from": [
+                    {
+                        "stat_energy_from": "sensor.grid_in",
+                        "stat_cost": "sensor.grid_in_cost",
+                        "entity_energy_price": "sensor.price",
+                        "number_energy_price": None,
+                    }
+                ],
+                "flow_to": [
+                    {
+                        "stat_energy_to": "sensor.grid_out",
+                        "stat_compensation": "sensor.grid_comp",
+                        "entity_energy_price": None,
+                        "number_energy_price": 0.08,
+                    }
+                ],
+            },
+            {"type": "solar", "stat_energy_from": "sensor.pv"},
+            {"type": "battery", "stat_energy_from": "sensor.bat_out", "stat_energy_to": "sensor.bat_in"},
+            {"type": "gas", "stat_energy_from": "sensor.gas", "stat_cost": "sensor.gas_cost"},
+            {"type": "water", "stat_energy_from": "sensor.water", "stat_cost": None},
+        ],
+        "device_consumption": [{"stat_consumption": "sensor.fridge", "name": "Fridge"}],
+        "device_consumption_water": [{"stat_consumption": "sensor.shower"}],
+        "device_consumption_gas": [{"stat_consumption": "sensor.boiler"}],
+    }
+    entries = extract_source_entries(data)
+    by_cat = {(e["category"], e["statistic_id"]): e for e in entries}
+    assert ("grid_from", "sensor.grid_in") in by_cat
+    assert by_cat[("grid_from", "sensor.grid_in")]["entity_energy_price"] == "sensor.price"
+    assert by_cat[("grid_to", "sensor.grid_out")]["number_energy_price"] == 0.08
+    assert ("solar", "sensor.pv") in by_cat
+    assert ("battery", "sensor.bat_out") in by_cat
+    assert ("battery_to", "sensor.bat_in") in by_cat
+    assert ("gas", "sensor.gas") in by_cat
+    assert ("water", "sensor.water") in by_cat
+    assert ("device_consumption", "sensor.fridge") in by_cat
+    assert ("device_consumption_water", "sensor.shower") in by_cat
+    assert ("device_consumption_gas", "sensor.boiler") in by_cat
+
+
+def test_extract_source_entries_v2_schema_and_ignore_heat() -> None:
+    from custom_components.energy_dashboard_toolbox.core.energy_sources import (
+        extract_native_fixed_costs,
+        extract_source_entries,
+    )
+
+    data = {
+        "sources": [
+            {
+                "resource": "electricity",
+                "type": "meter",
+                "stat_energy_from": "sensor.grid_in",
+                "stat_energy_to": "sensor.grid_out",
+                "stat_cost": "sensor.grid_cost",
+                "entity_energy_price": "sensor.imp_price",
+                "number_energy_price": None,
+                "stat_compensation": "sensor.grid_comp",
+                "entity_energy_price_export": "sensor.exp_price",
+                "number_energy_price_export": 0.075,
+            },
+            {"resource": "electricity", "type": "production", "stat_energy_from": "sensor.pv"},
+            {"resource": "electricity", "type": "home", "stat_energy_to": "sensor.whole_home"},
+            {
+                "resource": "electricity",
+                "type": "storage",
+                "stat_energy_from_grid": "sensor.bat_from_grid",
+                "stat_energy_from_solar": "sensor.bat_from_solar",
+                "stat_energy_to_home": "sensor.bat_to_home",
+                "stat_energy_to_grid": "sensor.bat_to_grid",
+                "stat_soc": "sensor.bat_soc",
+            },
+            {"resource": "gas", "type": "meter", "stat_energy_from": "sensor.gas", "stat_cost": "sensor.gas_cost"},
+            {"resource": "water", "type": "meter", "stat_energy_from": "sensor.water", "stat_cost": None},
+            {"resource": "heat", "type": "meter", "stat_energy_from": "sensor.heat", "stat_cost": "sensor.heat_cost"},
+        ],
+        "devices": [
+            {"resource": "electricity", "stat_consumption": "sensor.washer", "name": "Washer"},
+            {"resource": "water", "stat_consumption": "sensor.garden"},
+            {"resource": "gas", "stat_consumption": "sensor.stove"},
+            {"resource": "heat", "stat_consumption": "sensor.radiator"},
+        ],
+        "fixed_costs": [
+            {"id": "fc1", "resource": "electricity", "name": "Grid fee", "number_amount": 15.0, "entity_amount": None, "period": "month"},
+            {"id": "fc2", "resource": "heat", "name": "District heat", "number_amount": 40.0, "entity_amount": None, "period": "month"},
+        ],
+    }
+
+    entries = extract_source_entries(data)
+    by_cat = {(e["category"], e["statistic_id"]): e for e in entries}
+    assert by_cat[("grid_from", "sensor.grid_in")]["entity_energy_price"] == "sensor.imp_price"
+    assert by_cat[("grid_to", "sensor.grid_out")]["entity_energy_price"] == "sensor.exp_price"
+    assert by_cat[("grid_to", "sensor.grid_out")]["number_energy_price"] == 0.075
+    assert ("solar", "sensor.pv") in by_cat
+    assert ("battery", "sensor.bat_from_grid") in by_cat
+    assert ("battery", "sensor.bat_from_solar") in by_cat
+    assert ("battery_to", "sensor.bat_to_home") in by_cat
+    assert ("battery_to", "sensor.bat_to_grid") in by_cat
+    assert ("device_consumption", "sensor.washer") in by_cat
+    assert ("device_consumption_water", "sensor.garden") in by_cat
+    assert ("device_consumption_gas", "sensor.stove") in by_cat
+    # Ignored entries: heat + whole-home meter
+    all_ids = {e["statistic_id"] for e in entries}
+    assert "sensor.heat" not in all_ids
+    assert "sensor.radiator" not in all_ids
+    assert "sensor.whole_home" not in all_ids
+
+    fixed = extract_native_fixed_costs(data)
+    assert len(fixed) == 1
+    assert fixed[0]["id"] == "fc1"
+    assert fixed[0]["resource"] == "electricity"
+
+
+def test_native_fixed_costs_estimation_and_no_double_counting() -> None:
+    from custom_components.energy_dashboard_toolbox.modules.device_costs.calculator import (
+        estimate_native_fixed_costs_for_dates,
+    )
+
+    fcs = [
+        {"resource": "electricity", "number_amount": 15.0, "entity_amount": None, "period": "month"},
+        {"resource": "electricity", "number_amount": None, "entity_amount": "sensor.daily_fee", "period": "day"},
+        {"resource": "electricity", "number_amount": 120.0, "entity_amount": None, "period": "year"},
+    ]
+    # Full 31-day January: 15 (month) + 31*1 (day) + 10 (year/12) = 56.00
+    est = estimate_native_fixed_costs_for_dates(
+        date(2027, 1, 1),
+        date(2027, 1, 31),
+        fcs,
+        resource="electricity",
+        resolve_entity_amount=lambda eid: 1.0 if eid == "sensor.daily_fee" else None,
+    )
+    assert est == 56.0
+
+    t0 = datetime(2027, 1, 5, 10, 0, tzinfo=timezone.utc).timestamp()
+    toolbox_cfg = [
+        {"energy_type": "electricity", "periods": [{"start": "2026-01-01", "end": None, "fee": 12.0, "billing_cycle": "monthly"}]}
+    ]
+
+    # Case 1: Only native HA fixed cost -> included in total_cost, no overlap warning
+    r1 = compute_device_costs(
+        grid_deltas_kwh={t0: 10.0},
+        device_deltas_kwh={},
+        price_periods=[],
+        flat_price=0.30,
+        base_fee_configs=[],
+        to_local=lambda dt: dt,
+        native_fixed_cost_amount=15.0,
+    )
+    assert r1["base_fee_source"] == "ha_native"
+    assert r1["native_fixed_cost_overlap"] is False
+    assert r1["base_fee_cost"] == 15.0
+    assert r1["total_cost"] == 18.0
+
+    # Case 2: Native + Toolbox config -> native used, NO double-counting, overlap flagged
+    r2 = compute_device_costs(
+        grid_deltas_kwh={t0: 10.0},
+        device_deltas_kwh={},
+        price_periods=[],
+        flat_price=0.30,
+        base_fee_configs=toolbox_cfg,
+        to_local=lambda dt: dt,
+        native_fixed_cost_amount=15.0,
+    )
+    assert r2["base_fee_source"] == "ha_native"
+    assert r2["native_fixed_cost_overlap"] is True
+    assert r2["base_fee_cost"] == 15.0
+    assert r2["total_cost"] == 18.0
+
+    # Case 3: Recorded external/Toolbox sensor + Native -> recorded sensor used, NO double-counting, overlap flagged
+    r3 = compute_device_costs(
+        grid_deltas_kwh={t0: 10.0},
+        device_deltas_kwh={},
+        price_periods=[],
+        flat_price=0.30,
+        base_fee_configs=toolbox_cfg,
+        to_local=lambda dt: dt,
+        recorded_base_fee_cost=12.0,
+        native_fixed_cost_amount=15.0,
+    )
+    assert r3["base_fee_source"] == "recorded_sensor"
+    assert r3["native_fixed_cost_overlap"] is True
+    assert r3["base_fee_cost"] == 12.0
+    assert r3["total_cost"] == 15.0

@@ -94,6 +94,7 @@ from .core.backup import (
 from .core.energy_sources import (
     async_get_energy_dashboard_data,
     async_get_energy_dashboard_statistic_ids,
+    extract_native_fixed_costs,
     extract_source_entries,
 )
 from .core.health import async_run_health_check
@@ -128,6 +129,7 @@ from .modules.data_repair.tools import (
 )
 from .modules.device_costs.calculator import (
     compute_device_costs,
+    estimate_native_fixed_costs_for_dates,
     sum_net_deltas,
     unit_to_kwh,
 )
@@ -389,10 +391,12 @@ async def ws_overview(
         item for item in (entry.options.get(CONF_BASE_FEES) or []) if isinstance(item, dict)
     ] if entry else []
     entity_map = hass.data.get(DOMAIN, {}).get("base_fee_entity_map", {})
+    ed_data = await async_get_energy_dashboard_data(hass)
+    ed_sources = extract_source_entries(ed_data)
+    native_fixed_costs = extract_native_fixed_costs(ed_data)
+    native_fc_resources = {str(item.get("resource") or "") for item in native_fixed_costs}
     unlinked_fees: list[str] = []
     if raw_fees:
-        ed_data = await async_get_energy_dashboard_data(hass)
-        ed_sources = extract_source_entries(ed_data)
         ed_stat_ids = {s["statistic_id"] for s in ed_sources}
         ed_cost_ids = {s.get("cost_statistic_id") for s in ed_sources if s.get("cost_statistic_id")}
         for cfg in raw_fees:
@@ -402,6 +406,20 @@ async def ws_overview(
             c_id = e_map.get("cost_entity_id")
             if not (e_id and c_id and e_id in ed_stat_ids and c_id in ed_cost_ids):
                 unlinked_fees.append(str(cfg.get("name") or fid))
+
+    # Detect potential double-counting between HA 2027.1 native fixed_costs and Toolbox/external base fees
+    duplicate_bf_resources: set[str] = set()
+    if native_fc_resources:
+        for cfg in raw_fees:
+            et = str(cfg.get("energy_type") or "")
+            if et in native_fc_resources:
+                duplicate_bf_resources.add(et)
+        for s in ed_sources:
+            if _is_base_fee_source(s.get("statistic_id"), s.get("cost_statistic_id")):
+                cat = str(s.get("category") or "")
+                res_key = "electricity" if cat in ("grid_from", "grid_to") else cat
+                if res_key in native_fc_resources:
+                    duplicate_bf_resources.add(res_key)
 
     over_scan = await hass.async_add_executor_job(_load_last_scan, _overtracking_path(hass))
     over_count = len(over_scan.get("items") or []) if over_scan else 0
@@ -433,16 +451,19 @@ async def ws_overview(
                 ),
             },
             "unlinked_base_fees": unlinked_fees,
+            "native_fixed_costs": native_fixed_costs,
+            "has_native_fixed_costs": bool(native_fixed_costs),
+            "duplicate_base_fee_warning": sorted(duplicate_bf_resources),
             "expiring_tariffs": _find_expiring_tariffs((entry.options.get(CONF_SIM_TARIFFS) or []) if entry else []),
             "silent_sensors": await _check_silent_sensors(
                 hass,
-                extract_source_entries(await async_get_energy_dashboard_data(hass)),
+                ed_sources,
                 int(options.get(CONF_STALE_SENSOR_HOURS, DEFAULT_STALE_SENSOR_HOURS)),
             ),
             "onboarding": {
                 "has_energy_sources": len(health.get("sources") or []) > 0,
                 "has_scan": scanned_at is not None,
-                "has_base_fee": bool(raw_fees) or any(
+                "has_base_fee": bool(raw_fees) or bool(native_fixed_costs) or any(
                     _is_base_fee_source(s.get("statistic_id"), s.get("cost_statistic_id"))
                     for s in (health.get("sources") or [])
                 ),
@@ -2390,6 +2411,38 @@ async def ws_device_costs_report(
                 ts: unit_to_kwh(val, s.unit_of_measurement) for ts, val in braw.items()
             }
 
+    native_fixed_costs = extract_native_fixed_costs(ed_data)
+    native_fixed_cost_amount = 0.0
+    if native_fixed_costs:
+        def _resolve_fc_entity(ent_id: str) -> float | None:
+            st = hass.states.get(ent_id)
+            if st is None:
+                return None
+            try:
+                return float(st.state)
+            except (TypeError, ValueError):
+                return None
+
+        fc_days = [
+            dt_util.as_local(datetime.fromtimestamp(ts, tz=timezone.utc)).date()
+            for ts in grid_deltas_kwh
+        ]
+        if start_dt is not None:
+            fc_start = dt_util.as_local(start_dt).date()
+            fc_end = dt_util.as_local(end_dt - timedelta(seconds=1)).date()
+        elif fc_days:
+            fc_start, fc_end = min(fc_days), max(fc_days)
+        else:
+            fc_start = fc_end = None
+        if fc_start is not None and fc_end is not None and fc_end >= fc_start:
+            native_fixed_cost_amount = estimate_native_fixed_costs_for_dates(
+                fc_start,
+                fc_end,
+                native_fixed_costs,
+                resource="electricity",
+                resolve_entity_amount=_resolve_fc_entity,
+            )
+
     report = compute_device_costs(
         grid_deltas_kwh=grid_deltas_kwh,
         device_deltas_kwh=dev_deltas_kwh,
@@ -2399,6 +2452,7 @@ async def ws_device_costs_report(
         to_local=dt_util.as_local,
         recorded_grid_cost=recorded_grid_cost,
         recorded_base_fee_cost=recorded_base_fee_cost,
+        native_fixed_cost_amount=native_fixed_cost_amount,
         price_source=price_source,
         currency=hass.config.currency or "EUR",
         baseline_device_deltas_kwh=baseline_dev_deltas_kwh or None,
