@@ -696,7 +696,9 @@ def test_extract_source_entries_v1_and_gas_devices() -> None:
     assert by_cat[("grid_to", "sensor.grid_out")]["number_energy_price"] == 0.08
     assert ("solar", "sensor.pv") in by_cat
     assert ("battery", "sensor.bat_out") in by_cat
-    assert ("battery_to", "sensor.bat_in") in by_cat
+    assert by_cat[("battery", "sensor.bat_out")]["direction"] == "discharge"
+    assert ("battery", "sensor.bat_in") in by_cat
+    assert by_cat[("battery", "sensor.bat_in")]["direction"] == "charge"
     assert ("gas", "sensor.gas") in by_cat
     assert ("water", "sensor.water") in by_cat
     assert ("device_consumption", "sensor.fridge") in by_cat
@@ -758,9 +760,13 @@ def test_extract_source_entries_v2_schema_and_ignore_heat() -> None:
     assert by_cat[("grid_to", "sensor.grid_out")]["number_energy_price"] == 0.075
     assert ("solar", "sensor.pv") in by_cat
     assert ("battery", "sensor.bat_from_grid") in by_cat
+    assert by_cat[("battery", "sensor.bat_from_grid")]["direction"] == "charge"
     assert ("battery", "sensor.bat_from_solar") in by_cat
-    assert ("battery_to", "sensor.bat_to_home") in by_cat
-    assert ("battery_to", "sensor.bat_to_grid") in by_cat
+    assert by_cat[("battery", "sensor.bat_from_solar")]["direction"] == "charge"
+    assert ("battery", "sensor.bat_to_home") in by_cat
+    assert by_cat[("battery", "sensor.bat_to_home")]["direction"] == "discharge"
+    assert ("battery", "sensor.bat_to_grid") in by_cat
+    assert by_cat[("battery", "sensor.bat_to_grid")]["direction"] == "discharge"
     assert ("device_consumption", "sensor.washer") in by_cat
     assert ("device_consumption_water", "sensor.garden") in by_cat
     assert ("device_consumption_gas", "sensor.stove") in by_cat

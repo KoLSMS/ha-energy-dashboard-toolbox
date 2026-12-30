@@ -25,8 +25,12 @@ _DEVICE_RESOURCE_TO_CATEGORY = {
     "water": "device_consumption_water",
     "gas": "device_consumption_gas",
 }
-_BATTERY_IN_KEYS = ("stat_energy_from", "stat_energy_from_grid", "stat_energy_from_solar")
-_BATTERY_OUT_KEYS = ("stat_energy_to", "stat_energy_to_home", "stat_energy_to_grid")
+# From Home Assistant's battery perspective:
+# - `stat_energy_to` = energy flowing INTO the battery (charge)
+# - `stat_energy_from` = energy flowing OUT of the battery (discharge)
+# - Directional v2 keys: `from_grid`/`from_solar` = charge, `to_home`/`to_grid` = discharge
+_BATTERY_CHARGE_KEYS = ("stat_energy_to", "stat_energy_from_grid", "stat_energy_from_solar")
+_BATTERY_DISCHARGE_KEYS = ("stat_energy_from", "stat_energy_to_home", "stat_energy_to_grid")
 
 
 async def async_get_energy_dashboard_data(hass: HomeAssistant) -> dict[str, Any]:
@@ -43,10 +47,10 @@ async def async_get_energy_dashboard_data(hass: HomeAssistant) -> dict[str, Any]
 
 def _append_unique(
     entries: list[dict[str, Any]],
-    seen: set[tuple[str, str]],
+    seen: set[tuple[str, str, str]],
     entry: dict[str, Any],
 ) -> None:
-    key = (str(entry["category"]), str(entry["statistic_id"]))
+    key = (str(entry["category"]), str(entry["statistic_id"]), str(entry.get("direction") or ""))
     if key in seen:
         return
     seen.add(key)
@@ -56,7 +60,7 @@ def _append_unique(
 def _extract_v2_source(
     source: dict[str, Any],
     entries: list[dict[str, Any]],
-    seen: set[tuple[str, str]],
+    seen: set[tuple[str, str, str]],
 ) -> None:
     """Extract normalized entries from a storage v2 (HA >= 2027.1) source object."""
     resource = str(source.get("resource") or "")
@@ -117,26 +121,28 @@ def _extract_v2_source(
                     },
                 )
         elif source_type == "storage":
-            for key in _BATTERY_IN_KEYS:
+            for key in _BATTERY_CHARGE_KEYS:
                 if stat := source.get(key):
                     _append_unique(
                         entries,
                         seen,
                         {
                             "category": "battery",
+                            "direction": "charge",
                             "statistic_id": str(stat),
                             "cost_statistic_id": None,
                             "entity_energy_price": None,
                             "number_energy_price": None,
                         },
                     )
-            for key in _BATTERY_OUT_KEYS:
+            for key in _BATTERY_DISCHARGE_KEYS:
                 if stat := source.get(key):
                     _append_unique(
                         entries,
                         seen,
                         {
-                            "category": "battery_to",
+                            "category": "battery",
+                            "direction": "discharge",
                             "statistic_id": str(stat),
                             "cost_statistic_id": None,
                             "entity_energy_price": None,
@@ -163,7 +169,7 @@ def _extract_v2_source(
 def _extract_v1_source(
     source: dict[str, Any],
     entries: list[dict[str, Any]],
-    seen: set[tuple[str, str]],
+    seen: set[tuple[str, str, str]],
 ) -> None:
     """Extract normalized entries from a legacy storage v1 (HA <= 2026.12) source object."""
     source_type = str(source.get("type", "unknown"))
@@ -214,6 +220,33 @@ def _extract_v1_source(
                         "number_energy_price": source.get("number_energy_price"),
                     },
                 )
+    elif source_type == "battery":
+        if stat := source.get("stat_energy_to"):
+            _append_unique(
+                entries,
+                seen,
+                {
+                    "category": "battery",
+                    "direction": "charge",
+                    "statistic_id": str(stat),
+                    "cost_statistic_id": None,
+                    "entity_energy_price": None,
+                    "number_energy_price": None,
+                },
+            )
+        if stat := source.get("stat_energy_from"):
+            _append_unique(
+                entries,
+                seen,
+                {
+                    "category": "battery",
+                    "direction": "discharge",
+                    "statistic_id": str(stat),
+                    "cost_statistic_id": None,
+                    "entity_energy_price": None,
+                    "number_energy_price": None,
+                },
+            )
     else:
         if stat := source.get("stat_energy_from"):
             _append_unique(
@@ -244,7 +277,7 @@ def _extract_v1_source(
 def extract_source_entries(data: dict[str, Any]) -> list[dict[str, Any]]:
     """Return normalized list of energy/cost entries from v1 or v2 Energy Dashboard config."""
     entries: list[dict[str, Any]] = []
-    seen: set[tuple[str, str]] = set()
+    seen: set[tuple[str, str, str]] = set()
 
     # Prefer v2 `sources` when present; fall back to v1 `energy_sources`
     raw_sources = data.get("sources") if "sources" in data else data.get("energy_sources")

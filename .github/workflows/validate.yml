@@ -51,4 +51,18 @@ jobs:
         with:
           python-version: "3.14"
       - run: pip install pytest homeassistant
+      - run: python -c "import homeassistant.const as c; print('Testing against Home Assistant', c.__version__)"
+      - run: python -m pytest tests
+
+  test-ha-beta:
+    name: Unit tests (HA Beta / pre-release)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+      - run: pip install pytest && pip install --pre --upgrade homeassistant
+      - run: python -c "import homeassistant.const as c; print('Testing against Home Assistant Beta', c.__version__)"
       - run: python -m pytest tests

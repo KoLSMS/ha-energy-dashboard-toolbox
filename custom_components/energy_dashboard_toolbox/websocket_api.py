@@ -286,6 +286,36 @@ def _backup_storage_bytes(backup_dir: Path) -> int:
     return total
 
 
+def _resolve_native_fixed_cost(
+    hass: HomeAssistant,
+    ed_data: dict[str, Any],
+    start_day: date,
+    end_day: date,
+    resource: str,
+) -> float:
+    """Estimate native HA 2027.1+ fixed costs for a resource and date window."""
+    native_fixed_costs = extract_native_fixed_costs(ed_data)
+    if not native_fixed_costs or end_day < start_day:
+        return 0.0
+
+    def _resolve_fc_entity(ent_id: str) -> float | None:
+        st = hass.states.get(ent_id)
+        if st is None:
+            return None
+        try:
+            return float(st.state)
+        except (TypeError, ValueError):
+            return None
+
+    return estimate_native_fixed_costs_for_dates(
+        start_day,
+        end_day,
+        native_fixed_costs,
+        resource=resource,
+        resolve_entity_amount=_resolve_fc_entity,
+    )
+
+
 def _is_base_fee_source(stat_id: str | None, cost_id: str | None = None) -> bool:
     """Return True if a statistic looks like a virtual 0-consumption base fee sensor."""
     combined = f"{stat_id or ''} {cost_id or ''}".lower()
@@ -2411,37 +2441,22 @@ async def ws_device_costs_report(
                 ts: unit_to_kwh(val, s.unit_of_measurement) for ts, val in braw.items()
             }
 
-    native_fixed_costs = extract_native_fixed_costs(ed_data)
     native_fixed_cost_amount = 0.0
-    if native_fixed_costs:
-        def _resolve_fc_entity(ent_id: str) -> float | None:
-            st = hass.states.get(ent_id)
-            if st is None:
-                return None
-            try:
-                return float(st.state)
-            except (TypeError, ValueError):
-                return None
-
-        fc_days = [
-            dt_util.as_local(datetime.fromtimestamp(ts, tz=timezone.utc)).date()
-            for ts in grid_deltas_kwh
-        ]
-        if start_dt is not None:
-            fc_start = dt_util.as_local(start_dt).date()
-            fc_end = dt_util.as_local(end_dt - timedelta(seconds=1)).date()
-        elif fc_days:
-            fc_start, fc_end = min(fc_days), max(fc_days)
-        else:
-            fc_start = fc_end = None
-        if fc_start is not None and fc_end is not None and fc_end >= fc_start:
-            native_fixed_cost_amount = estimate_native_fixed_costs_for_dates(
-                fc_start,
-                fc_end,
-                native_fixed_costs,
-                resource="electricity",
-                resolve_entity_amount=_resolve_fc_entity,
-            )
+    fc_days = [
+        dt_util.as_local(datetime.fromtimestamp(ts, tz=timezone.utc)).date()
+        for ts in grid_deltas_kwh
+    ]
+    if start_dt is not None:
+        fc_start = dt_util.as_local(start_dt).date()
+        fc_end = dt_util.as_local(end_dt - timedelta(seconds=1)).date()
+    elif fc_days:
+        fc_start, fc_end = min(fc_days), max(fc_days)
+    else:
+        fc_start = fc_end = None
+    if fc_start is not None and fc_end is not None and fc_end >= fc_start:
+        native_fixed_cost_amount = _resolve_native_fixed_cost(
+            hass, ed_data, fc_start, fc_end, "electricity"
+        )
 
     report = compute_device_costs(
         grid_deltas_kwh=grid_deltas_kwh,
@@ -2932,11 +2947,14 @@ async def _compute_bill_check_payload(
 
     fee_configs = [item for item in (opts.get(CONF_BASE_FEES) or []) if isinstance(item, dict)]
     estimated_bf = estimate_base_fee_for_type(start_day, end_day, energy_type, fee_configs)
+    native_bf = _resolve_native_fixed_cost(hass, ed_data, start_day, end_day, energy_type)
     if recorded_bf > 0:
         # Scale external recorded base fee to the full billing period if still ongoing
         period_days = max(1, (end_day - start_day).days + 1)
         elapsed_days = max(1, min(period_days, (today - start_day).days + 1)) if today >= start_day else 1
         ha_base_fee_cost = recorded_bf if today >= end_day else (recorded_bf * period_days / elapsed_days)
+    elif native_bf > 0:
+        ha_base_fee_cost = native_bf
     else:
         ha_base_fee_cost = estimated_bf
 
@@ -3909,13 +3927,31 @@ async def ws_energy_report(
         u_cur = max(0.0, _window_sum(meta["sources"], min_ts, max_ts, et))
         c_cur = max(0.0, _window_sum(meta["costs"], min_ts, max_ts, None))
         rec_bf_cur = max(0.0, _window_sum(meta["fees"], min_ts, max_ts, None))
-        bf_cur = rec_bf_cur if rec_bf_cur > 0 else estimate_base_fee_for_type(cur_sd, cur_ed, et, fee_configs)
+        native_bf_cur = _resolve_native_fixed_cost(hass, ed_data, cur_sd, cur_ed, et)
+        bf_cur = (
+            rec_bf_cur
+            if rec_bf_cur > 0
+            else (
+                native_bf_cur
+                if native_bf_cur > 0
+                else estimate_base_fee_for_type(cur_sd, cur_ed, et, fee_configs)
+            )
+        )
         tot_cur = c_cur + bf_cur
 
         u_prev = max(0.0, _window_sum(meta["sources"], pmin_ts, pmax_ts, et))
         c_prev = max(0.0, _window_sum(meta["costs"], pmin_ts, pmax_ts, None))
         rec_bf_prev = max(0.0, _window_sum(meta["fees"], pmin_ts, pmax_ts, None))
-        bf_prev = rec_bf_prev if rec_bf_prev > 0 else estimate_base_fee_for_type(prev_sd, prev_ed, et, fee_configs)
+        native_bf_prev = _resolve_native_fixed_cost(hass, ed_data, prev_sd, prev_ed, et)
+        bf_prev = (
+            rec_bf_prev
+            if rec_bf_prev > 0
+            else (
+                native_bf_prev
+                if native_bf_prev > 0
+                else estimate_base_fee_for_type(prev_sd, prev_ed, et, fee_configs)
+            )
+        )
         tot_prev = c_prev + bf_prev
 
         cur_days, _ = _window_coverage(meta["sources"], min_ts, max_ts)
@@ -4294,8 +4330,20 @@ async def _build_payback_payload(hass: HomeAssistant) -> dict[str, Any]:
     solar_ids = sorted({str(e["statistic_id"]) for e in entries if e["category"] == "solar"})
     grid_to_ids = sorted({str(e["statistic_id"]) for e in entries if e["category"] == "grid_to"})
     grid_from_ids = sorted({str(e["statistic_id"]) for e in grid_entries})
-    battery_in_ids = sorted({str(e["statistic_id"]) for e in entries if e["category"] == "battery" and e.get("subtype") != "to"})
-    battery_out_ids = sorted({str(e["statistic_id"]) for e in entries if e["category"] == "battery" and e.get("subtype") == "to"})
+    battery_in_ids = sorted(
+        {
+            str(e["statistic_id"])
+            for e in entries
+            if e["category"] == "battery" and e.get("direction") == "charge"
+        }
+    )
+    battery_out_ids = sorted(
+        {
+            str(e["statistic_id"])
+            for e in entries
+            if e["category"] == "battery" and e.get("direction") == "discharge"
+        }
+    )
     device_ids = sorted({str(e["statistic_id"]) for e in entries if e["category"] == "device_consumption"})
     cost_ids = sorted(
         {
