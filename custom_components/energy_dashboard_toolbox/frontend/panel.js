@@ -634,6 +634,8 @@ const STRINGS = {
       last_30_days: "Last 30 days",
       last_12_months: "Last 12 months",
     },
+    hintContractExpiringToday: "{type} contract ends today →",
+    hintContractExpiringOne: "{type} contract ends in 1 day →",
     hintContractExpiring: "{type} contract ends in {d} days →",
     hintContractExpired: "{type} contract expired ({date}) →",
     dcUsingProfile: "Using your unit prices from Historic Costs.",
@@ -1374,6 +1376,8 @@ const STRINGS = {
       last_30_days: "Letzte 30 Tage",
       last_12_months: "Letzte 12 Monate",
     },
+    hintContractExpiringToday: "{type}-Vertrag läuft heute aus →",
+    hintContractExpiringOne: "{type}-Vertrag läuft in 1 Tag aus →",
     hintContractExpiring: "{type}-Vertrag läuft in {d} Tagen aus →",
     hintContractExpired: "{type}-Vertrag abgelaufen ({date}) →",
     dcUsingProfile: "Verwendet automatisch deine Arbeitspreise aus „Historische Kosten“.",
@@ -5834,7 +5838,11 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       const days = Number(et.days_left);
       const label = days < 0
         ? t.hintContractExpired.replace("{type}", etName).replace("{date}", et.valid_to)
-        : t.hintContractExpiring.replace("{type}", etName).replace("{d}", String(days));
+        : days === 0
+          ? t.hintContractExpiringToday.replace("{type}", etName)
+          : days === 1
+            ? t.hintContractExpiringOne.replace("{type}", etName)
+            : t.hintContractExpiring.replace("{type}", etName).replace("{d}", String(days));
       hintLinks.push(`<button class="hint-link-btn" data-goto-tariff-sim="1">${fmtHint(label)}</button>`);
     }
     const silentSensors = Array.isArray(this._overview?.silent_sensors)
@@ -6692,7 +6700,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">v${this._esc(this._overview?.version || "1.6.0-beta.1")}</span>
+            <span class="alpha">v${this._esc(this._overview?.version || "1.6.0-beta.2")}</span>
           </div>
         </div>
       </header>
