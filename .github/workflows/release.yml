@@ -2,7 +2,11 @@ name: Release Asset
 
 on:
   release:
-    types: [published, prereleased]
+    types: [published]
+
+concurrency:
+  group: release-asset-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
 
 permissions:
   contents: write

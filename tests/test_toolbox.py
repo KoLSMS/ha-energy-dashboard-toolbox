@@ -852,3 +852,53 @@ def test_native_fixed_costs_estimation_and_no_double_counting() -> None:
     assert r3["native_fixed_cost_overlap"] is True
     assert r3["base_fee_cost"] == 12.0
     assert r3["total_cost"] == 15.0
+
+
+def test_v1_flat_grid_export_no_import_price_leak_and_battery_dirs() -> None:
+    from custom_components.energy_dashboard_toolbox.core.energy_sources import (
+        extract_source_entries,
+    )
+
+    data = {
+        "energy_sources": [
+            {
+                "type": "grid",
+                "stat_energy_from": "sensor.grid_in",
+                "stat_energy_to": "sensor.grid_out",
+                "stat_cost": "sensor.grid_cost",
+                "stat_compensation": "sensor.grid_comp",
+                "entity_energy_price": "sensor.import_price",
+                "number_energy_price": 0.35,
+            },
+            {
+                "type": "grid",
+                "stat_energy_from": "sensor.grid_in_2",
+                "stat_energy_to": "sensor.grid_out_2",
+                "entity_energy_price": "sensor.import_price_2",
+                "number_energy_price": 0.32,
+                "entity_energy_price_export": "sensor.export_price_2",
+                "number_energy_price_export": 0.08,
+            },
+            {
+                "type": "battery",
+                "stat_energy_from_grid": "sensor.v1_bat_from_grid",
+                "stat_energy_from_solar": "sensor.v1_bat_from_solar",
+                "stat_energy_to_home": "sensor.v1_bat_to_home",
+                "stat_energy_to_grid": "sensor.v1_bat_to_grid",
+            },
+        ]
+    }
+    entries = extract_source_entries(data)
+    by_cat = {(e["category"], e["statistic_id"]): e for e in entries}
+    # Flat v1 grid MUST NOT leak import prices onto grid_to when export keys are absent
+    assert by_cat[("grid_from", "sensor.grid_in")]["number_energy_price"] == 0.35
+    assert by_cat[("grid_to", "sensor.grid_out")]["entity_energy_price"] is None
+    assert by_cat[("grid_to", "sensor.grid_out")]["number_energy_price"] is None
+    # Explicit *_export keys in flat v1 grid ARE preserved
+    assert by_cat[("grid_to", "sensor.grid_out_2")]["entity_energy_price"] == "sensor.export_price_2"
+    assert by_cat[("grid_to", "sensor.grid_out_2")]["number_energy_price"] == 0.08
+    # Directional battery keys work even in v1/mixed dicts
+    assert by_cat[("battery", "sensor.v1_bat_from_grid")]["direction"] == "charge"
+    assert by_cat[("battery", "sensor.v1_bat_from_solar")]["direction"] == "charge"
+    assert by_cat[("battery", "sensor.v1_bat_to_home")]["direction"] == "discharge"
+    assert by_cat[("battery", "sensor.v1_bat_to_grid")]["direction"] == "discharge"

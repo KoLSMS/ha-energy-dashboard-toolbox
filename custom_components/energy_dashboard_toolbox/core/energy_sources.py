@@ -203,12 +203,29 @@ def _extract_v1_source(
                         "number_energy_price": flow.get("number_energy_price"),
                     },
                 )
-        # Legacy flat grid schema support
+        # Legacy flat grid schema support (never leak import price onto grid_to)
+        has_import = bool(source.get("stat_energy_from"))
         for key, cost_key, cat in (
             ("stat_energy_from", "stat_cost", "grid_from"),
             ("stat_energy_to", "stat_compensation", "grid_to"),
         ):
             if stat := source.get(key):
+                if cat == "grid_to":
+                    if "entity_energy_price_export" in source:
+                        ent_price = source.get("entity_energy_price_export") or None
+                    elif not has_import:
+                        ent_price = source.get("entity_energy_price") or None
+                    else:
+                        ent_price = None
+                    if "number_energy_price_export" in source:
+                        num_price = source.get("number_energy_price_export")
+                    elif not has_import:
+                        num_price = source.get("number_energy_price")
+                    else:
+                        num_price = None
+                else:
+                    ent_price = source.get("entity_energy_price") or None
+                    num_price = source.get("number_energy_price")
                 _append_unique(
                     entries,
                     seen,
@@ -216,37 +233,39 @@ def _extract_v1_source(
                         "category": cat,
                         "statistic_id": str(stat),
                         "cost_statistic_id": source.get(cost_key) or None,
-                        "entity_energy_price": source.get("entity_energy_price") or None,
-                        "number_energy_price": source.get("number_energy_price"),
+                        "entity_energy_price": ent_price,
+                        "number_energy_price": num_price,
                     },
                 )
     elif source_type == "battery":
-        if stat := source.get("stat_energy_to"):
-            _append_unique(
-                entries,
-                seen,
-                {
-                    "category": "battery",
-                    "direction": "charge",
-                    "statistic_id": str(stat),
-                    "cost_statistic_id": None,
-                    "entity_energy_price": None,
-                    "number_energy_price": None,
-                },
-            )
-        if stat := source.get("stat_energy_from"):
-            _append_unique(
-                entries,
-                seen,
-                {
-                    "category": "battery",
-                    "direction": "discharge",
-                    "statistic_id": str(stat),
-                    "cost_statistic_id": None,
-                    "entity_energy_price": None,
-                    "number_energy_price": None,
-                },
-            )
+        for key in _BATTERY_CHARGE_KEYS:
+            if stat := source.get(key):
+                _append_unique(
+                    entries,
+                    seen,
+                    {
+                        "category": "battery",
+                        "direction": "charge",
+                        "statistic_id": str(stat),
+                        "cost_statistic_id": None,
+                        "entity_energy_price": None,
+                        "number_energy_price": None,
+                    },
+                )
+        for key in _BATTERY_DISCHARGE_KEYS:
+            if stat := source.get(key):
+                _append_unique(
+                    entries,
+                    seen,
+                    {
+                        "category": "battery",
+                        "direction": "discharge",
+                        "statistic_id": str(stat),
+                        "cost_statistic_id": None,
+                        "entity_energy_price": None,
+                        "number_energy_price": None,
+                    },
+                )
     else:
         if stat := source.get("stat_energy_from"):
             _append_unique(

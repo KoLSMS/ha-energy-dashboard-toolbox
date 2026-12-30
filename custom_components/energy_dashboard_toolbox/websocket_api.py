@@ -3404,7 +3404,16 @@ async def ws_tariff_simulate(
     fee_configs = [item for item in (opts.get(CONF_BASE_FEES) or []) if isinstance(item, dict)]
     start_day = dt_util.as_local(start_dt).date()
     end_day = dt_util.as_local(end_dt).date()
-    cur_bf = recorded_bf if recorded_bf > 0 else estimate_base_fee_for_type(start_day, end_day, energy_type, fee_configs)
+    native_bf = _resolve_native_fixed_cost(hass, ed_data, start_day, end_day, energy_type)
+    cur_bf = (
+        recorded_bf
+        if recorded_bf > 0
+        else (
+            native_bf
+            if native_bf > 0
+            else estimate_base_fee_for_type(start_day, end_day, energy_type, fee_configs)
+        )
+    )
     period_months = max(0.01, (end_dt - start_dt).total_seconds() / (86400.0 * 30.4375))
     cur_total_override = (net_recorded_cost + cur_bf) if net_recorded_cost > 0 else None
 
@@ -3557,7 +3566,16 @@ async def _compute_single_tariff_sim(
     fee_configs = [item for item in (opts.get(CONF_BASE_FEES) or []) if isinstance(item, dict)]
     start_day = dt_util.as_local(start_dt).date()
     end_day = dt_util.as_local(end_dt).date()
-    cur_bf = recorded_bf if recorded_bf > 0 else estimate_base_fee_for_type(start_day, end_day, energy_type, fee_configs)
+    native_bf = _resolve_native_fixed_cost(hass, ed_data, start_day, end_day, energy_type)
+    cur_bf = (
+        recorded_bf
+        if recorded_bf > 0
+        else (
+            native_bf
+            if native_bf > 0
+            else estimate_base_fee_for_type(start_day, end_day, energy_type, fee_configs)
+        )
+    )
     period_months = max(0.01, (end_dt - start_dt).total_seconds() / (86400.0 * 30.4375))
     cur_total_override = (net_recorded_cost + cur_bf) if net_recorded_cost > 0 else None
 
