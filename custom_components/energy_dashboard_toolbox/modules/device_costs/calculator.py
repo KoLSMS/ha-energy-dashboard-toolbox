@@ -91,6 +91,97 @@ def _estimate_base_fee_for_dates(
     return round(total, 2)
 
 
+def _resolve_fixed_cost_amount(
+    item: dict[str, Any],
+    resolve_entity_amount: Any = None,
+) -> float | None:
+    """Resolve the configured numeric amount for a single native fixed_cost entry."""
+    amount: float | None = None
+    if item.get("number_amount") is not None:
+        try:
+            amount = float(item["number_amount"])
+        except (TypeError, ValueError):
+            amount = None
+    elif item.get("entity_amount") and callable(resolve_entity_amount):
+        try:
+            raw = resolve_entity_amount(str(item["entity_amount"]))
+            amount = float(raw) if raw is not None else None
+        except (TypeError, ValueError):
+            amount = None
+    if amount is None or amount <= 0:
+        return None
+    return amount
+
+
+def _estimate_single_native_fixed_cost(
+    start_day: date,
+    end_day: date,
+    period: str,
+    amount: float,
+) -> float:
+    """Pro-rate a single native fixed_cost item across [start_day, end_day] inclusive."""
+    if end_day < start_day or amount <= 0:
+        return 0.0
+    total = 0.0
+    cur_y, cur_m = start_day.year, start_day.month
+    while (cur_y, cur_m) <= (end_day.year, end_day.month):
+        days_in_m = monthrange(cur_y, cur_m)[1]
+        m_first = date(cur_y, cur_m, 1)
+        m_last = date(cur_y, cur_m, days_in_m)
+        eff_start = max(start_day, m_first)
+        eff_end = min(end_day, m_last)
+        covered_days = (eff_end - eff_start).days + 1
+        if period == "day":
+            total += amount * covered_days
+        elif period == "year":
+            total += (amount / 12.0) * (covered_days / days_in_m)
+        else:
+            total += amount * (covered_days / days_in_m)
+        if cur_m == 12:
+            cur_y += 1
+            cur_m = 1
+        else:
+            cur_m += 1
+    return total
+
+
+def _period_start_date(d: date, period: str) -> date:
+    """Return the start date of the billing period containing ``d``."""
+    if period == "year":
+        return date(d.year, 1, 1)
+    if period == "month":
+        return date(d.year, d.month, 1)
+    return d
+
+
+def _count_future_period_starts(after_day: date, end_day: date, period: str) -> int:
+    """Count period start dates strictly after ``after_day`` and <= ``end_day``."""
+    if end_day <= after_day:
+        return 0
+    if period == "day":
+        return (end_day - after_day).days
+    if period == "year":
+        return sum(
+            1
+            for y in range(after_day.year + 1, end_day.year + 1)
+            if after_day < date(y, 1, 1) <= end_day
+        )
+    # period == "month"
+    count = 0
+    cur_y, cur_m = after_day.year, after_day.month + 1
+    if cur_m > 12:
+        cur_y += 1
+        cur_m = 1
+    while (cur_y, cur_m) <= (end_day.year, end_day.month):
+        if after_day < date(cur_y, cur_m, 1) <= end_day:
+            count += 1
+        cur_m += 1
+        if cur_m > 12:
+            cur_y += 1
+            cur_m = 1
+    return count
+
+
 def estimate_native_fixed_costs_for_dates(
     start_day: date,
     end_day: date,
@@ -106,41 +197,97 @@ def estimate_native_fixed_costs_for_dates(
     for item in native_fixed_costs:
         if str(item.get("resource") or "") != resource:
             continue
-        amount: float | None = None
-        if item.get("number_amount") is not None:
-            try:
-                amount = float(item["number_amount"])
-            except (TypeError, ValueError):
-                amount = None
-        elif item.get("entity_amount") and callable(resolve_entity_amount):
-            try:
-                raw = resolve_entity_amount(str(item["entity_amount"]))
-                amount = float(raw) if raw is not None else None
-            except (TypeError, ValueError):
-                amount = None
-        if amount is None or amount <= 0:
+        amount = _resolve_fixed_cost_amount(item, resolve_entity_amount)
+        if amount is None:
             continue
         period = str(item.get("period") or "month")
-        cur_y, cur_m = start_day.year, start_day.month
-        while (cur_y, cur_m) <= (end_day.year, end_day.month):
-            days_in_m = monthrange(cur_y, cur_m)[1]
-            m_first = date(cur_y, cur_m, 1)
-            m_last = date(cur_y, cur_m, days_in_m)
-            eff_start = max(start_day, m_first)
-            eff_end = min(end_day, m_last)
-            covered_days = (eff_end - eff_start).days + 1
-            if period == "day":
-                total += amount * covered_days
-            elif period == "year":
-                total += (amount / 12.0) * (covered_days / days_in_m)
-            else:
-                total += amount * (covered_days / days_in_m)
-            if cur_m == 12:
-                cur_y += 1
-                cur_m = 1
-            else:
-                cur_m += 1
+        total += _estimate_single_native_fixed_cost(start_day, end_day, period, amount)
     return round(total, 2)
+
+
+def resolve_native_fixed_costs_for_window(
+    start_day: date,
+    end_day: date,
+    native_fixed_costs: list[dict[str, Any]],
+    *,
+    resource: str = "electricity",
+    recorded_by_id: dict[str, tuple[float, date | None]] | None = None,
+    resolve_entity_amount: Any = None,
+    project_remaining: bool = False,
+    today: date | None = None,
+) -> dict[str, Any]:
+    """Resolve HA 2027.1+ native fixed costs using real Recorder stats with hybrid fallback.
+
+    ``recorded_by_id`` maps ``fixed_cost_id -> (recorded_sum, first_positive_day)``.
+    Modes:
+    - ``recorded``: 100 % from Recorder statistics across the full window.
+    - ``partial``: Hybrid of real Recorder statistics plus estimated uncovered/remaining periods.
+    - ``estimated``: Pure estimate (e.g. sensor not yet created, no charges recorded, HA <= 2026.12).
+    - ``none``: No matching fixed cost configured or total is 0.
+    """
+    matching = [
+        item for item in (native_fixed_costs or []) if str(item.get("resource") or "") == resource
+    ]
+    if end_day < start_day or not matching:
+        return {"amount": 0.0, "mode": "none", "recorded_amount": 0.0, "estimated_amount": 0.0}
+
+    recorded_map = recorded_by_id or {}
+    recorded_total = 0.0
+    estimated_total = 0.0
+    any_recorded = False
+    any_estimated = False
+
+    for item in matching:
+        fc_id = str(item.get("id") or "")
+        period = str(item.get("period") or "month")
+        amount = _resolve_fixed_cost_amount(item, resolve_entity_amount)
+        rec_info = recorded_map.get(fc_id)
+        rec_sum = float(rec_info[0]) if rec_info else 0.0
+        first_day = rec_info[1] if rec_info else None
+
+        if rec_sum > 0 and first_day is not None:
+            recorded_total += rec_sum
+            any_recorded = True
+
+            # Align first positive charge to its billing period start so a sensor created
+            # mid-month/mid-year does not double-count the current period already charged.
+            covered_start = _period_start_date(first_day, period)
+            if covered_start > start_day and amount is not None:
+                earlier_end = min(end_day, date.fromordinal(covered_start.toordinal() - 1))
+                est_earlier = _estimate_single_native_fixed_cost(
+                    start_day, earlier_end, period, amount
+                )
+                if est_earlier > 0:
+                    estimated_total += est_earlier
+                    any_estimated = True
+
+            if project_remaining and today is not None and today < end_day and amount is not None:
+                remaining_periods = _count_future_period_starts(today, end_day, period)
+                if remaining_periods > 0:
+                    estimated_total += amount * remaining_periods
+                    any_estimated = True
+        elif amount is not None:
+            est_full = _estimate_single_native_fixed_cost(start_day, end_day, period, amount)
+            if est_full > 0:
+                estimated_total += est_full
+                any_estimated = True
+
+    total = round(recorded_total + estimated_total, 2)
+    if total <= 0:
+        mode = "none"
+    elif any_recorded and any_estimated:
+        mode = "partial"
+    elif any_recorded:
+        mode = "recorded"
+    else:
+        mode = "estimated"
+
+    return {
+        "amount": total,
+        "mode": mode,
+        "recorded_amount": round(recorded_total, 2),
+        "estimated_amount": round(estimated_total, 2),
+    }
 
 
 def compute_device_costs(
@@ -154,6 +301,7 @@ def compute_device_costs(
     recorded_grid_cost: float | None = None,
     recorded_base_fee_cost: float | None = None,
     native_fixed_cost_amount: float = 0.0,
+    native_fixed_cost_mode: str | None = None,
     price_source: str = "none",
     currency: str = "EUR",
     baseline_device_deltas_kwh: dict[str, dict[float, float]] | None = None,
@@ -360,18 +508,22 @@ def compute_device_costs(
     if has_recorded_bf:
         base_fee_cost = float(recorded_base_fee_cost)
         base_fee_source = "recorded_sensor"
+        effective_native_mode = None
         native_fixed_cost_overlap = has_native_bf
     elif has_native_bf:
         base_fee_cost = float(native_fixed_cost_amount)
         base_fee_source = "ha_native"
+        effective_native_mode = native_fixed_cost_mode or "estimated"
         native_fixed_cost_overlap = has_toolbox_bf
     elif has_toolbox_bf:
         base_fee_cost = est_toolbox_bf
         base_fee_source = "toolbox_config"
+        effective_native_mode = None
         native_fixed_cost_overlap = False
     else:
         base_fee_cost = 0.0
         base_fee_source = "none"
+        effective_native_mode = None
         native_fixed_cost_overlap = False
 
     return {
@@ -383,6 +535,7 @@ def compute_device_costs(
         "grid_cost": round(grid_cost, 2),
         "base_fee_cost": round(base_fee_cost, 2),
         "base_fee_source": base_fee_source,
+        "native_fixed_cost_mode": effective_native_mode,
         "native_fixed_cost_overlap": native_fixed_cost_overlap,
         "total_cost": round(grid_cost + base_fee_cost, 2),
         "devices_total_kwh": round(devices_total_kwh, 3),

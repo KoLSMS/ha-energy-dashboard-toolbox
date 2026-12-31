@@ -383,6 +383,25 @@ def extract_native_fixed_costs(data: dict[str, Any]) -> list[dict[str, Any]]:
     return out
 
 
+def get_native_fixed_cost_sensors(hass: HomeAssistant) -> dict[str, str]:
+    """Return HA 2027.1+ mapping of native fixed_cost id -> sensor entity_id.
+
+    Mirrors the ``fixed_cost_sensors`` dict returned by WebSocket ``energy/info``.
+    Returns an empty dict gracefully on HA <= 2026.12.
+    """
+    energy_data = hass.data.get("energy")
+    if not isinstance(energy_data, dict):
+        return {}
+    raw = energy_data.get("fixed_cost_sensors")
+    if not isinstance(raw, dict):
+        return {}
+    return {
+        str(fc_id): str(entity_id)
+        for fc_id, entity_id in raw.items()
+        if fc_id and entity_id
+    }
+
+
 async def async_get_energy_dashboard_statistic_ids(hass: HomeAssistant) -> list[str]:
     """Return sorted unique statistic_ids configured in the Energy Dashboard."""
     data = await async_get_energy_dashboard_data(hass)

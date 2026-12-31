@@ -902,3 +902,190 @@ def test_v1_flat_grid_export_no_import_price_leak_and_battery_dirs() -> None:
     assert by_cat[("battery", "sensor.v1_bat_from_solar")]["direction"] == "charge"
     assert by_cat[("battery", "sensor.v1_bat_to_home")]["direction"] == "discharge"
     assert by_cat[("battery", "sensor.v1_bat_to_grid")]["direction"] == "discharge"
+
+
+def test_get_native_fixed_cost_sensors_mapping() -> None:
+    from types import SimpleNamespace
+
+    from custom_components.energy_dashboard_toolbox.core.energy_sources import (
+        get_native_fixed_cost_sensors,
+    )
+
+    assert get_native_fixed_cost_sensors(SimpleNamespace(data={})) == {}
+    assert get_native_fixed_cost_sensors(SimpleNamespace(data={"energy": None})) == {}
+    hass = SimpleNamespace(
+        data={
+            "energy": {
+                "fixed_cost_sensors": {
+                    "fc-1": "sensor.strom_grundgebuehr_fixed_cost",
+                    "": "sensor.ignored",
+                    "fc-2": "",
+                }
+            }
+        }
+    )
+    assert get_native_fixed_cost_sensors(hass) == {
+        "fc-1": "sensor.strom_grundgebuehr_fixed_cost"
+    }
+
+
+def test_resolve_native_fixed_costs_recorded_partial_estimated() -> None:
+    from custom_components.energy_dashboard_toolbox.modules.device_costs.calculator import (
+        resolve_native_fixed_costs_for_window,
+    )
+
+    items = [
+        {
+            "id": "fc-month",
+            "resource": "electricity",
+            "name": "Grundgebühr",
+            "number_amount": 15.0,
+            "entity_amount": None,
+            "period": "month",
+        }
+    ]
+
+    # Full recorded coverage: uses actual Recorder sum even if historical fee differed (12 EUR vs 15 EUR now)
+    rec = resolve_native_fixed_costs_for_window(
+        date(2027, 1, 1),
+        date(2027, 1, 31),
+        items,
+        resource="electricity",
+        recorded_by_id={"fc-month": (12.0, date(2027, 1, 1))},
+    )
+    assert rec == {
+        "amount": 12.0,
+        "mode": "recorded",
+        "recorded_amount": 12.0,
+        "estimated_amount": 0.0,
+    }
+
+    # Partial coverage: sensor created mid-month (2027-01-06) must NOT double-count Jan 1..5
+    part = resolve_native_fixed_costs_for_window(
+        date(2026, 7, 1),
+        date(2027, 1, 31),
+        items,
+        resource="electricity",
+        recorded_by_id={"fc-month": (15.0, date(2027, 1, 6))},
+    )
+    assert part == {
+        "amount": 105.0,  # 6 months estimated (90 EUR) + Jan recorded (15 EUR)
+        "mode": "partial",
+        "recorded_amount": 15.0,
+        "estimated_amount": 90.0,
+    }
+
+    # Fallback when no Recorder stats exist yet
+    est = resolve_native_fixed_costs_for_window(
+        date(2027, 1, 1),
+        date(2027, 1, 31),
+        items,
+        resource="electricity",
+        recorded_by_id=None,
+    )
+    assert est == {
+        "amount": 15.0,
+        "mode": "estimated",
+        "recorded_amount": 0.0,
+        "estimated_amount": 15.0,
+    }
+
+
+def test_resolve_native_fixed_costs_bill_check_and_precedence() -> None:
+    from custom_components.energy_dashboard_toolbox.modules.device_costs.calculator import (
+        resolve_native_fixed_costs_for_window,
+    )
+
+    # Ongoing billing year checked on 2027-01-15: yearly lump sum must NOT be linearly scaled 24x
+    yearly_item = [
+        {"id": "fc-y", "resource": "electricity", "number_amount": 180.0, "period": "year"}
+    ]
+    res_y = resolve_native_fixed_costs_for_window(
+        date(2027, 1, 1),
+        date(2027, 12, 31),
+        yearly_item,
+        resource="electricity",
+        recorded_by_id={"fc-y": (180.0, date(2027, 1, 1))},
+        project_remaining=True,
+        today=date(2027, 1, 15),
+    )
+    assert res_y == {
+        "amount": 180.0,
+        "mode": "recorded",
+        "recorded_amount": 180.0,
+        "estimated_amount": 0.0,
+    }
+
+    # Ongoing billing year checked on 2027-01-15: monthly fee = Jan recorded + 11 future months
+    monthly_item = [
+        {"id": "fc-m", "resource": "electricity", "number_amount": 15.0, "period": "month"}
+    ]
+    res_m = resolve_native_fixed_costs_for_window(
+        date(2027, 1, 1),
+        date(2027, 12, 31),
+        monthly_item,
+        resource="electricity",
+        recorded_by_id={"fc-m": (15.0, date(2027, 1, 1))},
+        project_remaining=True,
+        today=date(2027, 1, 15),
+    )
+    assert res_m == {
+        "amount": 180.0,
+        "mode": "partial",
+        "recorded_amount": 15.0,
+        "estimated_amount": 165.0,
+    }
+
+    # Hybrid ongoing bill_check crossing HA 2027.1 upgrade date (2026-07-01..2027-06-30)
+    res_hybrid = resolve_native_fixed_costs_for_window(
+        date(2026, 7, 1),
+        date(2027, 6, 30),
+        monthly_item,
+        resource="electricity",
+        recorded_by_id={"fc-m": (15.0, date(2027, 1, 6))},
+        project_remaining=True,
+        today=date(2027, 1, 15),
+    )
+    assert res_hybrid == {
+        "amount": 180.0,  # 6*15 earlier + 15 recorded + 5*15 remaining
+        "mode": "partial",
+        "recorded_amount": 15.0,
+        "estimated_amount": 165.0,
+    }
+
+    # Daily fee on ongoing year
+    daily_item = [
+        {"id": "fc-d", "resource": "electricity", "number_amount": 0.50, "period": "day"}
+    ]
+    res_d = resolve_native_fixed_costs_for_window(
+        date(2027, 1, 1),
+        date(2027, 12, 31),
+        daily_item,
+        resource="electricity",
+        recorded_by_id={"fc-d": (7.50, date(2027, 1, 1))},
+        project_remaining=True,
+        today=date(2027, 1, 15),
+    )
+    assert res_d == {
+        "amount": 182.5,
+        "mode": "partial",
+        "recorded_amount": 7.5,
+        "estimated_amount": 175.0,
+    }
+
+    # Device costs propagates native_fixed_cost_mode without double-counting
+    t0 = datetime(2027, 1, 10, 12, 0, tzinfo=timezone.utc).timestamp()
+    dc = compute_device_costs(
+        grid_deltas_kwh={t0: 10.0},
+        device_deltas_kwh={},
+        price_periods=[],
+        flat_price=0.30,
+        base_fee_configs=[{"energy_type": "electricity", "monthly_fee": 10.0}],
+        to_local=lambda dt: dt,
+        native_fixed_cost_amount=15.0,
+        native_fixed_cost_mode="recorded",
+    )
+    assert dc["base_fee_source"] == "ha_native"
+    assert dc["native_fixed_cost_mode"] == "recorded"
+    assert dc["native_fixed_cost_overlap"] is True
+    assert dc["base_fee_cost"] == 15.0

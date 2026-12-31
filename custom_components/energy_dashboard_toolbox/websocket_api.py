@@ -96,6 +96,7 @@ from .core.energy_sources import (
     async_get_energy_dashboard_statistic_ids,
     extract_native_fixed_costs,
     extract_source_entries,
+    get_native_fixed_cost_sensors,
 )
 from .core.health import async_run_health_check
 from .core.models import BackupEntry, DetectionConfig
@@ -129,7 +130,7 @@ from .modules.data_repair.tools import (
 )
 from .modules.device_costs.calculator import (
     compute_device_costs,
-    estimate_native_fixed_costs_for_dates,
+    resolve_native_fixed_costs_for_window,
     sum_net_deltas,
     unit_to_kwh,
 )
@@ -286,17 +287,70 @@ def _backup_storage_bytes(backup_dir: Path) -> int:
     return total
 
 
-def _resolve_native_fixed_cost(
+async def async_resolve_native_fixed_cost(
     hass: HomeAssistant,
     ed_data: dict[str, Any],
     start_day: date,
     end_day: date,
     resource: str,
-) -> float:
-    """Estimate native HA 2027.1+ fixed costs for a resource and date window."""
+    *,
+    project_remaining: bool = False,
+    today: date | None = None,
+) -> dict[str, Any]:
+    """Resolve native HA 2027.1+ fixed costs from Recorder stats with hybrid fallback."""
     native_fixed_costs = extract_native_fixed_costs(ed_data)
     if not native_fixed_costs or end_day < start_day:
-        return 0.0
+        return {"amount": 0.0, "mode": "none", "recorded_amount": 0.0, "estimated_amount": 0.0}
+
+    matching = [
+        item for item in native_fixed_costs if str(item.get("resource") or "") == resource
+    ]
+    if not matching:
+        return {"amount": 0.0, "mode": "none", "recorded_amount": 0.0, "estimated_amount": 0.0}
+
+    sensor_map = get_native_fixed_cost_sensors(hass)
+    fc_id_to_stat = {
+        str(item.get("id") or ""): sensor_map[str(item.get("id") or "")]
+        for item in matching
+        if str(item.get("id") or "") in sensor_map
+    }
+    recorded_by_id: dict[str, tuple[float, date | None]] = {}
+    if fc_id_to_stat:
+        try:
+            start_utc = dt_util.as_utc(
+                dt_util.start_of_local_day(datetime.combine(start_day, datetime.min.time()))
+            )
+            end_utc = dt_util.as_utc(
+                dt_util.start_of_local_day(
+                    datetime.combine(end_day + timedelta(days=1), datetime.min.time())
+                )
+            )
+            start_ts = start_utc.timestamp()
+            end_ts = end_utc.timestamp()
+            series_map = await async_load_statistics_series(
+                hass,
+                sorted(set(fc_id_to_stat.values())),
+                start_time=start_utc - timedelta(hours=1),
+                end_time=end_utc,
+                table=TABLE_STATISTICS,
+            )
+            for fc_id, stat_id in fc_id_to_stat.items():
+                ser = series_map.get(stat_id)
+                if not ser or not ser.points:
+                    continue
+                deltas = _series_to_deltas(ser.points)
+                filtered = {ts: val for ts, val in deltas.items() if start_ts <= ts < end_ts}
+                if not filtered:
+                    continue
+                rec_sum = sum_net_deltas(filtered)
+                pos_ts = [ts for ts, val in filtered.items() if val > 0]
+                if rec_sum > 0 and pos_ts:
+                    first_day = dt_util.as_local(
+                        datetime.fromtimestamp(min(pos_ts), tz=timezone.utc)
+                    ).date()
+                    recorded_by_id[fc_id] = (rec_sum, first_day)
+        except Exception as err:  # pragma: no cover - defensive for stripped HA envs
+            _LOGGER.debug("Could not load native fixed cost stats for %s: %s", resource, err)
 
     def _resolve_fc_entity(ent_id: str) -> float | None:
         st = hass.states.get(ent_id)
@@ -307,13 +361,41 @@ def _resolve_native_fixed_cost(
         except (TypeError, ValueError):
             return None
 
-    return estimate_native_fixed_costs_for_dates(
+    return resolve_native_fixed_costs_for_window(
         start_day,
         end_day,
         native_fixed_costs,
         resource=resource,
+        recorded_by_id=recorded_by_id or None,
         resolve_entity_amount=_resolve_fc_entity,
+        project_remaining=project_remaining,
+        today=today,
     )
+
+
+def _select_base_fee(
+    *,
+    recorded_bf: float,
+    native_bf_info: dict[str, Any],
+    estimated_bf: float,
+) -> tuple[float, str, str | None, bool]:
+    """Select authoritative base fee without double-counting.
+
+    Precedence: recorded_sensor > ha_native > toolbox_config > none.
+    Returns ``(amount, base_fee_source, native_fixed_cost_mode, overlap_warning)``.
+    """
+    native_amount = float(native_bf_info.get("amount") or 0.0)
+    native_mode = str(native_bf_info.get("mode") or "estimated")
+    has_recorded = recorded_bf > 0
+    has_native = native_amount > 0
+    has_toolbox = estimated_bf > 0
+    if has_recorded:
+        return recorded_bf, "recorded_sensor", None, has_native
+    if has_native:
+        return native_amount, "ha_native", native_mode, has_toolbox
+    if has_toolbox:
+        return estimated_bf, "toolbox_config", None, False
+    return 0.0, "none", None, False
 
 
 def _is_base_fee_source(stat_id: str | None, cost_id: str | None = None) -> bool:
@@ -2442,6 +2524,7 @@ async def ws_device_costs_report(
             }
 
     native_fixed_cost_amount = 0.0
+    native_fixed_cost_mode: str | None = None
     fc_days = [
         dt_util.as_local(datetime.fromtimestamp(ts, tz=timezone.utc)).date()
         for ts in grid_deltas_kwh
@@ -2454,8 +2537,12 @@ async def ws_device_costs_report(
     else:
         fc_start = fc_end = None
     if fc_start is not None and fc_end is not None and fc_end >= fc_start:
-        native_fixed_cost_amount = _resolve_native_fixed_cost(
+        native_fc_res = await async_resolve_native_fixed_cost(
             hass, ed_data, fc_start, fc_end, "electricity"
+        )
+        native_fixed_cost_amount = float(native_fc_res["amount"])
+        native_fixed_cost_mode = (
+            str(native_fc_res["mode"]) if native_fc_res["mode"] != "none" else None
         )
 
     report = compute_device_costs(
@@ -2468,6 +2555,7 @@ async def ws_device_costs_report(
         recorded_grid_cost=recorded_grid_cost,
         recorded_base_fee_cost=recorded_base_fee_cost,
         native_fixed_cost_amount=native_fixed_cost_amount,
+        native_fixed_cost_mode=native_fixed_cost_mode,
         price_source=price_source,
         currency=hass.config.currency or "EUR",
         baseline_device_deltas_kwh=baseline_dev_deltas_kwh or None,
@@ -2947,16 +3035,26 @@ async def _compute_bill_check_payload(
 
     fee_configs = [item for item in (opts.get(CONF_BASE_FEES) or []) if isinstance(item, dict)]
     estimated_bf = estimate_base_fee_for_type(start_day, end_day, energy_type, fee_configs)
-    native_bf = _resolve_native_fixed_cost(hass, ed_data, start_day, end_day, energy_type)
+    native_bf_info = await async_resolve_native_fixed_cost(
+        hass,
+        ed_data,
+        start_day,
+        end_day,
+        energy_type,
+        project_remaining=True,
+        today=today,
+    )
+    scaled_recorded_bf = 0.0
     if recorded_bf > 0:
         # Scale external recorded base fee to the full billing period if still ongoing
         period_days = max(1, (end_day - start_day).days + 1)
         elapsed_days = max(1, min(period_days, (today - start_day).days + 1)) if today >= start_day else 1
-        ha_base_fee_cost = recorded_bf if today >= end_day else (recorded_bf * period_days / elapsed_days)
-    elif native_bf > 0:
-        ha_base_fee_cost = native_bf
-    else:
-        ha_base_fee_cost = estimated_bf
+        scaled_recorded_bf = recorded_bf if today >= end_day else (recorded_bf * period_days / elapsed_days)
+    ha_base_fee_cost, bc_bf_source, bc_native_mode, bc_native_overlap = _select_base_fee(
+        recorded_bf=scaled_recorded_bf,
+        native_bf_info=native_bf_info,
+        estimated_bf=estimated_bf,
+    )
 
     prior_year_monthly_usage: dict[int, float] = {}
     if has_sources and today < end_day and source_ids:
@@ -2999,6 +3097,9 @@ async def _compute_bill_check_payload(
         has_sources=has_sources,
         prior_year_monthly_usage=prior_year_monthly_usage or None,
     )
+    result["base_fee_source"] = bc_bf_source
+    result["native_fixed_cost_mode"] = bc_native_mode
+    result["native_fixed_cost_overlap"] = bc_native_overlap
     result["available_types"] = {
         "electricity": any(
             e["category"] == "grid_from" and not _is_base_fee_source(e.get("statistic_id"), e.get("cost_statistic_id"))
@@ -3403,16 +3504,15 @@ async def ws_tariff_simulate(
     opts = dict(entry.options) if entry else {}
     fee_configs = [item for item in (opts.get(CONF_BASE_FEES) or []) if isinstance(item, dict)]
     start_day = dt_util.as_local(start_dt).date()
-    end_day = dt_util.as_local(end_dt).date()
-    native_bf = _resolve_native_fixed_cost(hass, ed_data, start_day, end_day, energy_type)
-    cur_bf = (
-        recorded_bf
-        if recorded_bf > 0
-        else (
-            native_bf
-            if native_bf > 0
-            else estimate_base_fee_for_type(start_day, end_day, energy_type, fee_configs)
-        )
+    end_day = dt_util.as_local(end_dt - timedelta(seconds=1)).date()
+    native_bf_info = await async_resolve_native_fixed_cost(
+        hass, ed_data, start_day, end_day, energy_type
+    )
+    estimated_bf = estimate_base_fee_for_type(start_day, end_day, energy_type, fee_configs)
+    cur_bf, ts_bf_source, ts_native_mode, ts_native_overlap = _select_base_fee(
+        recorded_bf=recorded_bf,
+        native_bf_info=native_bf_info,
+        estimated_bf=estimated_bf,
     )
     period_months = max(0.01, (end_dt - start_dt).total_seconds() / (86400.0 * 30.4375))
     cur_total_override = (net_recorded_cost + cur_bf) if net_recorded_cost > 0 else None
@@ -3433,6 +3533,9 @@ async def ws_tariff_simulate(
         alt_off_peak_start=int(msg["alt_off_peak_start"]) if msg.get("alt_off_peak_start") not in (None, "") else None,
         alt_off_peak_end=int(msg["alt_off_peak_end"]) if msg.get("alt_off_peak_end") not in (None, "") else None,
     )
+    result["base_fee_source"] = ts_bf_source
+    result["native_fixed_cost_mode"] = ts_native_mode
+    result["native_fixed_cost_overlap"] = ts_native_overlap
     result["has_sources"] = True
     result["range_key"] = range_key
     connection.send_result(msg["id"], result)
@@ -3565,16 +3668,15 @@ async def _compute_single_tariff_sim(
     opts = dict(entry.options) if entry else {}
     fee_configs = [item for item in (opts.get(CONF_BASE_FEES) or []) if isinstance(item, dict)]
     start_day = dt_util.as_local(start_dt).date()
-    end_day = dt_util.as_local(end_dt).date()
-    native_bf = _resolve_native_fixed_cost(hass, ed_data, start_day, end_day, energy_type)
-    cur_bf = (
-        recorded_bf
-        if recorded_bf > 0
-        else (
-            native_bf
-            if native_bf > 0
-            else estimate_base_fee_for_type(start_day, end_day, energy_type, fee_configs)
-        )
+    end_day = dt_util.as_local(end_dt - timedelta(seconds=1)).date()
+    native_bf_info = await async_resolve_native_fixed_cost(
+        hass, ed_data, start_day, end_day, energy_type
+    )
+    estimated_bf = estimate_base_fee_for_type(start_day, end_day, energy_type, fee_configs)
+    cur_bf, ts_bf_source, ts_native_mode, ts_native_overlap = _select_base_fee(
+        recorded_bf=recorded_bf,
+        native_bf_info=native_bf_info,
+        estimated_bf=estimated_bf,
     )
     period_months = max(0.01, (end_dt - start_dt).total_seconds() / (86400.0 * 30.4375))
     cur_total_override = (net_recorded_cost + cur_bf) if net_recorded_cost > 0 else None
@@ -3597,7 +3699,14 @@ async def _compute_single_tariff_sim(
         alt_bonus=float(cfg.get("bonus") or 0.0),
         term_months=int(cfg["term_months"]) if cfg.get("term_months") not in (None, "") else None,
     )
-    return {**base_meta, **res, "has_sources": True}
+    return {
+        **base_meta,
+        **res,
+        "base_fee_source": ts_bf_source,
+        "native_fixed_cost_mode": ts_native_mode,
+        "native_fixed_cost_overlap": ts_native_overlap,
+        "has_sources": True,
+    }
 
 
 async def _compute_all_sim_tariffs(hass: HomeAssistant, range_key: str) -> list[dict[str, Any]]:
@@ -3930,8 +4039,10 @@ async def ws_energy_report(
 
     min_ts, max_ts = start_utc.timestamp(), end_utc.timestamp()
     pmin_ts, pmax_ts = prev_start_utc.timestamp(), prev_end_utc.timestamp()
-    cur_sd, cur_ed = dt_util.as_local(start_utc).date(), dt_util.as_local(end_utc).date()
-    prev_sd, prev_ed = dt_util.as_local(prev_start_utc).date(), dt_util.as_local(prev_end_utc).date()
+    cur_sd = dt_util.as_local(start_utc).date()
+    cur_ed = dt_util.as_local(end_utc - timedelta(seconds=1)).date()
+    prev_sd = dt_util.as_local(prev_start_utc).date()
+    prev_ed = dt_util.as_local(prev_end_utc - timedelta(seconds=1)).date()
 
     energies_out: list[dict[str, Any]] = []
     elec_cur_usage = 0.0
@@ -3945,30 +4056,28 @@ async def ws_energy_report(
         u_cur = max(0.0, _window_sum(meta["sources"], min_ts, max_ts, et))
         c_cur = max(0.0, _window_sum(meta["costs"], min_ts, max_ts, None))
         rec_bf_cur = max(0.0, _window_sum(meta["fees"], min_ts, max_ts, None))
-        native_bf_cur = _resolve_native_fixed_cost(hass, ed_data, cur_sd, cur_ed, et)
-        bf_cur = (
-            rec_bf_cur
-            if rec_bf_cur > 0
-            else (
-                native_bf_cur
-                if native_bf_cur > 0
-                else estimate_base_fee_for_type(cur_sd, cur_ed, et, fee_configs)
-            )
+        native_bf_cur_info = await async_resolve_native_fixed_cost(
+            hass, ed_data, cur_sd, cur_ed, et
+        )
+        est_bf_cur = estimate_base_fee_for_type(cur_sd, cur_ed, et, fee_configs)
+        bf_cur, bf_cur_source, bf_cur_mode, bf_cur_overlap = _select_base_fee(
+            recorded_bf=rec_bf_cur,
+            native_bf_info=native_bf_cur_info,
+            estimated_bf=est_bf_cur,
         )
         tot_cur = c_cur + bf_cur
 
         u_prev = max(0.0, _window_sum(meta["sources"], pmin_ts, pmax_ts, et))
         c_prev = max(0.0, _window_sum(meta["costs"], pmin_ts, pmax_ts, None))
         rec_bf_prev = max(0.0, _window_sum(meta["fees"], pmin_ts, pmax_ts, None))
-        native_bf_prev = _resolve_native_fixed_cost(hass, ed_data, prev_sd, prev_ed, et)
-        bf_prev = (
-            rec_bf_prev
-            if rec_bf_prev > 0
-            else (
-                native_bf_prev
-                if native_bf_prev > 0
-                else estimate_base_fee_for_type(prev_sd, prev_ed, et, fee_configs)
-            )
+        native_bf_prev_info = await async_resolve_native_fixed_cost(
+            hass, ed_data, prev_sd, prev_ed, et
+        )
+        est_bf_prev = estimate_base_fee_for_type(prev_sd, prev_ed, et, fee_configs)
+        bf_prev, _bf_prev_source, _bf_prev_mode, _bf_prev_overlap = _select_base_fee(
+            recorded_bf=rec_bf_prev,
+            native_bf_info=native_bf_prev_info,
+            estimated_bf=est_bf_prev,
         )
         tot_prev = c_prev + bf_prev
 
@@ -3991,6 +4100,9 @@ async def ws_energy_report(
                 "usage": round(u_cur, 2),
                 "energy_cost": round(c_cur, 2),
                 "base_fee_cost": round(bf_cur, 2),
+                "base_fee_source": bf_cur_source,
+                "native_fixed_cost_mode": bf_cur_mode,
+                "native_fixed_cost_overlap": bf_cur_overlap,
                 "total_cost": round(tot_cur, 2),
                 "prev_usage": round(u_prev, 2) if u_prev > 0.01 else None,
                 "prev_total_cost": round(tot_prev, 2) if tot_prev > 0.01 else None,

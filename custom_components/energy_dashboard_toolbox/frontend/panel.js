@@ -74,8 +74,14 @@ const STRINGS = {
     issuesCountOne: "1 issue",
     issuesCountMany: "{n} issues",
     hintDupBaseFee: "Duplicate base fee detected ({types}) →",
-    dcDupBaseFeeWarn: "Duplicate base fee detected: Home Assistant tracks native fixed costs while a Toolbox/external base fee is also active. Cost Analysis avoids double-counting — please review your base fees so the Energy Dashboard doesn't count them twice.",
+    dcDupBaseFeeWarn: "Duplicate base fee detected: Home Assistant tracks native fixed costs while a Toolbox/external base fee is also active. This view avoids double-counting — please review your base fees so the Energy Dashboard doesn't count them twice.",
     dcKpiBaseSubNative: "incl. {fee} native HA fixed cost",
+    dcKpiBaseSubNativeRecorded: "incl. {fee} native HA fixed cost (recorded)",
+    dcKpiBaseSubNativePartial: "incl. {fee} native HA fixed cost (partially estimated)",
+    dcKpiBaseSubNativeEstimated: "incl. {fee} native HA fixed cost (estimated)",
+    nativeModeRecorded: "HA recorded",
+    nativeModePartial: "HA partially estimated",
+    nativeModeEstimated: "HA estimated",
     hintAnomaliesOne: "1 issue in statistics →",
     hintAnomaliesMany: "{n} issues in statistics →",
     hintFeesOne: "1 base fee not linked →",
@@ -816,8 +822,14 @@ const STRINGS = {
     issuesCountOne: "1 Auffälligkeit",
     issuesCountMany: "{n} Auffälligkeiten",
     hintDupBaseFee: "Doppelte Grundgebühr erkannt ({types}) →",
-    dcDupBaseFeeWarn: "Doppelte Grundgebühr erkannt: Home Assistant erfasst native Grundgebühren und zusätzlich ist eine Toolbox-/externe Grundgebühr aktiv. In der Kostenauswertung wird nichts doppelt gezählt – bitte prüfe deine Grundgebühren, damit im Energiedashboard nichts zweimal berechnet wird.",
+    dcDupBaseFeeWarn: "Doppelte Grundgebühr erkannt: Home Assistant erfasst native Grundgebühren und zusätzlich ist eine Toolbox-/externe Grundgebühr aktiv. In dieser Ansicht wird nichts doppelt gezählt – bitte prüfe deine Grundgebühren, damit im Energiedashboard nichts zweimal berechnet wird.",
     dcKpiBaseSubNative: "inkl. {fee} nativer HA-Grundgebühr",
+    dcKpiBaseSubNativeRecorded: "inkl. {fee} nativer HA-Grundgebühr (erfasst)",
+    dcKpiBaseSubNativePartial: "inkl. {fee} nativer HA-Grundgebühr (teilw. geschätzt)",
+    dcKpiBaseSubNativeEstimated: "inkl. {fee} nativer HA-Grundgebühr (geschätzt)",
+    nativeModeRecorded: "HA erfasst",
+    nativeModePartial: "HA teilw. geschätzt",
+    nativeModeEstimated: "HA geschätzt",
     hintAnomaliesOne: "1 Auffälligkeit in Statistiken →",
     hintAnomaliesMany: "{n} Auffälligkeiten in Statistiken →",
     hintFeesOne: "1 Grundgebühr nicht verknüpft →",
@@ -3846,7 +3858,9 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
             <div class="kpi-val">${this._esc(fmtMoney(d.projected_total_cost))}</div>
             <div class="muted" style="font-size:12px;margin-top:4px">${this._esc(t.bcKpiRangeSub.replace("{start}", fmtIsoDate(d.start)).replace("{end}", fmtIsoDate(d.end)).replace("{usage}", fmtUsage(d.projected_usage)))}${!d.is_complete ? ` · ${this._esc(d.forecast_method === "seasonal" ? t.bcForecastSeasonal : t.bcForecastLinear)}` : ""}</div>
             ${hasBaseFee
-              ? `<div class="muted" style="font-size:12px;margin-top:2px">${this._esc(t.bcKpiBaseSub.replace("{fee}", fmtMoney(d.ha_base_fee_cost)))}</div>`
+              ? `<div class="muted" style="font-size:12px;margin-top:2px">${this._esc((d.base_fee_source === "ha_native"
+                  ? (d.native_fixed_cost_mode === "recorded" ? t.dcKpiBaseSubNativeRecorded : d.native_fixed_cost_mode === "partial" ? t.dcKpiBaseSubNativePartial : d.native_fixed_cost_mode === "estimated" ? t.dcKpiBaseSubNativeEstimated : t.dcKpiBaseSubNative)
+                  : t.bcKpiBaseSub).replace("{fee}", fmtMoney(d.ha_base_fee_cost)))}</div>`
               : `<div class="hint-links"><button class="hint-link-btn" data-goto-fees="1">${this._esc(t.dcAddBaseFeeLink)}</button></div>`}
           </div>
           <div class="kpi">
@@ -3866,6 +3880,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       ` : ""}
 
       <div class="card">
+        ${d && d.native_fixed_cost_overlap ? `<div class="note-box" style="margin:0 0 12px;border-left:4px solid #ff9800;background:rgba(255,152,0,0.08)">${this._esc(t.dcDupBaseFeeWarn)}</div>` : ""}
         <div class="card-header">
           <div>
             <h3>${t.bcTitle}</h3>
@@ -4509,7 +4524,9 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
             <div class="kpi-val">${this._esc(fmtMoney(r.current_total_cost))}</div>
             <div class="muted" style="font-size:12px;margin-top:4px">${this._esc(t.tsKpiAvgSub.replace("{v}", fmtPrice(r.current_avg_price)).replace("{unit}", unit))}</div>
             ${hasCurBaseFee
-              ? `<div class="muted" style="font-size:12px;margin-top:2px">${this._esc(t.tsKpiBaseSub.replace("{fee}", fmtMoney(r.current_base_fee_cost)))}</div>`
+              ? `<div class="muted" style="font-size:12px;margin-top:2px">${this._esc((r.base_fee_source === "ha_native"
+                  ? (r.native_fixed_cost_mode === "recorded" ? t.dcKpiBaseSubNativeRecorded : r.native_fixed_cost_mode === "partial" ? t.dcKpiBaseSubNativePartial : r.native_fixed_cost_mode === "estimated" ? t.dcKpiBaseSubNativeEstimated : t.dcKpiBaseSubNative)
+                  : t.tsKpiBaseSub).replace("{fee}", fmtMoney(r.current_base_fee_cost)))}</div>`
               : (!hasCurrentTariffRef ? `<div class="hint-links"><button class="hint-link-btn" data-goto-fees="1">${this._esc(t.dcAddBaseFeeLink)}</button></div>` : "")}
           </div>
           ${r.is_current && hasCurrentTariffRef ? `
@@ -4560,6 +4577,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </label>
         </div>
 
+        ${r && r.native_fixed_cost_overlap ? `<div class="note-box" style="margin:0 0 12px;border-left:4px solid #ff9800;background:rgba(255,152,0,0.08)">${this._esc(t.dcDupBaseFeeWarn)}</div>` : ""}
         ${this._tsItems.length === 0 ? `
           <div class="note-box" style="margin:0">${this._esc(t.tsEmptyList)}</div>
         ` : `
@@ -4764,7 +4782,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           <td><strong>${esc(etLabel(e.energy_type))}</strong></td>
           <td class="num">${esc(num(e.usage, e.unit))}</td>
           <td class="num">${esc(money(e.energy_cost))}</td>
-          <td class="num">${esc(money(e.base_fee_cost))}</td>
+          <td class="num">${esc(money(e.base_fee_cost))}${e.base_fee_source === "ha_native" ? `<div class="muted" style="font-size:10px">${esc(e.native_fixed_cost_mode === "recorded" ? t.nativeModeRecorded : e.native_fixed_cost_mode === "partial" ? t.nativeModePartial : t.nativeModeEstimated)}</div>` : ""}</td>
           <td class="num"><strong>${esc(money(e.total_cost))}</strong></td>
           <td class="num">${usageYoyCell}</td>
           <td class="num">${costYoyCell}</td>
@@ -5160,7 +5178,9 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           <div class="kpi-label">${rep && Number(rep.base_fee_cost) > 0 ? t.dcKpiTotal : t.dcKpiTotalNoBase}</div>
           <div class="kpi-val">${rep ? this._esc(fmtMoney(rep.total_cost)) : "—"}</div>
           ${rep && Number(rep.base_fee_cost) > 0
-            ? `<div class="muted" style="font-size:12px;margin-top:4px">${this._esc((rep.base_fee_source === "ha_native" ? t.dcKpiBaseSubNative : t.dcKpiBaseSub).replace("{fee}", fmtMoney(rep.base_fee_cost)))}</div>`
+            ? `<div class="muted" style="font-size:12px;margin-top:4px">${this._esc((rep.base_fee_source === "ha_native"
+                ? (rep.native_fixed_cost_mode === "recorded" ? t.dcKpiBaseSubNativeRecorded : rep.native_fixed_cost_mode === "partial" ? t.dcKpiBaseSubNativePartial : rep.native_fixed_cost_mode === "estimated" ? t.dcKpiBaseSubNativeEstimated : t.dcKpiBaseSubNative)
+                : t.dcKpiBaseSub).replace("{fee}", fmtMoney(rep.base_fee_cost)))}</div>`
             : rep ? `<div class="hint-links"><button class="hint-link-btn" data-goto-fees="1">${this._esc(t.dcAddBaseFeeLink)}</button></div>` : ""}
         </div>
         <div class="kpi">
