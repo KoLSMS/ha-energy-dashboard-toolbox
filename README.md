@@ -24,6 +24,10 @@
 > All core tools are stable and tested across different Home Assistant setups.  
 > Always create a Home Assistant backup before modifying recorder statistics.
 
+> [!IMPORTANT]
+> **Beta Channel (`v1.6.0-beta.5` — Home Assistant `2027.1 Beta`)**  
+> This branch adds full compatibility for Home Assistant **2027.1** (new Energy storage schema v2, directional battery stats, flat grid export prices, and native `fixed_costs` backed by real Recorder statistics with hybrid fallback &amp; overlap warnings). Install via the [pre-releases page](https://github.com/KoLSMS/ha-energy-dashboard-toolbox/releases/tag/v1.6.0-beta.5) if you are testing **HA 2027.1 Beta**.
+
 ## Built-in Tools
 
 The panel organizes all tools into the same clear groups you see in the sidebar:
@@ -49,7 +53,7 @@ The panel organizes all tools into the same clear groups you see in the sidebar:
 - **Prepayments & Bills** — Read-only prepayment forecast (automatically switching to **seasonal prior-year weighting** once ≥ 6 months of prior-year data exist) and optional invoice reconciliation for **electricity (`kWh`), gas (`m³`), and water (`m³`)** with multiple saved billing periods (**Add / Edit / Delete**) and plain-language mismatch hints.
 - **Tariff Simulator** — Read-only comparison of flat or **day/night (HT/NT)** tariffs against your actual hourly history. Mark your **current tariff** as a baseline (with optional **contract term**, **one-time bonus**, and **validity dates**), save/edit/delete **multiple offers**, compare **effective monthly cost (`Eff. / mo`)** sorted cheapest first with `Current` / `Best` badges, and inspect an expandable **Monthly comparison**.
 - **Historic Costs** — Guided 3-step wizard to backfill missing costs or fix past unit prices (`EUR/kWh` / `EUR/m³`, separate from base fees) for **grid consumption, return to grid, gas, and water** — with automatic start/cutoff detection, live gap hints, optional HT/NT tariffs, expandable monthly breakdown, 1-click date-period copy from Base Fees, and automatic backups.
-- **Base Fees** — In-panel manager for fixed daily, monthly, or yearly base fees (electricity, gas, water), hourly even distribution or recurring cycle-start booking, dynamic virtual sensors, 1-click date-period copy from Historic Costs, dry-run preview, and linkage reminders (incl. external Energy Base Fee detection). *(Notes Home Assistant's upcoming built-in fixed costs.)*
+- **Base Fees** — In-panel manager for fixed daily, monthly, or yearly base fees (electricity, gas, water), hourly even distribution or recurring cycle-start booking, dynamic virtual sensors, 1-click date-period copy from Historic Costs, dry-run preview, and linkage reminders (incl. external Energy Base Fee detection and **HA 2027.1 native `fixed_costs`** integration via real Recorder statistics with hybrid fallback &amp; double-counting warnings).
 - **Payback & Amortization** — **Device Replacement calculator** (auto-fills real yearly kWh & unit price, quick `−30 % / −50 % / −70 %` buttons, saved scenarios, payback time & 5/10-year net balance) plus **PV & Battery payback** (auto-activated when solar/battery is configured: shows actual recorded **data range**, self-consumption, autarky, battery efficiency & losses, and remaining payback time).
 
 ### System
@@ -67,7 +71,7 @@ The panel organizes all tools into the same clear groups you see in the sidebar:
 
 ## Planned Additions
 
-- Alignment with Home Assistant's upcoming built-in fixed costs (so retroactive months & even hourly distribution complement native features cleanly without double-counting).
+- Heat / district heating (`resource: "heat"`) support once validated on live Home Assistant 2027.1 setups.
 - Optional future utilities such as CSV import, dynamic tariff simulation (e.g., Tibber / aWATTar / EPEX), and orphaned recorder statistics cleanup.
 
 ## Installation (HACS / Marketplace Custom Repository)
