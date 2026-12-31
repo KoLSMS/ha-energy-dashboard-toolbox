@@ -1080,7 +1080,19 @@ def test_resolve_native_fixed_costs_bill_check_and_precedence() -> None:
         device_deltas_kwh={},
         price_periods=[],
         flat_price=0.30,
-        base_fee_configs=[{"energy_type": "electricity", "monthly_fee": 10.0}],
+        base_fee_configs=[
+            {
+                "energy_type": "electricity",
+                "periods": [
+                    {
+                        "start": "2026-01-01",
+                        "end": None,
+                        "fee": 10.0,
+                        "billing_cycle": "monthly",
+                    }
+                ],
+            }
+        ],
         to_local=lambda dt: dt,
         native_fixed_cost_amount=15.0,
         native_fixed_cost_mode="recorded",
