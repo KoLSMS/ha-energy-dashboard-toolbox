@@ -1279,6 +1279,20 @@ def test_null_missing_conflicts_reinsert_recovery_and_zero_native_fixed_cost(tmp
             ).delete(synchronize_session=False)
             session.commit()
 
+        # Missing overwritten row under `failed` recovery MUST abort as `ambiguous_recovery`
+        # (could have been deleted independently) without modifying the DB.
+        after_delete = _snapshot_stat(recorder, "sensor.new_rec")
+        mr_failed = _FakeConn()
+        asyncio.run(
+            _unwrap(ws.ws_backup_undo)(
+                hass, mr_failed, {"id": 60, "backup_id": mr_bid, "dry_run": False, "force": True}
+            )
+        )
+        assert mr_failed.error is not None and mr_failed.error[0] == "ambiguous_recovery"
+        assert _snapshot_stat(recorder, "sensor.new_rec") == after_delete
+
+        # Once marked `applied`, explicit `force=True` cleanly re-inserts the missing overwritten row.
+        update_backup_status(ws._backup_dir(hass), mr_bid, BACKUP_STATUS_APPLIED)
         mr_dry = _FakeConn()
         asyncio.run(
             _unwrap(ws.ws_backup_undo)(
@@ -1786,6 +1800,197 @@ def test_recovery_ambiguity_unproven_adjust_and_crash_before_undone_persist(tmp_
         )
         assert c6.error is not None and c6.error[0] == "ambiguous_undo"
         assert [r[2] for r in _snapshot_stat(recorder, "sensor.crash_ambig")] == [77.0]
+    finally:
+        _exit_patches(patches)
+        recorder.dispose()
+
+
+def test_interrupted_sum_state_undo_state_only_null_and_missing_anchor(tmp_path: Path) -> None:
+    from custom_components.energy_dashboard_toolbox.core.models import BackupEntry
+
+    recorder = _FakeRecorder(tmp_path / "ha.db")
+    hass = _FakeHass(tmp_path, recorder)
+    patches = _make_recorder_patches(recorder)
+    _enter_patches(patches)
+    try:
+        t0 = datetime(2026, 12, 1, 0, 0, tzinfo=timezone.utc)
+
+        # 1. Interrupted Undo: sum ALREADY reverted (10 -> 110), state STILL 10 (expected 110)!
+        # Retry MUST skip sum (no double-inversion to 210!) and restore state to 110.
+        _seed_stat(
+            recorder,
+            statistic_id="sensor.sum_done_state_pending",
+            unit="kWh",
+            unit_class="energy",
+            rows=[(t0, 10.0, 110.0)],
+        )
+        interrupted_rec = create_backup(
+            ws._backup_dir(hass),
+            module="spike_cleaner",
+            strategy="zero_drop",
+            update_state=True,
+            status=BACKUP_STATUS_APPLIED,
+            entries=[
+                BackupEntry(
+                    statistic_id="sensor.sum_done_state_pending",
+                    table=TABLE_STATISTICS,
+                    unit_of_measurement="kWh",
+                    start_ts=t0.timestamp(),
+                    old_state=110.0,
+                    new_state=10.0,
+                    old_sum=110.0,
+                    applied_adjustment=-100.0,
+                    state_updated=True,
+                    action="adjust",
+                    undone=False,
+                    undo_state="in_progress",
+                    pre_undo_sum=10.0,
+                    target_undo_sum=110.0,
+                )
+            ],
+        )
+        c1 = _FakeConn()
+        asyncio.run(
+            _unwrap(ws.ws_backup_undo)(
+                hass, c1, {"id": 1, "backup_id": interrupted_rec.backup_id, "dry_run": False}
+            )
+        )
+        assert c1.error is None
+        assert [(r[1], r[2]) for r in _snapshot_stat(recorder, "sensor.sum_done_state_pending")] == [
+            (110.0, 110.0)
+        ]
+        assert load_backup(ws._backup_dir(hass), interrupted_rec.backup_id).status == BACKUP_STATUS_REVERTED
+
+        # Repeated Undo is a clean no-op
+        c1_repeat = _FakeConn()
+        asyncio.run(
+            _unwrap(ws.ws_backup_undo)(
+                hass, c1_repeat, {"id": 11, "backup_id": interrupted_rec.backup_id, "dry_run": False}
+            )
+        )
+        assert c1_repeat.result["already_reverted"] is True
+        assert [(r[1], r[2]) for r in _snapshot_stat(recorder, "sensor.sum_done_state_pending")] == [
+            (110.0, 110.0)
+        ]
+
+        # 2. State-only Undo restoring NULL (old_state=None, applied_adjustment=0.0)
+        _seed_stat(
+            recorder,
+            statistic_id="sensor.state_only_null",
+            unit="kWh",
+            unit_class="energy",
+            rows=[(t0, 42.0, 100.0)],
+        )
+        so_rec = create_backup(
+            ws._backup_dir(hass),
+            module="spike_cleaner",
+            strategy="state_only",
+            update_state=True,
+            status=BACKUP_STATUS_APPLIED,
+            entries=[
+                BackupEntry(
+                    statistic_id="sensor.state_only_null",
+                    table=TABLE_STATISTICS,
+                    unit_of_measurement="kWh",
+                    start_ts=t0.timestamp(),
+                    old_state=None,
+                    new_state=42.0,
+                    old_sum=100.0,
+                    applied_adjustment=0.0,
+                    state_updated=True,
+                    action="adjust",
+                )
+            ],
+        )
+        c2 = _FakeConn()
+        asyncio.run(
+            _unwrap(ws.ws_backup_undo)(
+                hass, c2, {"id": 2, "backup_id": so_rec.backup_id, "dry_run": False}
+            )
+        )
+        assert c2.error is None
+        assert [(r[1], r[2]) for r in _snapshot_stat(recorder, "sensor.state_only_null")] == [
+            (None, 100.0)
+        ]
+
+        # 3. Missing anchor row on regular `adjust` Undo MUST abort BEFORE shifting subsequent sums!
+        _seed_stat(
+            recorder,
+            statistic_id="sensor.missing_anchor",
+            unit="kWh",
+            unit_class="energy",
+            rows=[(t0 + timedelta(hours=1), 10.0, 10.0)],  # anchor at t0 is missing!
+        )
+        before_ma = _snapshot_stat(recorder, "sensor.missing_anchor")
+        ma_rec = create_backup(
+            ws._backup_dir(hass),
+            module="spike_cleaner",
+            strategy="missing_anchor",
+            update_state=False,
+            status=BACKUP_STATUS_APPLIED,
+            entries=[
+                BackupEntry(
+                    statistic_id="sensor.missing_anchor",
+                    table=TABLE_STATISTICS,
+                    unit_of_measurement="kWh",
+                    start_ts=t0.timestamp(),
+                    old_state=None,
+                    new_state=None,
+                    old_sum=110.0,
+                    applied_adjustment=-100.0,
+                    state_updated=False,
+                    action="adjust",
+                )
+            ],
+        )
+        c3 = _FakeConn()
+        asyncio.run(
+            _unwrap(ws.ws_backup_undo)(
+                hass, c3, {"id": 3, "backup_id": ma_rec.backup_id, "dry_run": False}
+            )
+        )
+        assert c3.error is not None and c3.error[0] == "ambiguous_undo"
+        assert _snapshot_stat(recorder, "sensor.missing_anchor") == before_ma
+        assert load_backup(ws._backup_dir(hass), ma_rec.backup_id).status == BACKUP_STATUS_APPLIED
+
+        # 4. Anchor row with NULL sum on regular `adjust` Undo MUST abort BEFORE writing!
+        _seed_stat(
+            recorder,
+            statistic_id="sensor.null_anchor",
+            unit="kWh",
+            unit_class="energy",
+            rows=[(t0, 10.0, None), (t0 + timedelta(hours=1), 20.0, 20.0)],
+        )
+        before_na = _snapshot_stat(recorder, "sensor.null_anchor")
+        na_rec = create_backup(
+            ws._backup_dir(hass),
+            module="spike_cleaner",
+            strategy="null_anchor",
+            update_state=False,
+            status=BACKUP_STATUS_APPLIED,
+            entries=[
+                BackupEntry(
+                    statistic_id="sensor.null_anchor",
+                    table=TABLE_STATISTICS,
+                    unit_of_measurement="kWh",
+                    start_ts=t0.timestamp(),
+                    old_state=None,
+                    new_state=None,
+                    old_sum=110.0,
+                    applied_adjustment=-100.0,
+                    state_updated=False,
+                    action="adjust",
+                )
+            ],
+        )
+        c4 = _FakeConn()
+        asyncio.run(
+            _unwrap(ws.ws_backup_undo)(
+                hass, c4, {"id": 4, "backup_id": na_rec.backup_id, "dry_run": False}
+            )
+        )
+        assert c4.error is not None and c4.error[0] == "ambiguous_undo"
+        assert _snapshot_stat(recorder, "sensor.null_anchor") == before_na
     finally:
         _exit_patches(patches)
         recorder.dispose()

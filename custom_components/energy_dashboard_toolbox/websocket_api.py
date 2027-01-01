@@ -1394,7 +1394,21 @@ async def ws_backup_undo(
                     )
             elif e.action == "overwrite":
                 if cur is None:
-                    missing_overwrites.append((idx, e))
+                    # Missing overwritten row during crash recovery cannot be proven to be
+                    # caused by this operation (could have been deleted independently).
+                    ambiguous_details.append(
+                        {
+                            "statistic_id": e.statistic_id,
+                            "table": e.table,
+                            "start_ts": e.start_ts,
+                            "action": "overwrite",
+                            "reason": "missing_overwritten_row",
+                            "old_sum": e.old_sum,
+                            "expected_sum": e.new_sum,
+                            "old_state": e.old_state,
+                            "expected_state": e.new_state,
+                        }
+                    )
                     continue
                 cur_state, cur_sum = cur
                 check_sum = e.sum_recorded or (e.new_sum is not None)
@@ -1493,16 +1507,6 @@ async def ws_backup_undo(
                 msg["id"],
                 "ambiguous_recovery",
                 f"Recovery aborted: {len(ambiguous_details)} row(s) in '{backup_id}' are ambiguous and cannot be safely undone.",
-            )
-            return
-
-        if executed_indexed and force and missing_overwrites:
-            executed_indexed.extend(missing_overwrites)
-        elif missing_overwrites and not executed_indexed:
-            connection.send_error(
-                msg["id"],
-                "ambiguous_recovery",
-                f"Recovery aborted: {len(missing_overwrites)} overwritten row(s) are missing with no confirmed committed changes.",
             )
             return
 
@@ -1678,43 +1682,67 @@ async def ws_backup_undo(
             table=entry.table,
         )
         cur_row = cur_map.get(entry.start_ts)
-        cur_sum = cur_row[1] if cur_row is not None else None
+        # Never invert an offset or update state when the anchor row is missing.
+        if cur_row is None:
+            connection.send_error(
+                msg["id"],
+                "ambiguous_undo",
+                f"Undo aborted: anchor row missing for {entry.statistic_id} at {entry.start_ts}.",
+            )
+            return
+        cur_state, cur_sum = cur_row
+        wants_sum = abs(entry.applied_adjustment) > 0
+        wants_state = bool(entry.state_updated)
 
-        # Write-ahead crash recovery check for interrupted offset inversion:
+        if wants_sum and cur_sum is None:
+            connection.send_error(
+                msg["id"],
+                "ambiguous_undo",
+                f"Undo aborted: anchor row sum is NULL for {entry.statistic_id} at {entry.start_ts}.",
+            )
+            return
+
+        # Evaluate SUM and STATE independently so an interrupted undo that already
+        # reverted `sum` still restores `state` (including NULL and state-only entries).
+        need_sum = False
+        need_state = False
+        pre_sum: float | None = entry.pre_undo_sum
+        target_sum: float | None = entry.target_undo_sum
+
         if entry.undo_state == "in_progress":
-            if entry.target_undo_sum is not None and not _vals_differ(entry.target_undo_sum, cur_sum):
-                # Offset was already committed before the crash — never invert a second time!
-                all_entries[idx] = dc_replace(entry, undone=True, undo_state="done")
-                snap = list(all_entries)
-                await hass.async_add_executor_job(
-                    lambda: update_backup_status(backup_dir, backup_id, record.status, entries=snap)
-                )
-                continue
-            if entry.pre_undo_sum is not None and _vals_differ(entry.pre_undo_sum, cur_sum):
-                connection.send_error(
-                    msg["id"],
-                    "ambiguous_undo",
-                    f"Undo aborted: interrupted offset for {entry.statistic_id} at {entry.start_ts} "
-                    "is neither at pre-undo nor target-undo sum.",
-                )
-                return
-            if entry.pre_undo_sum is None or entry.target_undo_sum is None:
-                connection.send_error(
-                    msg["id"],
-                    "ambiguous_undo",
-                    f"Undo aborted: interrupted offset for {entry.statistic_id} at {entry.start_ts} "
-                    "lacks persisted pre/target sums.",
-                )
-                return
-            pre_sum = entry.pre_undo_sum
-            target_sum = entry.target_undo_sum
+            if wants_sum:
+                if target_sum is None or pre_sum is None:
+                    connection.send_error(
+                        msg["id"],
+                        "ambiguous_undo",
+                        f"Undo aborted: interrupted offset for {entry.statistic_id} at {entry.start_ts} "
+                        "lacks persisted pre/target sums.",
+                    )
+                    return
+                if not _vals_differ(target_sum, cur_sum):
+                    need_sum = False  # sum already reverted before crash
+                elif not _vals_differ(pre_sum, cur_sum):
+                    need_sum = True  # sum not yet reverted before crash
+                else:
+                    connection.send_error(
+                        msg["id"],
+                        "ambiguous_undo",
+                        f"Undo aborted: interrupted offset for {entry.statistic_id} at {entry.start_ts} "
+                        "is neither at pre-undo nor target-undo sum.",
+                    )
+                    return
+            if wants_state:
+                need_state = _vals_differ(entry.old_state, cur_state)
         else:
             pre_sum = cur_sum
             target_sum = (
                 round(cur_sum - entry.applied_adjustment, 6)
-                if cur_sum is not None and abs(entry.applied_adjustment) > 0
+                if wants_sum and cur_sum is not None
                 else cur_sum
             )
+            need_sum = wants_sum
+            need_state = wants_state and _vals_differ(entry.old_state, cur_state)
+
             in_progress_entry = dc_replace(
                 entry,
                 undo_state="in_progress",
@@ -1728,7 +1756,7 @@ async def ws_backup_undo(
             )
             entry = in_progress_entry
 
-        if abs(entry.applied_adjustment) > 0:
+        if need_sum:
             apply_sum_adjustment(
                 hass,
                 statistic_id=entry.statistic_id,
@@ -1736,7 +1764,7 @@ async def ws_backup_undo(
                 adjustment=-entry.applied_adjustment,
                 unit_of_measurement=entry.unit_of_measurement,
             )
-        if entry.state_updated and entry.old_state is not None:
+        if need_state:
             await async_update_statistic_state(
                 hass,
                 statistic_id=entry.statistic_id,
@@ -1744,21 +1772,30 @@ async def ws_backup_undo(
                 new_state=entry.old_state,
                 table=entry.table,
             )
-        await async_wait_recorder_done(hass)
+        if need_sum or need_state:
+            await async_wait_recorder_done(hass)
 
-        if target_sum is not None and abs(entry.applied_adjustment) > 0:
+        # Always verify BOTH requested fields (sum and/or state, including state-only and NULL).
+        if wants_sum or wants_state:
             ok, mismatches, _ = await async_verify_statistic_rows(
                 hass,
                 statistic_id=entry.statistic_id,
-                expected_rows=[(entry.start_ts, entry.old_state if entry.state_updated else None, target_sum)],
+                expected_rows=[
+                    (
+                        entry.start_ts,
+                        entry.old_state if wants_state else None,
+                        target_sum if wants_sum else None,
+                    )
+                ],
                 table=entry.table,
-                check_state=bool(entry.state_updated and entry.old_state is not None),
+                check_state=wants_state,
+                check_sum=wants_sum,
             )
             if not ok:
                 connection.send_error(
                     msg["id"],
                     "undo_verify_failed",
-                    f"Undo verification failed for offset on {entry.statistic_id}: {len(mismatches)} mismatch(es).",
+                    f"Undo verification failed for {entry.statistic_id}: {len(mismatches)} mismatch(es).",
                 )
                 return
 

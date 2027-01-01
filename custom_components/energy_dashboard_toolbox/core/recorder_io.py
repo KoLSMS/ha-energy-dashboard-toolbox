@@ -154,7 +154,7 @@ async def async_update_statistic_state(
     *,
     statistic_id: str,
     start_ts: float,
-    new_state: float,
+    new_state: float | None,
     table: str = TABLE_STATISTICS,
 ) -> int:
     """Update the `state` column of a single statistic row by statistic_id and start_ts."""
