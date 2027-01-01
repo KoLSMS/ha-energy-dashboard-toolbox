@@ -1342,9 +1342,9 @@ async def ws_backup_undo(
     # `executed`, `not_executed`, or `ambiguous` against persisted old/expected-new values.
     # Never blindly invert an unproven `adjust` offset or overwrite an ambiguous row!
     is_recovery = record.status in (BACKUP_STATUS_PENDING, BACKUP_STATUS_FAILED)
+    newly_done_recovery: list[tuple[int, BackupEntry]] = []
     if is_recovery:
         executed_indexed: list[tuple[int, BackupEntry]] = []
-        missing_overwrites: list[tuple[int, BackupEntry]] = []
         ambiguous_details: list[dict[str, Any]] = []
         row_lookup_cache: dict[tuple[str, str], dict[float, tuple[float | None, float | None]]] = {}
 
@@ -1394,8 +1394,6 @@ async def ws_backup_undo(
                     )
             elif e.action == "overwrite":
                 if cur is None:
-                    # Missing overwritten row during crash recovery cannot be proven to be
-                    # caused by this operation (could have been deleted independently).
                     ambiguous_details.append(
                         {
                             "statistic_id": e.statistic_id,
@@ -1442,8 +1440,9 @@ async def ws_backup_undo(
                         }
                     )
             else:
-                # Legacy offset-based `adjust` entry: require proof via old_sum / pre_undo_sum!
-                if abs(e.applied_adjustment) <= 0 and not e.state_updated:
+                wants_sum = abs(e.applied_adjustment) > 0
+                wants_state = bool(e.state_updated)
+                if not wants_sum and not wants_state:
                     continue  # no-op
                 if cur is None:
                     ambiguous_details.append(
@@ -1451,44 +1450,78 @@ async def ws_backup_undo(
                     )
                     continue
                 cur_state, cur_sum = cur
-                if e.undo_state == "in_progress" and e.target_undo_sum is not None and e.pre_undo_sum is not None:
-                    if not _vals_differ(e.target_undo_sum, cur_sum):
-                        all_entries[idx] = dc_replace(e, undone=True, undo_state="done")
-                        continue
-                    if not _vals_differ(e.pre_undo_sum, cur_sum):
+                has_new_state = e.new_state is not None or e.state_recorded
+
+                if e.undo_state == "in_progress":
+                    # Classify SUM and STATE independently so a completed sum undo never
+                    # hides a still-pending state restore (or an external state edit).
+                    if not wants_sum:
+                        s_stat = "done"
+                    elif e.target_undo_sum is None or e.pre_undo_sum is None:
+                        s_stat = "ambiguous"
+                    elif not _vals_differ(e.target_undo_sum, cur_sum):
+                        s_stat = "done"
+                    elif not _vals_differ(e.pre_undo_sum, cur_sum):
+                        s_stat = "pending"
+                    else:
+                        s_stat = "ambiguous"
+
+                    if not wants_state:
+                        st_stat = "done"
+                    elif not _vals_differ(e.old_state, cur_state):
+                        st_stat = "done"
+                    elif has_new_state and not _vals_differ(e.new_state, cur_state):
+                        st_stat = "pending"
+                    else:
+                        st_stat = "ambiguous"
+
+                    if s_stat == "ambiguous" or st_stat == "ambiguous":
+                        ambiguous_details.append(
+                            {
+                                "statistic_id": e.statistic_id,
+                                "table": e.table,
+                                "start_ts": e.start_ts,
+                                "action": "adjust",
+                                "reason": "ambiguous_after_interrupted_undo",
+                                "sum_status": s_stat,
+                                "state_status": st_stat,
+                                "expected_sum": e.pre_undo_sum,
+                                "target_undo_sum": e.target_undo_sum,
+                                "actual_sum": cur_sum,
+                                "old_state": e.old_state,
+                                "expected_state": e.new_state,
+                                "actual_state": cur_state,
+                            }
+                        )
+                    elif s_stat == "done" and st_stat == "done":
+                        newly_done_recovery.append((idx, e))
+                    else:
                         executed_indexed.append((idx, e))
-                        continue
-                    ambiguous_details.append(
-                        {
-                            "statistic_id": e.statistic_id,
-                            "table": e.table,
-                            "start_ts": e.start_ts,
-                            "action": "adjust",
-                            "reason": "ambiguous_after_interrupted_undo",
-                            "expected_sum": e.pre_undo_sum,
-                            "target_undo_sum": e.target_undo_sum,
-                            "actual_sum": cur_sum,
-                        }
-                    )
                     continue
-                if e.old_sum is None:
-                    ambiguous_details.append(
-                        {
-                            "statistic_id": e.statistic_id,
-                            "table": e.table,
-                            "start_ts": e.start_ts,
-                            "action": "adjust",
-                            "reason": "missing_old_sum_proof",
-                            "actual_sum": cur_sum,
-                        }
-                    )
-                    continue
-                expected_after = round(e.old_sum + e.applied_adjustment, 6)
-                if not _vals_differ(expected_after, cur_sum):
-                    executed_indexed.append((idx, e))
+
+                # Idle `adjust` entry in recovery: check SUM and STATE separately.
+                # Unchanged sum MUST NEVER serve as proof for a state-only change!
+                if not wants_sum:
+                    s_stat = "skip"
+                elif e.old_sum is None or cur_sum is None:
+                    s_stat = "ambiguous"
+                elif not _vals_differ(round(e.old_sum + e.applied_adjustment, 6), cur_sum):
+                    s_stat = "executed"
                 elif not _vals_differ(e.old_sum, cur_sum):
-                    continue  # provably not_executed
+                    s_stat = "not_executed"
                 else:
+                    s_stat = "ambiguous"
+
+                if not wants_state:
+                    st_stat = "skip"
+                elif has_new_state and not _vals_differ(e.new_state, cur_state):
+                    st_stat = "executed"
+                elif not _vals_differ(e.old_state, cur_state):
+                    st_stat = "not_executed"
+                else:
+                    st_stat = "ambiguous"
+
+                if s_stat == "ambiguous" or st_stat == "ambiguous":
                     ambiguous_details.append(
                         {
                             "statistic_id": e.statistic_id,
@@ -1496,17 +1529,50 @@ async def ws_backup_undo(
                             "start_ts": e.start_ts,
                             "action": "adjust",
                             "reason": "row_matches_neither_old_nor_new",
+                            "sum_status": s_stat,
+                            "state_status": st_stat,
                             "old_sum": e.old_sum,
-                            "expected_sum": expected_after,
+                            "expected_sum": round(e.old_sum + e.applied_adjustment, 6) if e.old_sum is not None else None,
                             "actual_sum": cur_sum,
+                            "old_state": e.old_state,
+                            "expected_state": e.new_state,
+                            "actual_state": cur_state,
                         }
                     )
+                elif s_stat == "executed" or st_stat == "executed":
+                    executed_indexed.append((idx, e))
+                # else: all requested fields are provably `not_executed` -> skip!
 
         if ambiguous_details:
             connection.send_error(
                 msg["id"],
                 "ambiguous_recovery",
                 f"Recovery aborted: {len(ambiguous_details)} row(s) in '{backup_id}' are ambiguous and cannot be safely undone.",
+            )
+            return
+
+        if newly_done_recovery and not dry_run:
+            for idx, e in newly_done_recovery:
+                all_entries[idx] = dc_replace(e, undone=True, undo_state="done")
+            snap = list(all_entries)
+            await hass.async_add_executor_job(
+                lambda: update_backup_status(backup_dir, backup_id, record.status, entries=snap)
+            )
+
+        if not executed_indexed and newly_done_recovery and not dry_run:
+            await hass.async_add_executor_job(mark_backup_reverted, backup_dir, backup_id)
+            connection.send_result(
+                msg["id"],
+                {
+                    "dry_run": False,
+                    "backup_id": backup_id,
+                    "reverted": len(newly_done_recovery),
+                    "deleted_rows": 0,
+                    "restored_rows": 0,
+                    "conflicts": 0,
+                    "forced": bool(force),
+                    "overlapping_backups": overlapping,
+                },
             )
             return
 
