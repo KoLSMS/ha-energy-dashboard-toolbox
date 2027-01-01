@@ -245,11 +245,11 @@ def resolve_native_fixed_costs_for_window(
         rec_sum = float(rec_info[0]) if rec_info else 0.0
         first_day = rec_info[1] if rec_info else None
 
-        if rec_sum > 0 and first_day is not None:
+        if rec_info is not None and first_day is not None:
             recorded_total += rec_sum
             any_recorded = True
 
-            # Align first positive charge to its billing period start so a sensor created
+            # Align first covered day to its billing period start so a sensor created
             # mid-month/mid-year does not double-count the current period already charged.
             covered_start = _period_start_date(first_day, period)
             if covered_start > start_day and amount is not None:
@@ -273,14 +273,14 @@ def resolve_native_fixed_costs_for_window(
                 any_estimated = True
 
     total = round(recorded_total + estimated_total, 2)
-    if total <= 0:
-        mode = "none"
-    elif any_recorded and any_estimated:
+    if any_recorded and any_estimated:
         mode = "partial"
     elif any_recorded:
         mode = "recorded"
-    else:
+    elif total > 0 or any_estimated:
         mode = "estimated"
+    else:
+        mode = "none"
 
     return {
         "amount": total,

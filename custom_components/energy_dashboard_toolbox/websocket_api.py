@@ -93,6 +93,7 @@ from .core.backup import (
     load_backup,
     mark_backup_reverted,
     prune_backups,
+    update_backup_status,
 )
 from .core.energy_sources import (
     async_get_energy_dashboard_data,
@@ -102,10 +103,17 @@ from .core.energy_sources import (
     get_native_fixed_cost_sensors,
 )
 from .core.health import async_run_health_check
-from .core.models import BackupEntry, DetectionConfig
+from .core.models import (
+    BACKUP_STATUS_APPLIED,
+    BACKUP_STATUS_FAILED,
+    BACKUP_STATUS_PENDING,
+    BackupEntry,
+    DetectionConfig,
+)
 from .core.recorder_io import (
     apply_sum_adjustment,
     async_delete_statistic_rows,
+    async_load_earliest_statistic_ts,
     async_load_statistic_rows_map,
     async_load_statistics_series,
     async_restore_statistic_rows,
@@ -344,19 +352,23 @@ async def async_resolve_native_fixed_cost(
             )
             for fc_id, stat_id in fc_id_to_stat.items():
                 ser = series_map.get(stat_id)
-                if not ser or not ser.points:
+                earliest_ts = await async_load_earliest_statistic_ts(
+                    hass, statistic_id=stat_id, table=TABLE_STATISTICS
+                )
+                if earliest_ts is None:
                     continue
-                deltas = _series_to_deltas(ser.points)
-                filtered = {ts: val for ts, val in deltas.items() if start_ts <= ts < end_ts}
-                if not filtered:
-                    continue
-                rec_sum = sum_net_deltas(filtered)
-                pos_ts = [ts for ts, val in filtered.items() if val > 0]
-                if rec_sum > 0 and pos_ts:
-                    first_day = dt_util.as_local(
-                        datetime.fromtimestamp(min(pos_ts), tz=timezone.utc)
-                    ).date()
-                    recorded_by_id[fc_id] = (rec_sum, first_day)
+                earliest_day = dt_util.as_local(
+                    datetime.fromtimestamp(earliest_ts, tz=timezone.utc)
+                ).date()
+                rec_sum = 0.0
+                if ser and ser.points:
+                    deltas = _series_to_deltas(ser.points)
+                    filtered = {ts: val for ts, val in deltas.items() if start_ts <= ts < end_ts}
+                    if filtered:
+                        rec_sum = sum_net_deltas(filtered)
+                # Record coverage even when rec_sum == 0.0 so a fully tracked zero-charge
+                # window is reported as `recorded` instead of falling back to `estimated`.
+                recorded_by_id[fc_id] = (rec_sum, earliest_day)
         except Exception as err:  # pragma: no cover - defensive for stripped HA envs
             _LOGGER.debug("Could not load native fixed cost stats for %s: %s", resource, err)
 
@@ -1041,33 +1053,52 @@ async def ws_spike_fix(
     ]
 
     backup_dir = _backup_dir(hass)
-    record = await hass.async_add_executor_job(
-        lambda: create_backup(
-            backup_dir,
-            module=MODULE_SPIKE_CLEANER,
-            strategy=strategy,
-            update_state=update_state,
-            entries=entries,
+    try:
+        record = await hass.async_add_executor_job(
+            lambda: create_backup(
+                backup_dir,
+                module=MODULE_SPIKE_CLEANER,
+                strategy=strategy,
+                update_state=update_state,
+                entries=entries,
+                status=BACKUP_STATUS_PENDING,
+            )
         )
-    )
+    except OSError as err:
+        connection.send_error(msg["id"], "backup_failed", f"Could not persist backup: {err}")
+        return
 
-    for item in plan:
-        if abs(item.adjustment) > 0:
-            apply_sum_adjustment(
-                hass,
-                statistic_id=item.statistic_id,
-                start_ts=item.start_ts,
-                adjustment=item.adjustment,
-                unit_of_measurement=item.unit_of_measurement,
+    try:
+        for item in plan:
+            if abs(item.adjustment) > 0:
+                apply_sum_adjustment(
+                    hass,
+                    statistic_id=item.statistic_id,
+                    start_ts=item.start_ts,
+                    adjustment=item.adjustment,
+                    unit_of_measurement=item.unit_of_measurement,
+                )
+            if update_state and item.new_state is not None:
+                await async_update_statistic_state(
+                    hass,
+                    statistic_id=item.statistic_id,
+                    start_ts=item.start_ts,
+                    new_state=item.new_state,
+                    table=item.table,
+                )
+        await async_wait_recorder_done(hass)
+    except Exception as err:
+        await hass.async_add_executor_job(
+            lambda: update_backup_status(
+                backup_dir, record.backup_id, BACKUP_STATUS_FAILED, error=str(err)
             )
-        if update_state and item.new_state is not None:
-            await async_update_statistic_state(
-                hass,
-                statistic_id=item.statistic_id,
-                start_ts=item.start_ts,
-                new_state=item.new_state,
-                table=item.table,
-            )
+        )
+        connection.send_error(msg["id"], "apply_failed", str(err))
+        return
+
+    await hass.async_add_executor_job(
+        lambda: update_backup_status(backup_dir, record.backup_id, BACKUP_STATUS_APPLIED)
+    )
 
     await hass.async_add_executor_job(
         lambda: prune_backups(
@@ -1250,6 +1281,7 @@ async def ws_backup_delete(
         vol.Required("type"): f"{DOMAIN}/backup_undo",
         vol.Required("backup_id"): str,
         vol.Optional("dry_run", default=True): bool,
+        vol.Optional("force", default=False): bool,
     }
 )
 @websocket_api.async_response
@@ -1258,10 +1290,11 @@ async def ws_backup_undo(
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    """Preview or apply undo for a stored backup snapshot."""
+    """Preview or apply conflict-safe undo for a stored backup snapshot."""
     backup_dir = _backup_dir(hass)
     backup_id = str(msg["backup_id"])
     dry_run = bool(msg["dry_run"])
+    force = bool(msg.get("force", False))
 
     try:
         record = await hass.async_add_executor_job(load_backup, backup_dir, backup_id)
@@ -1269,30 +1302,19 @@ async def ws_backup_undo(
         connection.send_error(msg["id"], "not_found", str(err))
         return
 
+    if record.status in (BACKUP_STATUS_PENDING, BACKUP_STATUS_FAILED):
+        connection.send_error(
+            msg["id"],
+            "invalid_status",
+            f"Backup '{backup_id}' has status '{record.status}' and cannot be undone.",
+        )
+        return
+
     overlapping = await hass.async_add_executor_job(
         find_newer_overlapping_backups, backup_dir, record
     )
 
-    if dry_run or record.is_reverted:
-        connection.send_result(
-            msg["id"],
-            {
-                "dry_run": True,
-                "backup_id": record.backup_id,
-                "already_reverted": record.is_reverted,
-                "entry_count": len(record.entries),
-                "insert_count": sum(1 for e in record.entries if e.action == "insert"),
-                "overwrite_count": sum(1 for e in record.entries if e.action == "overwrite"),
-                "adjust_count": sum(1 for e in record.entries if e.action == "adjust"),
-                "total_adjustment": record.total_adjustment,
-                "overlapping_backups": overlapping,
-            },
-        )
-        return
-
-    # Group row-level operations (insert/overwrite) per (statistic_id, table)
-    # so inserted rows are actually deleted and overwritten/shifted rows are
-    # restored to their exact prior (state, sum) values.
+    # Phase 1: Inspect ALL affected rows (both tables) before making any change.
     inserts_by_key: dict[tuple[str, str], list[BackupEntry]] = {}
     overwrites_by_key: dict[tuple[str, str], list[BackupEntry]] = {}
     adjust_entries: list[BackupEntry] = []
@@ -1304,40 +1326,83 @@ async def ws_backup_undo(
         else:
             adjust_entries.append(entry)
 
-    conflicts = 0
-    deleted_rows = 0
-    restored_rows = 0
-
-    for (stat_id, table), group in inserts_by_key.items():
+    conflict_details: list[dict[str, Any]] = []
+    for (stat_id, table), group in list(inserts_by_key.items()) + list(overwrites_by_key.items()):
         timestamps = [e.start_ts for e in group]
         cur_map = await async_load_statistic_rows_map(
             hass, statistic_id=stat_id, start_timestamps=timestamps, table=table
         )
         for e in group:
-            if e.start_ts in cur_map and e.new_sum is not None:
-                cur_state, cur_sum = cur_map[e.start_ts]
-                if cur_sum is not None and abs(cur_sum - e.new_sum) > 1e-4:
-                    conflicts += 1
-                elif e.new_state is not None and cur_state is not None and abs(cur_state - e.new_state) > 1e-4:
-                    conflicts += 1
+            if e.start_ts not in cur_map:
+                continue
+            cur_state, cur_sum = cur_map[e.start_ts]
+            sum_mismatch = (
+                e.new_sum is not None
+                and cur_sum is not None
+                and abs(cur_sum - e.new_sum) > 1e-4
+            )
+            state_mismatch = (
+                e.new_state is not None
+                and cur_state is not None
+                and abs(cur_state - e.new_state) > 1e-4
+            )
+            if sum_mismatch or state_mismatch:
+                conflict_details.append(
+                    {
+                        "statistic_id": stat_id,
+                        "table": table,
+                        "start_ts": e.start_ts,
+                        "action": e.action,
+                        "expected_sum": e.new_sum,
+                        "actual_sum": cur_sum,
+                        "expected_state": e.new_state,
+                        "actual_state": cur_state,
+                    }
+                )
+
+    if dry_run or record.is_reverted:
+        connection.send_result(
+            msg["id"],
+            {
+                "dry_run": True,
+                "backup_id": record.backup_id,
+                "status": record.status,
+                "already_reverted": record.is_reverted,
+                "entry_count": len(record.entries),
+                "insert_count": sum(1 for e in record.entries if e.action == "insert"),
+                "overwrite_count": sum(1 for e in record.entries if e.action == "overwrite"),
+                "adjust_count": sum(1 for e in record.entries if e.action == "adjust"),
+                "conflicts": len(conflict_details),
+                "conflict_details": conflict_details,
+                "total_adjustment": record.total_adjustment,
+                "overlapping_backups": overlapping,
+            },
+        )
+        return
+
+    # Never silently overwrite later edits unless the caller explicitly passes force=True.
+    if conflict_details and not force:
+        connection.send_error(
+            msg["id"],
+            "conflict",
+            f"Undo aborted: {len(conflict_details)} row(s) changed after backup '{backup_id}'. "
+            "Review conflicts or pass force=true to override.",
+        )
+        return
+
+    # Phase 2: Execute exact deletes / restores / adjustments.
+    deleted_rows = 0
+    restored_rows = 0
+    for (stat_id, table), group in inserts_by_key.items():
         deleted_rows += await async_delete_statistic_rows(
-            hass, statistic_id=stat_id, start_timestamps=timestamps, table=table
+            hass,
+            statistic_id=stat_id,
+            start_timestamps=[e.start_ts for e in group],
+            table=table,
         )
 
     for (stat_id, table), group in overwrites_by_key.items():
-        timestamps = [e.start_ts for e in group]
-        cur_map = await async_load_statistic_rows_map(
-            hass, statistic_id=stat_id, start_timestamps=timestamps, table=table
-        )
-        restore_rows: list[tuple[float, float | None, float | None]] = []
-        for e in group:
-            if e.start_ts in cur_map and e.new_sum is not None:
-                cur_state, cur_sum = cur_map[e.start_ts]
-                if cur_sum is not None and abs(cur_sum - e.new_sum) > 1e-4:
-                    conflicts += 1
-                elif e.new_state is not None and cur_state is not None and abs(cur_state - e.new_state) > 1e-4:
-                    conflicts += 1
-            restore_rows.append((e.start_ts, e.old_state, e.old_sum))
+        restore_rows = [(e.start_ts, e.old_state, e.old_sum) for e in group]
         restored_rows += await async_restore_statistic_rows(
             hass, statistic_id=stat_id, rows=restore_rows, table=table
         )
@@ -1372,7 +1437,8 @@ async def ws_backup_undo(
             "reverted": len(record.entries),
             "deleted_rows": deleted_rows,
             "restored_rows": restored_rows,
-            "conflicts": conflicts,
+            "conflicts": len(conflict_details),
+            "forced": bool(conflict_details and force),
             "overlapping_backups": overlapping,
         },
     )
@@ -1704,6 +1770,22 @@ async def ws_base_fee_backfill(
         )
         return
 
+    backup_dir = _backup_dir(hass)
+    pending_backup_id: list[str] = []
+
+    async def _create_pending_bf(entries: list[BackupEntry]) -> None:
+        rec = await hass.async_add_executor_job(
+            lambda: create_backup(
+                backup_dir,
+                module=MODULE_BASE_FEE,
+                strategy="base_fee_backfill",
+                update_state=True,
+                entries=entries,
+                status=BACKUP_STATUS_PENDING,
+            )
+        )
+        pending_backup_id.append(rec.backup_id)
+
     try:
         periods = _parse_fee_periods(cfg.get("periods") or [])
         earliest = periods[0].start
@@ -1717,29 +1799,31 @@ async def ws_base_fee_backfill(
             periods=periods,
             dry_run=dry_run,
             booking_mode=str(cfg.get("booking_mode") or "pro_rata"),
+            before_write=_create_pending_bf if not dry_run else None,
         )
+    except OSError as err:
+        connection.send_error(msg["id"], "backup_failed", f"Could not persist backup: {err}")
+        return
     except Exception as err:
         from homeassistant.exceptions import HomeAssistantError
 
+        if pending_backup_id:
+            await hass.async_add_executor_job(
+                lambda: update_backup_status(
+                    backup_dir, pending_backup_id[0], BACKUP_STATUS_FAILED, error=str(err)
+                )
+            )
         if isinstance(err, (BaseFeeError, IndexError, ValueError, HomeAssistantError)):
             connection.send_error(msg["id"], "backfill_error", str(err))
             return
         raise
 
-    backup_id: str | None = None
-    if not dry_run and result.backup_entries:
+    backup_id: str | None = pending_backup_id[0] if pending_backup_id else None
+    if backup_id is not None:
         opts = _current_options(hass)
-        backup_dir = _backup_dir(hass)
-        record = await hass.async_add_executor_job(
-            lambda: create_backup(
-                backup_dir,
-                module=MODULE_BASE_FEE,
-                strategy="base_fee_backfill",
-                update_state=True,
-                entries=result.backup_entries,
-            )
+        await hass.async_add_executor_job(
+            lambda: update_backup_status(backup_dir, backup_id, BACKUP_STATUS_APPLIED)
         )
-        backup_id = record.backup_id
         await hass.async_add_executor_job(
             lambda: prune_backups(
                 backup_dir,
@@ -1917,24 +2001,43 @@ async def ws_overtracking_fix(
 
     opts = _current_options(hass)
     backup_dir = _backup_dir(hass)
-    record = await hass.async_add_executor_job(
-        lambda: create_backup(
-            backup_dir,
-            module=MODULE_OVERTRACKING,
-            strategy="shift_next_hour",
-            update_state=False,
-            entries=backup_entries,
+    try:
+        record = await hass.async_add_executor_job(
+            lambda: create_backup(
+                backup_dir,
+                module=MODULE_OVERTRACKING,
+                strategy="shift_next_hour",
+                update_state=False,
+                entries=backup_entries,
+                status=BACKUP_STATUS_PENDING,
+            )
         )
-    )
+    except OSError as err:
+        connection.send_error(msg["id"], "backup_failed", f"Could not persist backup: {err}")
+        return
 
-    for entry in backup_entries:
-        apply_sum_adjustment(
-            hass,
-            statistic_id=entry.statistic_id,
-            start_ts=entry.start_ts,
-            adjustment=entry.applied_adjustment,
-            unit_of_measurement=entry.unit_of_measurement,
+    try:
+        for entry in backup_entries:
+            apply_sum_adjustment(
+                hass,
+                statistic_id=entry.statistic_id,
+                start_ts=entry.start_ts,
+                adjustment=entry.applied_adjustment,
+                unit_of_measurement=entry.unit_of_measurement,
+            )
+        await async_wait_recorder_done(hass)
+    except Exception as err:
+        await hass.async_add_executor_job(
+            lambda: update_backup_status(
+                backup_dir, record.backup_id, BACKUP_STATUS_FAILED, error=str(err)
+            )
         )
+        connection.send_error(msg["id"], "overtracking_fix_failed", str(err))
+        return
+
+    await hass.async_add_executor_job(
+        lambda: update_backup_status(backup_dir, record.backup_id, BACKUP_STATUS_APPLIED)
+    )
 
     await hass.async_add_executor_job(
         lambda: prune_backups(
@@ -2311,6 +2414,23 @@ async def ws_cost_backfill_run(
                     dt_util.start_of_local_day(datetime(d_s.year, d_s.month, d_s.day))
                 )
 
+    backup_dir = _backup_dir(hass)
+    pending_backup_id: list[str] = []
+
+    async def _create_pending_cb(entries: list[BackupEntry]) -> None:
+        rec = await hass.async_add_executor_job(
+            lambda: create_backup(
+                backup_dir,
+                module=MODULE_COST_BACKFILL,
+                strategy="cost_backfill",
+                update_state=True,
+                entries=entries,
+                status=BACKUP_STATUS_PENDING,
+            )
+        )
+        pending_backup_id.append(rec.backup_id)
+
+    try:
         result = await async_backfill_historic_costs(
             hass,
             source_statistic=str(cfg["source_statistic"]),
@@ -2320,10 +2440,20 @@ async def ws_cost_backfill_run(
             start_bound=start_bound,
             dry_run=dry_run,
             selected_months=selected_months,
+            before_write=_create_pending_cb if not dry_run else None,
         )
+    except OSError as err:
+        connection.send_error(msg["id"], "backup_failed", f"Could not persist backup: {err}")
+        return
     except Exception as err:
         from homeassistant.exceptions import HomeAssistantError
 
+        if pending_backup_id:
+            await hass.async_add_executor_job(
+                lambda: update_backup_status(
+                    backup_dir, pending_backup_id[0], BACKUP_STATUS_FAILED, error=str(err)
+                )
+            )
         if isinstance(
             err,
             (CostBackfillError, IndexError, ValueError, KeyError, TypeError, HomeAssistantError),
@@ -2332,20 +2462,12 @@ async def ws_cost_backfill_run(
             return
         raise
 
-    backup_id: str | None = None
-    if not dry_run and result.backup_entries:
+    backup_id: str | None = pending_backup_id[0] if pending_backup_id else None
+    if backup_id is not None:
         opts = _current_options(hass)
-        backup_dir = _backup_dir(hass)
-        record = await hass.async_add_executor_job(
-            lambda: create_backup(
-                backup_dir,
-                module=MODULE_COST_BACKFILL,
-                strategy="cost_backfill",
-                update_state=True,
-                entries=result.backup_entries,
-            )
+        await hass.async_add_executor_job(
+            lambda: update_backup_status(backup_dir, backup_id, BACKUP_STATUS_APPLIED)
         )
-        backup_id = record.backup_id
         await hass.async_add_executor_job(
             lambda: prune_backups(
                 backup_dir,
@@ -2904,8 +3026,8 @@ async def ws_meter_replace_execute(
             )
         )
 
-    # Snapshot exact pre-write rows BEFORE writing so undo can delete inserted
-    # rows and restore exact prior (state, sum) values for shifted rows.
+    # Snapshot exact pre-write rows & persist write-ahead `pending` backup
+    # BEFORE any Recorder write (if backup fails, zero DB rows are touched).
     write_timestamps = [ts for ts, _, _ in plan.copied_rows] + [ts for ts, _, _ in plan.shifted_rows]
     existing_before_write = await async_load_statistic_rows_map(
         hass,
@@ -2914,17 +3036,6 @@ async def ws_meter_replace_execute(
         table=TABLE_STATISTICS,
     )
 
-    try:
-        if is_external:
-            async_add_external_statistics(hass, metadata, stat_rows)
-        else:
-            async_import_statistics(hass, metadata, stat_rows)
-        await async_wait_recorder_done(hass)
-    except (HomeAssistantError, ValueError, TypeError) as err:
-        connection.send_error(msg["id"], "merge_failed", str(err))
-        return
-
-    # Persist backup ONLY AFTER the recorder import succeeded.
     backup_entries: list[BackupEntry] = []
     adj_recorded = False
     for ts, s_val, st_val in plan.copied_rows + plan.shifted_rows:
@@ -2969,14 +3080,48 @@ async def ws_meter_replace_execute(
 
     opts = _current_options(hass)
     backup_dir = _backup_dir(hass)
-    record = await hass.async_add_executor_job(
-        lambda: create_backup(
-            backup_dir,
-            module=MODULE_METER_REPLACE,
-            strategy="merge_history",
-            update_state=False,
-            entries=backup_entries,
+    try:
+        record = await hass.async_add_executor_job(
+            lambda: create_backup(
+                backup_dir,
+                module=MODULE_METER_REPLACE,
+                strategy="merge_history",
+                update_state=False,
+                entries=backup_entries,
+                status=BACKUP_STATUS_PENDING,
+            )
         )
+    except OSError as err:
+        connection.send_error(msg["id"], "backup_failed", f"Could not persist backup: {err}")
+        return
+
+    try:
+        if is_external:
+            async_add_external_statistics(hass, metadata, stat_rows)
+        else:
+            async_import_statistics(hass, metadata, stat_rows)
+        await async_wait_recorder_done(hass)
+        verify_map = await async_load_statistic_rows_map(
+            hass,
+            statistic_id=new_id,
+            start_timestamps=write_timestamps,
+            table=TABLE_STATISTICS,
+        )
+        if write_timestamps and len(verify_map) < len(write_timestamps):
+            raise HomeAssistantError(
+                f"Recorder verification failed: expected {len(write_timestamps)} rows, found {len(verify_map)}."
+            )
+    except (HomeAssistantError, ValueError, TypeError) as err:
+        await hass.async_add_executor_job(
+            lambda: update_backup_status(
+                backup_dir, record.backup_id, BACKUP_STATUS_FAILED, error=str(err)
+            )
+        )
+        connection.send_error(msg["id"], "merge_failed", str(err))
+        return
+
+    await hass.async_add_executor_job(
+        lambda: update_backup_status(backup_dir, record.backup_id, BACKUP_STATUS_APPLIED)
     )
 
     await hass.async_add_executor_job(
@@ -4505,24 +4650,43 @@ async def ws_meter_reading_apply(
     ]
     opts = _current_options(hass)
     backup_dir = _backup_dir(hass)
-    record = await hass.async_add_executor_job(
-        lambda: create_backup(
-            backup_dir,
-            module=MODULE_METER_READING,
-            strategy=f"reconcile_{plan.mode}",
-            update_state=False,
-            entries=backup_entries,
+    try:
+        record = await hass.async_add_executor_job(
+            lambda: create_backup(
+                backup_dir,
+                module=MODULE_METER_READING,
+                strategy=f"reconcile_{plan.mode}",
+                update_state=False,
+                entries=backup_entries,
+                status=BACKUP_STATUS_PENDING,
+            )
         )
-    )
+    except OSError as err:
+        connection.send_error(msg["id"], "backup_failed", f"Could not persist backup: {err}")
+        return
 
-    for ts, delta in plan.adjustments:
-        apply_sum_adjustment(
-            hass,
-            statistic_id=sid,
-            start_ts=ts,
-            adjustment=delta,
-            unit_of_measurement=series.unit_of_measurement,
+    try:
+        for ts, delta in plan.adjustments:
+            apply_sum_adjustment(
+                hass,
+                statistic_id=sid,
+                start_ts=ts,
+                adjustment=delta,
+                unit_of_measurement=series.unit_of_measurement,
+            )
+        await async_wait_recorder_done(hass)
+    except Exception as err:
+        await hass.async_add_executor_job(
+            lambda: update_backup_status(
+                backup_dir, record.backup_id, BACKUP_STATUS_FAILED, error=str(err)
+            )
         )
+        connection.send_error(msg["id"], "reconcile_failed", str(err))
+        return
+
+    await hass.async_add_executor_job(
+        lambda: update_backup_status(backup_dir, record.backup_id, BACKUP_STATUS_APPLIED)
+    )
 
     await hass.async_add_executor_job(
         lambda: prune_backups(
@@ -5013,16 +5177,6 @@ async def ws_data_repair_gaps_apply(
         table=TABLE_STATISTICS,
     )
 
-    try:
-        if is_external:
-            async_add_external_statistics(hass, metadata, stat_rows)
-        else:
-            async_import_statistics(hass, metadata, stat_rows)
-        await async_wait_recorder_done(hass)
-    except (HomeAssistantError, ValueError, TypeError) as err:
-        connection.send_error(msg["id"], "gap_smooth_failed", str(err))
-        return
-
     backup_entries: list[BackupEntry] = []
     for g in gaps:
         for ts, s_val in g.inserted_rows:
@@ -5060,16 +5214,50 @@ async def ws_data_repair_gaps_apply(
                     )
                 )
 
-    # Persist backup ONLY AFTER the recorder import succeeded.
+    # Persist write-ahead `pending` backup BEFORE any Recorder write!
     backup_dir = _backup_dir(hass)
-    record = await hass.async_add_executor_job(
-        lambda: create_backup(
-            backup_dir,
-            module=MODULE_DATA_REPAIR,
-            strategy="gap_smooth",
-            update_state=False,
-            entries=backup_entries,
+    try:
+        record = await hass.async_add_executor_job(
+            lambda: create_backup(
+                backup_dir,
+                module=MODULE_DATA_REPAIR,
+                strategy="gap_smooth",
+                update_state=False,
+                entries=backup_entries,
+                status=BACKUP_STATUS_PENDING,
+            )
         )
+    except OSError as err:
+        connection.send_error(msg["id"], "backup_failed", f"Could not persist backup: {err}")
+        return
+
+    try:
+        if is_external:
+            async_add_external_statistics(hass, metadata, stat_rows)
+        else:
+            async_import_statistics(hass, metadata, stat_rows)
+        await async_wait_recorder_done(hass)
+        verify_map = await async_load_statistic_rows_map(
+            hass,
+            statistic_id=sid,
+            start_timestamps=write_timestamps,
+            table=TABLE_STATISTICS,
+        )
+        if write_timestamps and len(verify_map) < len(write_timestamps):
+            raise HomeAssistantError(
+                f"Recorder verification failed: expected {len(write_timestamps)} rows, found {len(verify_map)}."
+            )
+    except (HomeAssistantError, ValueError, TypeError) as err:
+        await hass.async_add_executor_job(
+            lambda: update_backup_status(
+                backup_dir, record.backup_id, BACKUP_STATUS_FAILED, error=str(err)
+            )
+        )
+        connection.send_error(msg["id"], "gap_smooth_failed", str(err))
+        return
+
+    await hass.async_add_executor_job(
+        lambda: update_backup_status(backup_dir, record.backup_id, BACKUP_STATUS_APPLIED)
     )
 
     opts = _current_options(hass)
@@ -5182,17 +5370,35 @@ async def ws_data_repair_scale_apply(
         for ts, delta in adjs
     ]
     backup_dir = _backup_dir(hass)
-    record = await hass.async_add_executor_job(
-        lambda: create_backup(
-            backup_dir,
-            module=MODULE_DATA_REPAIR,
-            strategy=f"factor_scale_{msg['factor']}",
-            update_state=False,
-            entries=backup_entries,
+    try:
+        record = await hass.async_add_executor_job(
+            lambda: create_backup(
+                backup_dir,
+                module=MODULE_DATA_REPAIR,
+                strategy=f"factor_scale_{msg['factor']}",
+                update_state=False,
+                entries=backup_entries,
+                status=BACKUP_STATUS_PENDING,
+            )
         )
+    except OSError as err:
+        connection.send_error(msg["id"], "backup_failed", f"Could not persist backup: {err}")
+        return
+    try:
+        for ts, delta in adjs:
+            apply_sum_adjustment(hass, statistic_id=sid, start_ts=ts, adjustment=delta, unit_of_measurement=ser.unit_of_measurement)
+        await async_wait_recorder_done(hass)
+    except Exception as err:
+        await hass.async_add_executor_job(
+            lambda: update_backup_status(
+                backup_dir, record.backup_id, BACKUP_STATUS_FAILED, error=str(err)
+            )
+        )
+        connection.send_error(msg["id"], "scale_failed", str(err))
+        return
+    await hass.async_add_executor_job(
+        lambda: update_backup_status(backup_dir, record.backup_id, BACKUP_STATUS_APPLIED)
     )
-    for ts, delta in adjs:
-        apply_sum_adjustment(hass, statistic_id=sid, start_ts=ts, adjustment=delta, unit_of_measurement=ser.unit_of_measurement)
     opts = _current_options(hass)
     await hass.async_add_executor_job(
         lambda: prune_backups(
@@ -5303,17 +5509,35 @@ async def ws_data_repair_shift_apply(
         for ts, delta in adjs
     ]
     backup_dir = _backup_dir(hass)
-    record = await hass.async_add_executor_job(
-        lambda: create_backup(
-            backup_dir,
-            module=MODULE_DATA_REPAIR,
-            strategy=f"time_shift_{msg['shift_hours']:+d}h",
-            update_state=False,
-            entries=backup_entries,
+    try:
+        record = await hass.async_add_executor_job(
+            lambda: create_backup(
+                backup_dir,
+                module=MODULE_DATA_REPAIR,
+                strategy=f"time_shift_{msg['shift_hours']:+d}h",
+                update_state=False,
+                entries=backup_entries,
+                status=BACKUP_STATUS_PENDING,
+            )
         )
+    except OSError as err:
+        connection.send_error(msg["id"], "backup_failed", f"Could not persist backup: {err}")
+        return
+    try:
+        for ts, delta in adjs:
+            apply_sum_adjustment(hass, statistic_id=sid, start_ts=ts, adjustment=delta, unit_of_measurement=ser.unit_of_measurement)
+        await async_wait_recorder_done(hass)
+    except Exception as err:
+        await hass.async_add_executor_job(
+            lambda: update_backup_status(
+                backup_dir, record.backup_id, BACKUP_STATUS_FAILED, error=str(err)
+            )
+        )
+        connection.send_error(msg["id"], "shift_failed", str(err))
+        return
+    await hass.async_add_executor_job(
+        lambda: update_backup_status(backup_dir, record.backup_id, BACKUP_STATUS_APPLIED)
     )
-    for ts, delta in adjs:
-        apply_sum_adjustment(hass, statistic_id=sid, start_ts=ts, adjustment=delta, unit_of_measurement=ser.unit_of_measurement)
     opts = _current_options(hass)
     await hass.async_add_executor_job(
         lambda: prune_backups(

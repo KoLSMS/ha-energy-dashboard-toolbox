@@ -137,9 +137,23 @@ class BackupEntry:
         )
 
 
+BACKUP_STATUS_PENDING = "pending"
+BACKUP_STATUS_APPLIED = "applied"
+BACKUP_STATUS_FAILED = "failed"
+BACKUP_STATUS_REVERTED = "reverted"
+VALID_BACKUP_STATUSES = frozenset(
+    {
+        BACKUP_STATUS_PENDING,
+        BACKUP_STATUS_APPLIED,
+        BACKUP_STATUS_FAILED,
+        BACKUP_STATUS_REVERTED,
+    }
+)
+
+
 @dataclass(frozen=True)
 class BackupRecord:
-    """Complete atomic backup record created before a write operation."""
+    """Complete atomic backup record with write-ahead status lifecycle."""
 
     schema_version: int
     backup_id: str
@@ -149,6 +163,8 @@ class BackupRecord:
     entries: list[BackupEntry] = field(default_factory=list)
     reverted_at: str | None = None
     module: str = "spike_cleaner"
+    status: str = BACKUP_STATUS_APPLIED
+    error: str | None = None
 
     @property
     def statistic_ids(self) -> list[str]:
@@ -160,7 +176,7 @@ class BackupRecord:
 
     @property
     def is_reverted(self) -> bool:
-        return self.reverted_at is not None
+        return self.status == BACKUP_STATUS_REVERTED or self.reverted_at is not None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -170,6 +186,8 @@ class BackupRecord:
             "module": self.module,
             "strategy": self.strategy,
             "update_state": self.update_state,
+            "status": self.status,
+            "error": self.error,
             "reverted_at": self.reverted_at,
             "entries": [entry.to_dict() for entry in self.entries],
         }
@@ -181,6 +199,8 @@ class BackupRecord:
             "module": self.module,
             "strategy": self.strategy,
             "update_state": self.update_state,
+            "status": self.status,
+            "error": self.error,
             "entry_count": len(self.entries),
             "statistic_ids": self.statistic_ids,
             "total_adjustment": self.total_adjustment,
@@ -189,6 +209,12 @@ class BackupRecord:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> BackupRecord:
+        reverted_at = data.get("reverted_at")
+        raw_status = data.get("status")
+        if raw_status in VALID_BACKUP_STATUSES:
+            status = str(raw_status)
+        else:
+            status = BACKUP_STATUS_REVERTED if reverted_at else BACKUP_STATUS_APPLIED
         return cls(
             schema_version=int(data.get("schema_version", 1)),
             backup_id=str(data["backup_id"]),
@@ -197,5 +223,7 @@ class BackupRecord:
             strategy=str(data["strategy"]),
             update_state=bool(data.get("update_state", False)),
             entries=[BackupEntry.from_dict(item) for item in data.get("entries", [])],
-            reverted_at=data.get("reverted_at"),
+            reverted_at=reverted_at,
+            status=status,
+            error=str(data["error"]) if data.get("error") is not None else None,
         )

@@ -19,11 +19,14 @@ from ...const import (
     CONF_PERIOD_END,
     CONF_PERIOD_FEE,
     CONF_PERIOD_START,
+    TABLE_SHORT_TERM,
     TABLE_STATISTICS,
 )
 from ...core.models import BackupEntry
 from ...core.recorder_io import (
+    async_load_rows_from_ts,
     async_load_statistic_rows_map,
+    async_shift_sums_only,
     async_wait_recorder_done,
     build_statistic_metadata,
 )
@@ -265,6 +268,7 @@ async def async_backfill_base_fee(
     periods: list[FeePeriod],
     dry_run: bool,
     booking_mode: str = BOOKING_MODE_PRO_RATA,
+    before_write: Any = None,
 ) -> BaseFeeResult:
     """Calculate and (unless dry_run) write historic hourly base fee statistics."""
     from homeassistant.components.recorder import get_instance
@@ -341,39 +345,47 @@ async def async_backfill_base_fee(
             "base fee period configured."
         )
 
-    # Build the complete batch (including shifted post-cutoff rows) so a single
-    # import call writes everything atomically and exact row-level undo is possible.
-    statistics: list[dict[str, Any]] = [
-        {"start": row_start, "sum": value, "state": value}
-        for row_start, value in sorted(new_sums.items())
-    ]
-    if result.rows_after_cutoff and abs(result.adjustment) > 1e-9:
-        for row_start, old_val in after:
-            shifted = round(old_val + result.adjustment, ROUND_DIGITS)
-            statistics.append({"start": row_start, "sum": shifted, "state": shifted})
-
-    write_timestamps = [row["start"].timestamp() for row in statistics]
-    existing_before_write = await async_load_statistic_rows_map(
+    # Snapshot pre-write rows across BOTH `statistics` (pre- & post-cutoff)
+    # and `statistics_short_term` (post-cutoff, even when no hourly row exists yet).
+    pre_rows: list[tuple[datetime, float]] = sorted(new_sums.items())
+    pre_timestamps = [dt.timestamp() for dt, _ in pre_rows]
+    existing_pre = await async_load_statistic_rows_map(
         hass,
         statistic_id=cost_statistic,
-        start_timestamps=write_timestamps,
+        start_timestamps=pre_timestamps,
         table=TABLE_STATISTICS,
     )
+    post_lt_rows = (
+        await async_load_rows_from_ts(
+            hass,
+            statistic_id=cost_statistic,
+            start_ts=cutoff_bound.timestamp(),
+            table=TABLE_STATISTICS,
+        )
+        if abs(result.adjustment) > 1e-9
+        else []
+    )
+    post_st_rows = (
+        await async_load_rows_from_ts(
+            hass,
+            statistic_id=cost_statistic,
+            start_ts=cutoff_bound.timestamp(),
+            table=TABLE_SHORT_TERM,
+        )
+        if abs(result.adjustment) > 1e-9
+        else []
+    )
+    result.rows_after_cutoff = bool(post_lt_rows or post_st_rows)
 
-    async_import_statistics(hass, cost_meta, statistics)
-    await async_wait_recorder_done(hass)
-
+    # Preserve existing `state` values on overwritten pre-cutoff rows.
+    statistics: list[dict[str, Any]] = []
     backup_entries: list[BackupEntry] = []
-    adj_recorded = False
-    for row in statistics:
-        ts = row["start"].timestamp()
-        new_val = float(row["sum"])
-        if ts in existing_before_write:
-            old_state, old_sum = existing_before_write[ts]
-            apply_adj = 0.0
-            if not adj_recorded and ts >= cutoff_bound.timestamp() and abs(result.adjustment) > 1e-9:
-                apply_adj = result.adjustment
-                adj_recorded = True
+    for row_start, value in pre_rows:
+        ts = row_start.timestamp()
+        if ts in existing_pre:
+            old_state, old_sum = existing_pre[ts]
+            keep_state = old_state if old_state is not None else value
+            statistics.append({"start": row_start, "sum": value, "state": keep_state})
             backup_entries.append(
                 BackupEntry(
                     statistic_id=cost_statistic,
@@ -381,15 +393,16 @@ async def async_backfill_base_fee(
                     unit_of_measurement=resolved_unit,
                     start_ts=ts,
                     old_state=old_state,
-                    new_state=new_val,
+                    new_state=keep_state,
                     old_sum=old_sum,
-                    applied_adjustment=apply_adj,
-                    state_updated=(old_state != new_val),
+                    applied_adjustment=0.0,
+                    state_updated=False,
                     action="overwrite",
-                    new_sum=new_val,
+                    new_sum=value,
                 )
             )
         else:
+            statistics.append({"start": row_start, "sum": value, "state": value})
             backup_entries.append(
                 BackupEntry(
                     statistic_id=cost_statistic,
@@ -397,22 +410,92 @@ async def async_backfill_base_fee(
                     unit_of_measurement=resolved_unit,
                     start_ts=ts,
                     old_state=None,
-                    new_state=new_val,
+                    new_state=value,
                     old_sum=None,
                     applied_adjustment=0.0,
                     state_updated=False,
                     action="insert",
-                    new_sum=new_val,
+                    new_sum=value,
                 )
             )
+
+    adj_recorded = False
+    for table_name, rows_list in (
+        (TABLE_STATISTICS, post_lt_rows),
+        (TABLE_SHORT_TERM, post_st_rows),
+    ):
+        for ts, old_state, old_sum in rows_list:
+            if old_sum is None:
+                continue
+            new_sum = round(old_sum + result.adjustment, ROUND_DIGITS)
+            apply_adj = 0.0
+            if not adj_recorded:
+                apply_adj = result.adjustment
+                adj_recorded = True
+            backup_entries.append(
+                BackupEntry(
+                    statistic_id=cost_statistic,
+                    table=table_name,
+                    unit_of_measurement=resolved_unit,
+                    start_ts=ts,
+                    old_state=old_state,
+                    new_state=old_state,
+                    old_sum=old_sum,
+                    applied_adjustment=apply_adj,
+                    state_updated=False,
+                    action="overwrite",
+                    new_sum=new_sum,
+                )
+            )
+
+    # Persist write-ahead `pending` backup BEFORE any Recorder write!
+    if before_write is not None and backup_entries:
+        await before_write(backup_entries)
+
+    async_import_statistics(hass, cost_meta, statistics)
+    await async_wait_recorder_done(hass)
+
+    # Shift ONLY `sum` on post-cutoff rows in BOTH tables (preserving `state`).
+    if abs(result.adjustment) > 1e-9:
+        if post_lt_rows:
+            await async_shift_sums_only(
+                hass,
+                statistic_id=cost_statistic,
+                start_ts=cutoff_bound.timestamp(),
+                adjustment=result.adjustment,
+                table=TABLE_STATISTICS,
+            )
+        if post_st_rows:
+            await async_shift_sums_only(
+                hass,
+                statistic_id=cost_statistic,
+                start_ts=cutoff_bound.timestamp(),
+                adjustment=result.adjustment,
+                table=TABLE_SHORT_TERM,
+            )
+
+    # Verify committed rows exist in SQLite instead of trusting queue barrier alone.
+    verify_map = await async_load_statistic_rows_map(
+        hass,
+        statistic_id=cost_statistic,
+        start_timestamps=pre_timestamps,
+        table=TABLE_STATISTICS,
+    )
+    if pre_timestamps and len(verify_map) < len(pre_timestamps):
+        raise BaseFeeError(
+            f"Recorder verification failed: expected {len(pre_timestamps)} rows in {cost_statistic}, "
+            f"found {len(verify_map)}."
+        )
+
     result.backup_entries = backup_entries
 
     _LOGGER.info(
-        "Base fee backfill wrote %s hours (%.2f %s) into %s (adjustment %.2f)",
+        "Base fee backfill wrote %s hours (%.2f %s) into %s (adjustment %.2f, short_term=%s)",
         len(statistics),
         result.cost,
         resolved_unit,
         cost_statistic,
         result.adjustment,
+        len(post_st_rows),
     )
     return result

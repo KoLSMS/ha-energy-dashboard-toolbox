@@ -9,10 +9,12 @@ from datetime import date, datetime, timedelta
 from functools import partial
 from typing import Any
 
-from ...const import TABLE_STATISTICS
+from ...const import TABLE_SHORT_TERM, TABLE_STATISTICS
 from ...core.models import BackupEntry
 from ...core.recorder_io import (
+    async_load_rows_from_ts,
     async_load_statistic_rows_map,
+    async_shift_sums_only,
     async_wait_recorder_done,
     build_statistic_metadata,
 )
@@ -343,6 +345,7 @@ async def async_backfill_historic_costs(
     start_bound: datetime | None = None,
     dry_run: bool = True,
     selected_months: set[str] | None = None,
+    before_write: Any = None,
 ) -> CostBackfillResult:
     """Load HA recorder statistics, compute historic costs, and optionally write them."""
     from homeassistant.components.recorder import get_instance
@@ -433,16 +436,7 @@ async def async_backfill_historic_costs(
             f"{result.hours_without_price} hour(s) are not covered by any price period."
         )
 
-    # Shift existing rows from cutoff onward so there is no jump in the Energy Dashboard
-    stat_rows: list[StatisticData] = [
-        StatisticData(start=ts, sum=s, state=s) for ts, s in result.rows_to_write
-    ]
-    if abs(result.adjustment) > 1e-9:
-        for ts, s in existing_after:
-            shifted = round(s + result.adjustment, ROUND_DIGITS)
-            stat_rows.append(StatisticData(start=ts, sum=shifted, state=shifted))
-
-    if not stat_rows:
+    if not result.rows_to_write and abs(result.adjustment) <= 1e-9:
         return result
 
     is_external = ":" in cost_statistic
@@ -453,31 +447,42 @@ async def async_backfill_historic_costs(
         has_sum=True,
     )
 
-    write_timestamps = [row["start"].timestamp() for row in stat_rows]
-    existing_before_write = await async_load_statistic_rows_map(
+    pre_timestamps = [ts.timestamp() for ts, _ in result.rows_to_write]
+    existing_pre = await async_load_statistic_rows_map(
         hass,
         statistic_id=cost_statistic,
-        start_timestamps=write_timestamps,
+        start_timestamps=pre_timestamps,
         table=TABLE_STATISTICS,
     )
+    post_lt_rows = (
+        await async_load_rows_from_ts(
+            hass,
+            statistic_id=cost_statistic,
+            start_ts=cutoff_utc.timestamp(),
+            table=TABLE_STATISTICS,
+        )
+        if abs(result.adjustment) > 1e-9
+        else []
+    )
+    post_st_rows = (
+        await async_load_rows_from_ts(
+            hass,
+            statistic_id=cost_statistic,
+            start_ts=cutoff_utc.timestamp(),
+            table=TABLE_SHORT_TERM,
+        )
+        if abs(result.adjustment) > 1e-9
+        else []
+    )
 
-    if is_external:
-        async_add_external_statistics(hass, metadata, stat_rows)
-    else:
-        async_import_statistics(hass, metadata, stat_rows)
-    await async_wait_recorder_done(hass)
-
+    stat_rows: list[StatisticData] = []
     backup_entries: list[BackupEntry] = []
-    adj_recorded = False
-    for row in stat_rows:
-        ts = row["start"].timestamp()
-        new_val = float(row["sum"])
-        if ts in existing_before_write:
-            old_state, old_sum = existing_before_write[ts]
-            apply_adj = 0.0
-            if not adj_recorded and ts >= cutoff_utc.timestamp() and abs(result.adjustment) > 1e-9:
-                apply_adj = result.adjustment
-                adj_recorded = True
+    for row_start, new_val in result.rows_to_write:
+        ts = row_start.timestamp()
+        if ts in existing_pre:
+            old_state, old_sum = existing_pre[ts]
+            keep_state = old_state if old_state is not None else new_val
+            stat_rows.append(StatisticData(start=row_start, sum=new_val, state=keep_state))
             backup_entries.append(
                 BackupEntry(
                     statistic_id=cost_statistic,
@@ -485,15 +490,16 @@ async def async_backfill_historic_costs(
                     unit_of_measurement=currency,
                     start_ts=ts,
                     old_state=old_state,
-                    new_state=new_val,
+                    new_state=keep_state,
                     old_sum=old_sum,
-                    applied_adjustment=apply_adj,
-                    state_updated=(old_state != new_val),
+                    applied_adjustment=0.0,
+                    state_updated=False,
                     action="overwrite",
                     new_sum=new_val,
                 )
             )
         else:
+            stat_rows.append(StatisticData(start=row_start, sum=new_val, state=new_val))
             backup_entries.append(
                 BackupEntry(
                     statistic_id=cost_statistic,
@@ -509,6 +515,82 @@ async def async_backfill_historic_costs(
                     new_sum=new_val,
                 )
             )
-    result.backup_entries = backup_entries
 
+    adj_recorded = False
+    for table_name, rows_list in (
+        (TABLE_STATISTICS, post_lt_rows),
+        (TABLE_SHORT_TERM, post_st_rows),
+    ):
+        for ts, old_state, old_sum in rows_list:
+            if old_sum is None:
+                continue
+            new_sum = round(old_sum + result.adjustment, ROUND_DIGITS)
+            apply_adj = 0.0
+            if not adj_recorded:
+                apply_adj = result.adjustment
+                adj_recorded = True
+            backup_entries.append(
+                BackupEntry(
+                    statistic_id=cost_statistic,
+                    table=table_name,
+                    unit_of_measurement=currency,
+                    start_ts=ts,
+                    old_state=old_state,
+                    new_state=old_state,
+                    old_sum=old_sum,
+                    applied_adjustment=apply_adj,
+                    state_updated=False,
+                    action="overwrite",
+                    new_sum=new_sum,
+                )
+            )
+
+    if not backup_entries:
+        return result
+
+    # Persist write-ahead `pending` backup BEFORE any Recorder write!
+    if before_write is not None:
+        await before_write(backup_entries)
+
+    if stat_rows:
+        if is_external:
+            async_add_external_statistics(hass, metadata, stat_rows)
+        else:
+            async_import_statistics(hass, metadata, stat_rows)
+        await async_wait_recorder_done(hass)
+
+    # Shift ONLY `sum` on post-cutoff rows in BOTH tables (preserving `state`),
+    # even when no hourly row exists yet after the cutoff.
+    if abs(result.adjustment) > 1e-9:
+        if post_lt_rows:
+            await async_shift_sums_only(
+                hass,
+                statistic_id=cost_statistic,
+                start_ts=cutoff_utc.timestamp(),
+                adjustment=result.adjustment,
+                table=TABLE_STATISTICS,
+            )
+        if post_st_rows:
+            await async_shift_sums_only(
+                hass,
+                statistic_id=cost_statistic,
+                start_ts=cutoff_utc.timestamp(),
+                adjustment=result.adjustment,
+                table=TABLE_SHORT_TERM,
+            )
+
+    # Verify committed rows exist in SQLite instead of trusting queue barrier alone.
+    verify_map = await async_load_statistic_rows_map(
+        hass,
+        statistic_id=cost_statistic,
+        start_timestamps=pre_timestamps,
+        table=TABLE_STATISTICS,
+    )
+    if pre_timestamps and len(verify_map) < len(pre_timestamps):
+        raise CostBackfillError(
+            f"Recorder verification failed: expected {len(pre_timestamps)} rows in {cost_statistic}, "
+            f"found {len(verify_map)}."
+        )
+
+    result.backup_entries = backup_entries
     return result

@@ -19,7 +19,17 @@ from custom_components.energy_dashboard_toolbox.const import (
     DOMAIN,
     TABLE_STATISTICS,
 )
-from custom_components.energy_dashboard_toolbox.core.backup import list_backups
+from custom_components.energy_dashboard_toolbox.core.backup import (
+    create_backup,
+    list_backups,
+    load_backup,
+)
+from custom_components.energy_dashboard_toolbox.core.models import (
+    BACKUP_STATUS_APPLIED,
+    BACKUP_STATUS_FAILED,
+    BACKUP_STATUS_PENDING,
+    BACKUP_STATUS_REVERTED,
+)
 from custom_components.energy_dashboard_toolbox.core.recorder_io import (
     build_statistic_metadata,
 )
@@ -150,22 +160,29 @@ def _seed_stat(
     mean_type: int = 0,
     source: str = "recorder",
     rows: list[tuple[datetime, float | None, float | None]],
+    short_term_rows: list[tuple[datetime, float | None, float | None]] | None = None,
 ) -> None:
-    from homeassistant.components.recorder.db_schema import Statistics, StatisticsMeta
+    from homeassistant.components.recorder.db_schema import (
+        Statistics,
+        StatisticsMeta,
+        StatisticsShortTerm,
+    )
     from homeassistant.components.recorder.models import StatisticMeanType
 
     with recorder.get_session() as session:
-        meta = StatisticsMeta(
-            statistic_id=statistic_id,
-            source=source,
-            unit_of_measurement=unit,
-            unit_class=unit_class,
-            has_sum=True,
-            mean_type=StatisticMeanType(mean_type),
-            name=None,
-        )
-        session.add(meta)
-        session.flush()
+        meta = session.query(StatisticsMeta).filter(StatisticsMeta.statistic_id == statistic_id).one_or_none()
+        if meta is None:
+            meta = StatisticsMeta(
+                statistic_id=statistic_id,
+                source=source,
+                unit_of_measurement=unit,
+                unit_class=unit_class,
+                has_sum=True,
+                mean_type=StatisticMeanType(mean_type),
+                name=None,
+            )
+            session.add(meta)
+            session.flush()
         for start_dt, state_val, sum_val in rows:
             ts = start_dt.astimezone(timezone.utc).timestamp()
             session.add(
@@ -177,14 +194,33 @@ def _seed_stat(
                     sum=sum_val,
                 )
             )
+        for start_dt, state_val, sum_val in (short_term_rows or []):
+            ts = start_dt.astimezone(timezone.utc).timestamp()
+            session.add(
+                StatisticsShortTerm(
+                    metadata_id=meta.id,
+                    start_ts=ts,
+                    created_ts=ts,
+                    state=state_val,
+                    sum=sum_val,
+                )
+            )
         session.commit()
 
 
 def _snapshot_stat(
-    recorder: _FakeRecorder, statistic_id: str
+    recorder: _FakeRecorder,
+    statistic_id: str,
+    *,
+    short_term: bool = False,
 ) -> list[tuple[float, float | None, float | None]]:
-    from homeassistant.components.recorder.db_schema import Statistics, StatisticsMeta
+    from homeassistant.components.recorder.db_schema import (
+        Statistics,
+        StatisticsMeta,
+        StatisticsShortTerm,
+    )
 
+    model = StatisticsShortTerm if short_term else Statistics
     with recorder.get_session() as session:
         meta = (
             session.query(StatisticsMeta)
@@ -194,9 +230,9 @@ def _snapshot_stat(
         if meta is None:
             return []
         rows = (
-            session.query(Statistics.start_ts, Statistics.state, Statistics.sum)
-            .filter(Statistics.metadata_id == meta.id)
-            .order_by(Statistics.start_ts.asc())
+            session.query(model.start_ts, model.state, model.sum)
+            .filter(model.metadata_id == meta.id)
+            .order_by(model.start_ts.asc())
             .all()
         )
         return [
@@ -459,7 +495,7 @@ def test_meter_replace_undo_and_failed_write_sqlite(tmp_path: Path) -> None:
         before_new = _snapshot_stat(recorder, "sensor.new_grid")
         assert [row[2] for row in before_new] == [0.0, 1.0, 2.0]
 
-        # 1. Failed import MUST NOT create a backup and MUST leave sums untouched at 0/1/2
+        # 1. Failed import marks write-ahead backup as `failed`, blocks Undo, leaves sums at 0/1/2
         from homeassistant.exceptions import HomeAssistantError
 
         recorder._error_on_import = HomeAssistantError("simulated metadata failure")
@@ -476,10 +512,25 @@ def test_meter_replace_undo_and_failed_write_sqlite(tmp_path: Path) -> None:
             )
         )
         assert fail_conn.error is not None
-        assert list_backups(ws._backup_dir(hass)) == []
+        failed_backups = list_backups(ws._backup_dir(hass))
+        assert len(failed_backups) == 1
+        assert failed_backups[0].status == BACKUP_STATUS_FAILED
         assert _snapshot_stat(recorder, "sensor.new_grid") == before_new
 
-        # 2. Successful merge writes copied rows + shifts new rows, and Undo restores exact 0/1/2
+        # Undo MUST refuse `failed` backups without touching SQLite
+        refuse_conn = _FakeConn()
+        asyncio.run(
+            _unwrap(ws.ws_backup_undo)(
+                hass,
+                refuse_conn,
+                {"id": 10, "backup_id": failed_backups[0].backup_id, "dry_run": False},
+            )
+        )
+        assert refuse_conn.error is not None
+        assert refuse_conn.error[0] == "invalid_status"
+        assert _snapshot_stat(recorder, "sensor.new_grid") == before_new
+
+        # 2. Successful merge writes copied rows + shifts new rows, marks backup `applied`, and Undo restores exact 0/1/2
         recorder._error_on_import = None
         ok_conn = _FakeConn()
         asyncio.run(
@@ -499,6 +550,7 @@ def test_meter_replace_undo_and_failed_write_sqlite(tmp_path: Path) -> None:
         assert [row[2] for row in merged] == [0.0, 5.0, 12.0, 12.0, 13.0, 14.0]
 
         backup_id = ok_conn.result["backup_id"]
+        assert load_backup(ws._backup_dir(hass), backup_id).status == BACKUP_STATUS_APPLIED
         undo_conn = _FakeConn()
         asyncio.run(
             _unwrap(ws.ws_backup_undo)(
@@ -510,6 +562,7 @@ def test_meter_replace_undo_and_failed_write_sqlite(tmp_path: Path) -> None:
         assert undo_conn.error is None
         assert undo_conn.result["deleted_rows"] == 3
         assert undo_conn.result["restored_rows"] == 3
+        assert load_backup(ws._backup_dir(hass), backup_id).status == BACKUP_STATUS_REVERTED
         assert _snapshot_stat(recorder, "sensor.new_grid") == before_new
     finally:
         _exit_patches(patches)
@@ -537,7 +590,26 @@ def test_gap_smooth_undo_and_conflict_detection_sqlite(tmp_path: Path) -> None:
         )
         before = _snapshot_stat(recorder, "sensor.plug_gap")
 
-        # Failed gap fill MUST NOT create a backup or alter rows
+        # 1. OSError in create_backup MUST abort BEFORE writing ANY row to Recorder!
+        os_err_conn = _FakeConn()
+        with patch.object(ws, "create_backup", side_effect=OSError("disk full")):
+            asyncio.run(
+                _unwrap(ws.ws_data_repair_gaps_apply)(
+                    hass,
+                    os_err_conn,
+                    {
+                        "id": 98,
+                        "statistic_id": "sensor.plug_gap",
+                        "catchup_timestamps": [catchup_dt.timestamp()],
+                        "min_missing_hours": 2,
+                    },
+                )
+            )
+        assert os_err_conn.error is not None
+        assert os_err_conn.error[0] == "backup_failed"
+        assert _snapshot_stat(recorder, "sensor.plug_gap") == before
+
+        # 2. Failed gap fill marks write-ahead backup as `failed` and leaves rows untouched
         from homeassistant.exceptions import HomeAssistantError
 
         recorder._error_on_import = HomeAssistantError("simulated gap metadata error")
@@ -555,7 +627,9 @@ def test_gap_smooth_undo_and_conflict_detection_sqlite(tmp_path: Path) -> None:
             )
         )
         assert fail_conn.error is not None
-        assert list_backups(ws._backup_dir(hass)) == []
+        failed_list = list_backups(ws._backup_dir(hass))
+        assert len(failed_list) == 1
+        assert failed_list[0].status == BACKUP_STATUS_FAILED
         assert _snapshot_stat(recorder, "sensor.plug_gap") == before
 
         recorder._error_on_import = None
@@ -576,7 +650,7 @@ def test_gap_smooth_undo_and_conflict_detection_sqlite(tmp_path: Path) -> None:
         after_fill = _snapshot_stat(recorder, "sensor.plug_gap")
         assert len(after_fill) == 6
 
-        # Mutate one inserted row to verify conflict detection still restores cleanly
+        # Mutate one inserted row: Undo MUST abort without deleting ANY row unless force=True!
         from homeassistant.components.recorder.db_schema import Statistics
 
         with recorder.get_session() as session:
@@ -587,18 +661,52 @@ def test_gap_smooth_undo_and_conflict_detection_sqlite(tmp_path: Path) -> None:
             )
             row.sum = 99.0
             session.commit()
+        after_mutation = _snapshot_stat(recorder, "sensor.plug_gap")
 
+        # dry_run reports conflict_details
+        preview_conn = _FakeConn()
+        asyncio.run(
+            _unwrap(ws.ws_backup_undo)(
+                hass,
+                preview_conn,
+                {"id": 20, "backup_id": conn.result["backup_id"], "dry_run": True},
+            )
+        )
+        assert preview_conn.result["conflicts"] == 1
+        assert len(preview_conn.result["conflict_details"]) == 1
+
+        # Undo without force MUST abort and leave DB & backup untouched
+        abort_conn = _FakeConn()
+        asyncio.run(
+            _unwrap(ws.ws_backup_undo)(
+                hass,
+                abort_conn,
+                {"id": 21, "backup_id": conn.result["backup_id"], "dry_run": False},
+            )
+        )
+        assert abort_conn.error is not None
+        assert abort_conn.error[0] == "conflict"
+        assert _snapshot_stat(recorder, "sensor.plug_gap") == after_mutation
+        assert load_backup(ws._backup_dir(hass), conn.result["backup_id"]).status == BACKUP_STATUS_APPLIED
+
+        # Explicit force=True performs the undo and restores exact pre-fill state
         undo_conn = _FakeConn()
         asyncio.run(
             _unwrap(ws.ws_backup_undo)(
                 hass,
                 undo_conn,
-                {"id": 2, "backup_id": conn.result["backup_id"], "dry_run": False},
+                {
+                    "id": 2,
+                    "backup_id": conn.result["backup_id"],
+                    "dry_run": False,
+                    "force": True,
+                },
             )
         )
         assert undo_conn.error is None
         assert undo_conn.result["deleted_rows"] == 3
         assert undo_conn.result["conflicts"] == 1
+        assert undo_conn.result["forced"] is True
         assert _snapshot_stat(recorder, "sensor.plug_gap") == before
     finally:
         _exit_patches(patches)
@@ -825,6 +933,46 @@ def test_native_fixed_costs_sqlite_recorded_partial_estimated(tmp_path: Path) ->
             "estimated_amount": 15.0,
         }
 
+        # Fully covered window with ZERO charges (0.00 EUR) MUST report `recorded`, NOT `estimated`!
+        hass.data["energy"] = {
+            "fixed_cost_sensors": {
+                "fc-zero": "sensor.strom_zero_fixed_cost",
+            }
+        }
+        ed_zero = {
+            "fixed_costs": [
+                {
+                    "id": "fc-zero",
+                    "resource": "electricity",
+                    "name": "Zero Fee",
+                    "number_amount": 15.0,
+                    "entity_amount": None,
+                    "period": "month",
+                }
+            ]
+        }
+        _seed_stat(
+            recorder,
+            statistic_id="sensor.strom_zero_fixed_cost",
+            unit="EUR",
+            unit_class=None,
+            rows=[
+                (datetime(2026, 12, 31, 23, 0, tzinfo=timezone.utc), 0.0, 0.0),
+                (datetime(2027, 1, 1, 0, 0, tzinfo=timezone.utc), 0.0, 0.0),
+            ],
+        )
+        zero_res = asyncio.run(
+            ws.async_resolve_native_fixed_cost(
+                hass, ed_zero, date(2027, 1, 1), date(2027, 1, 31), "electricity"
+            )
+        )
+        assert zero_res == {
+            "amount": 0.0,
+            "mode": "recorded",
+            "recorded_amount": 0.0,
+            "estimated_amount": 0.0,
+        }
+
         # Double-counting precedence check
         assert ws._select_base_fee(
             recorded_bf=10.0, native_bf_info=rec, estimated_bf=14.0
@@ -835,6 +983,173 @@ def test_native_fixed_costs_sqlite_recorded_partial_estimated(tmp_path: Path) ->
         assert ws._select_base_fee(
             recorded_bf=0.0, native_bf_info={"amount": 0.0, "mode": "none"}, estimated_bf=14.0
         ) == (14.0, "toolbox_config", None, False)
+    finally:
+        _exit_patches(patches)
+        recorder.dispose()
+
+
+def test_short_term_shift_state_preservation_and_backup_pending_guard(tmp_path: Path) -> None:
+    recorder = _FakeRecorder(tmp_path / "ha.db")
+    hass = _FakeHass(tmp_path, recorder)
+    patches = _make_recorder_patches(recorder)
+    _enter_patches(patches)
+    try:
+        t0 = datetime(2026, 12, 1, 0, 0, tzinfo=timezone.utc)
+        cutoff = t0 + timedelta(hours=3)
+        _seed_stat(
+            recorder,
+            statistic_id="sensor.grid_st_src",
+            unit="kWh",
+            unit_class="energy",
+            rows=[
+                (t0 - timedelta(hours=1), 0.0, 0.0),
+                (t0, 1.0, 1.0),
+                (t0 + timedelta(hours=1), 2.0, 2.0),
+                (t0 + timedelta(hours=2), 4.0, 4.0),  # 4 kWh * 0.30 EUR = 1.20 EUR
+            ],
+        )
+        # Cost sensor has NO hourly rows after cutoff — ONLY short-term rows (0.10 / 0.20 EUR)
+        # with distinct `state` values (7.00 / 8.00) that MUST be preserved!
+        _seed_stat(
+            recorder,
+            statistic_id="sensor.grid_st_cost",
+            unit="EUR",
+            unit_class=None,
+            rows=[],
+            short_term_rows=[
+                (cutoff + timedelta(minutes=5), 7.0, 0.10),
+                (cutoff + timedelta(minutes=10), 8.0, 0.20),
+            ],
+        )
+        before_st = _snapshot_stat(recorder, "sensor.grid_st_cost", short_term=True)
+
+        # 1. `before_write` raising OSError MUST leave BOTH tables completely untouched!
+        async def _fail_backup(_entries):
+            raise OSError("disk full")
+
+        with pytest.raises(OSError, match="disk full"):
+            asyncio.run(
+                async_backfill_historic_costs(
+                    hass,
+                    source_statistic="sensor.grid_st_src",
+                    cost_statistic="sensor.grid_st_cost",
+                    periods=[PricePeriod(start=date(2026, 12, 1), end=None, price=0.30)],
+                    cutoff=cutoff,
+                    start_bound=t0,
+                    dry_run=False,
+                    before_write=_fail_backup,
+                )
+            )
+        assert _snapshot_stat(recorder, "sensor.grid_st_cost", short_term=False) == []
+        assert _snapshot_stat(recorder, "sensor.grid_st_cost", short_term=True) == before_st
+
+        # 2. Successful backfill shifts short-term sums by +1.20 EUR while preserving `state` (7.0 / 8.0)
+        cb_res = asyncio.run(
+            async_backfill_historic_costs(
+                hass,
+                source_statistic="sensor.grid_st_src",
+                cost_statistic="sensor.grid_st_cost",
+                periods=[PricePeriod(start=date(2026, 12, 1), end=None, price=0.30)],
+                cutoff=cutoff,
+                start_bound=t0,
+                dry_run=False,
+            )
+        )
+        after_lt = _snapshot_stat(recorder, "sensor.grid_st_cost", short_term=False)
+        after_st = _snapshot_stat(recorder, "sensor.grid_st_cost", short_term=True)
+        assert len(after_lt) == 3
+        assert [(r[1], r[2]) for r in after_st] == [(7.0, 1.30), (8.0, 1.40)]
+
+        # 3. `pending` backup MUST be refused by Undo without changing DB
+        pending_rec = create_backup(
+            ws._backup_dir(hass),
+            module="cost_backfill",
+            strategy="cost_backfill",
+            update_state=True,
+            entries=cb_res.backup_entries,
+            status=BACKUP_STATUS_PENDING,
+        )
+        refuse_conn = _FakeConn()
+        asyncio.run(
+            _unwrap(ws.ws_backup_undo)(
+                hass,
+                refuse_conn,
+                {"id": 1, "backup_id": pending_rec.backup_id, "dry_run": False},
+            )
+        )
+        assert refuse_conn.error is not None
+        assert refuse_conn.error[0] == "invalid_status"
+        assert _snapshot_stat(recorder, "sensor.grid_st_cost", short_term=True) == after_st
+
+        # 4. `applied` backup Undo restores BOTH `statistics` (0 rows) and `statistics_short_term` (0.10 / 0.20, state 7 / 8)
+        applied_rec = create_backup(
+            ws._backup_dir(hass),
+            module="cost_backfill",
+            strategy="cost_backfill",
+            update_state=True,
+            entries=cb_res.backup_entries,
+            status=BACKUP_STATUS_APPLIED,
+        )
+        undo_conn = _FakeConn()
+        asyncio.run(
+            _unwrap(ws.ws_backup_undo)(
+                hass,
+                undo_conn,
+                {"id": 2, "backup_id": applied_rec.backup_id, "dry_run": False},
+            )
+        )
+        assert undo_conn.error is None
+        assert _snapshot_stat(recorder, "sensor.grid_st_cost", short_term=False) == []
+        assert _snapshot_stat(recorder, "sensor.grid_st_cost", short_term=True) == before_st
+
+        # 5. Same check for `base_fee_backfill` with short-term rows only after cutoff
+        _seed_stat(
+            recorder,
+            statistic_id="sensor.bf_st_cost",
+            unit="EUR",
+            unit_class=None,
+            rows=[],
+            short_term_rows=[
+                (cutoff + timedelta(minutes=5), 9.0, 0.10),
+                (cutoff + timedelta(minutes=10), 10.0, 0.20),
+            ],
+        )
+        before_bf_st = _snapshot_stat(recorder, "sensor.bf_st_cost", short_term=True)
+        bf_res = asyncio.run(
+            async_backfill_base_fee(
+                hass,
+                cost_statistic="sensor.bf_st_cost",
+                start=t0,
+                cutoff=cutoff,
+                periods=[FeePeriod(start=date(2026, 12, 1), end=None, monthly_fee=15.0)],
+                dry_run=False,
+            )
+        )
+        after_bf_st = _snapshot_stat(recorder, "sensor.bf_st_cost", short_term=True)
+        assert after_bf_st[0][1] == 9.0
+        assert after_bf_st[1][1] == 10.0
+        assert after_bf_st[0][2] > 0.10
+        assert after_bf_st[1][2] > 0.20
+
+        bf_rec = create_backup(
+            ws._backup_dir(hass),
+            module="base_fee",
+            strategy="base_fee_backfill",
+            update_state=True,
+            entries=bf_res.backup_entries,
+            status=BACKUP_STATUS_APPLIED,
+        )
+        u_bf = _FakeConn()
+        asyncio.run(
+            _unwrap(ws.ws_backup_undo)(
+                hass,
+                u_bf,
+                {"id": 3, "backup_id": bf_rec.backup_id, "dry_run": False},
+            )
+        )
+        assert u_bf.error is None
+        assert _snapshot_stat(recorder, "sensor.bf_st_cost", short_term=False) == []
+        assert _snapshot_stat(recorder, "sensor.bf_st_cost", short_term=True) == before_bf_st
     finally:
         _exit_patches(patches)
         recorder.dispose()

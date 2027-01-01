@@ -10,7 +10,13 @@ import tempfile
 import uuid
 
 from ..const import BACKUP_SCHEMA_VERSION, MODULE_SPIKE_CLEANER
-from .models import BackupEntry, BackupRecord
+from .models import (
+    BACKUP_STATUS_APPLIED,
+    BACKUP_STATUS_REVERTED,
+    VALID_BACKUP_STATUSES,
+    BackupEntry,
+    BackupRecord,
+)
 
 
 def generate_backup_id(now: datetime | None = None) -> str:
@@ -47,9 +53,13 @@ def create_backup(
     update_state: bool,
     entries: list[BackupEntry],
     module: str = MODULE_SPIKE_CLEANER,
+    status: str = BACKUP_STATUS_APPLIED,
+    error: str | None = None,
     now: datetime | None = None,
 ) -> BackupRecord:
     """Persist a new atomic backup snapshot and return its record."""
+    if status not in VALID_BACKUP_STATUSES:
+        raise ValueError(f"Invalid backup status: {status}")
     created_dt = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     record = BackupRecord(
         schema_version=BACKUP_SCHEMA_VERSION,
@@ -59,10 +69,41 @@ def create_backup(
         strategy=strategy,
         update_state=update_state,
         entries=entries,
+        status=status,
+        error=error,
     )
     target = backup_dir / f"{record.backup_id}.json"
     _atomic_write_json(target, record.to_dict())
     return record
+
+
+def update_backup_status(
+    backup_dir: Path,
+    backup_id: str,
+    status: str,
+    *,
+    error: str | None = None,
+    entries: list[BackupEntry] | None = None,
+    reverted_at: str | None = None,
+) -> BackupRecord:
+    """Atomically transition a backup record's lifecycle status."""
+    if status not in VALID_BACKUP_STATUSES:
+        raise ValueError(f"Invalid backup status: {status}")
+    record = load_backup(backup_dir, backup_id)
+    updated = BackupRecord(
+        schema_version=record.schema_version,
+        backup_id=record.backup_id,
+        created_at=record.created_at,
+        module=record.module,
+        strategy=record.strategy,
+        update_state=record.update_state,
+        entries=entries if entries is not None else record.entries,
+        reverted_at=reverted_at if reverted_at is not None else record.reverted_at,
+        status=status,
+        error=error,
+    )
+    _atomic_write_json(backup_dir / f"{record.backup_id}.json", updated.to_dict())
+    return updated
 
 
 def load_backup(backup_dir: Path, backup_id: str) -> BackupRecord:
@@ -97,11 +138,11 @@ def find_newer_overlapping_backups(
     backup_dir: Path,
     target: BackupRecord,
 ) -> list[str]:
-    """Return active (non-reverted) backup IDs created after `target` sharing statistics."""
+    """Return active (applied, non-reverted) backup IDs created after `target` sharing statistics."""
     target_ids = set(target.statistic_ids)
     overlapping: list[str] = []
     for record in list_backups(backup_dir):
-        if record.backup_id == target.backup_id or record.is_reverted:
+        if record.backup_id == target.backup_id or record.status != BACKUP_STATUS_APPLIED:
             continue
         if (record.created_at, record.backup_id) > (target.created_at, target.backup_id):
             if target_ids.intersection(record.statistic_ids):
@@ -115,21 +156,14 @@ def mark_backup_reverted(
     *,
     now: datetime | None = None,
 ) -> BackupRecord:
-    """Persist `reverted_at` on a backup snapshot atomically after a successful undo."""
-    record = load_backup(backup_dir, backup_id)
+    """Persist `status='reverted'` and `reverted_at` atomically after a successful undo."""
     reverted_dt = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    updated = BackupRecord(
-        schema_version=record.schema_version,
-        backup_id=record.backup_id,
-        created_at=record.created_at,
-        module=record.module,
-        strategy=record.strategy,
-        update_state=record.update_state,
-        entries=record.entries,
+    return update_backup_status(
+        backup_dir,
+        backup_id,
+        BACKUP_STATUS_REVERTED,
         reverted_at=reverted_dt.isoformat(),
     )
-    _atomic_write_json(backup_dir / f"{record.backup_id}.json", updated.to_dict())
-    return updated
 
 
 def delete_backup(backup_dir: Path, backup_id: str) -> bool:

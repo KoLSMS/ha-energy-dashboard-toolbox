@@ -370,3 +370,116 @@ async def async_restore_statistic_rows(
             return restored
 
     return await instance.async_add_executor_job(_restore)
+
+
+async def async_load_earliest_statistic_ts(
+    hass: HomeAssistant,
+    *,
+    statistic_id: str,
+    table: str = TABLE_STATISTICS,
+) -> float | None:
+    """Return the earliest ``start_ts`` present for ``statistic_id``, or ``None``."""
+    instance = get_instance(hass)
+    stat_model = _model_for_table(table)
+
+    def _query() -> float | None:
+        with session_scope(hass=hass, read_only=True) as session:
+            meta = (
+                session.query(StatisticsMeta.id)
+                .filter(StatisticsMeta.statistic_id == statistic_id)
+                .one_or_none()
+            )
+            if meta is None:
+                return None
+            row = (
+                session.query(stat_model.start_ts)
+                .filter(stat_model.metadata_id == int(meta[0]))
+                .order_by(stat_model.start_ts.asc())
+                .limit(1)
+                .one_or_none()
+            )
+            return float(row[0]) if row is not None else None
+
+    return await instance.async_add_executor_job(_query)
+
+
+async def async_load_rows_from_ts(
+    hass: HomeAssistant,
+    *,
+    statistic_id: str,
+    start_ts: float,
+    table: str = TABLE_STATISTICS,
+) -> list[tuple[float, float | None, float | None]]:
+    """Return ordered ``(start_ts, state, sum)`` rows with ``row.start_ts >= start_ts``."""
+    instance = get_instance(hass)
+    stat_model = _model_for_table(table)
+
+    def _query() -> list[tuple[float, float | None, float | None]]:
+        with session_scope(hass=hass, read_only=True) as session:
+            meta = (
+                session.query(StatisticsMeta.id)
+                .filter(StatisticsMeta.statistic_id == statistic_id)
+                .one_or_none()
+            )
+            if meta is None:
+                return []
+            rows = (
+                session.query(stat_model.start_ts, stat_model.state, stat_model.sum)
+                .filter(
+                    stat_model.metadata_id == int(meta[0]),
+                    stat_model.start_ts >= float(start_ts),
+                )
+                .order_by(stat_model.start_ts.asc())
+                .all()
+            )
+            return [
+                (
+                    float(row_ts),
+                    float(state_val) if state_val is not None else None,
+                    float(sum_val) if sum_val is not None else None,
+                )
+                for row_ts, state_val, sum_val in rows
+            ]
+
+    return await instance.async_add_executor_job(_query)
+
+
+async def async_shift_sums_only(
+    hass: HomeAssistant,
+    *,
+    statistic_id: str,
+    start_ts: float,
+    adjustment: float,
+    table: str = TABLE_STATISTICS,
+) -> int:
+    """Shift only the ``sum`` column for rows with ``start_ts >= start_ts`` (preserving ``state``)."""
+    if abs(adjustment) <= 1e-9:
+        return 0
+    instance = get_instance(hass)
+    stat_model = _model_for_table(table)
+
+    def _update() -> int:
+        with session_scope(hass=hass) as session:
+            meta = (
+                session.query(StatisticsMeta.id)
+                .filter(StatisticsMeta.statistic_id == statistic_id)
+                .one_or_none()
+            )
+            if meta is None:
+                return 0
+            rows = (
+                session.query(stat_model)
+                .filter(
+                    stat_model.metadata_id == int(meta[0]),
+                    stat_model.start_ts >= float(start_ts),
+                )
+                .all()
+            )
+            updated = 0
+            for row in rows:
+                if row.sum is not None:
+                    row.sum = round(float(row.sum) + float(adjustment), 6)
+                    updated += 1
+            return updated
+
+    return await instance.async_add_executor_job(_update)
