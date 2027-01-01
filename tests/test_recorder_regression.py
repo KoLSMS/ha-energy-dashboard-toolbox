@@ -233,7 +233,13 @@ def _make_recorder_patches(recorder: _FakeRecorder):
             raise recorder._error_on_import
         # Invoke HA's real metadata validation (checks mean_type & unit_class on 2027.1+!)
         if hasattr(ha_stats, "_validate_metadata_keys"):
-            ha_stats._validate_metadata_keys(metadata)
+            import inspect
+
+            sig = inspect.signature(ha_stats._validate_metadata_keys)
+            if "called_from_ws_api" in sig.parameters:
+                ha_stats._validate_metadata_keys(metadata, called_from_ws_api=False)
+            else:
+                ha_stats._validate_metadata_keys(metadata)
         else:
             for key in ("mean_type", "unit_class"):
                 if key not in metadata:
@@ -459,7 +465,7 @@ def test_meter_replace_undo_and_failed_write_sqlite(tmp_path: Path) -> None:
         recorder._error_on_import = HomeAssistantError("simulated metadata failure")
         fail_conn = _FakeConn()
         asyncio.run(
-            _unwrap(ws.ws_meter_replace_apply)(
+            _unwrap(ws.ws_meter_replace_execute)(
                 hass,
                 fail_conn,
                 {
@@ -470,14 +476,14 @@ def test_meter_replace_undo_and_failed_write_sqlite(tmp_path: Path) -> None:
             )
         )
         assert fail_conn.error is not None
-        assert list_backups(tmp_path / ".storage" / "energy_dashboard_toolbox_backups") == []
+        assert list_backups(ws._backup_dir(hass)) == []
         assert _snapshot_stat(recorder, "sensor.new_grid") == before_new
 
         # 2. Successful merge writes copied rows + shifts new rows, and Undo restores exact 0/1/2
         recorder._error_on_import = None
         ok_conn = _FakeConn()
         asyncio.run(
-            _unwrap(ws.ws_meter_replace_apply)(
+            _unwrap(ws.ws_meter_replace_execute)(
                 hass,
                 ok_conn,
                 {
@@ -531,9 +537,31 @@ def test_gap_smooth_undo_and_conflict_detection_sqlite(tmp_path: Path) -> None:
         )
         before = _snapshot_stat(recorder, "sensor.plug_gap")
 
+        # Failed gap fill MUST NOT create a backup or alter rows
+        from homeassistant.exceptions import HomeAssistantError
+
+        recorder._error_on_import = HomeAssistantError("simulated gap metadata error")
+        fail_conn = _FakeConn()
+        asyncio.run(
+            _unwrap(ws.ws_data_repair_gaps_apply)(
+                hass,
+                fail_conn,
+                {
+                    "id": 99,
+                    "statistic_id": "sensor.plug_gap",
+                    "catchup_timestamps": [catchup_dt.timestamp()],
+                    "min_missing_hours": 2,
+                },
+            )
+        )
+        assert fail_conn.error is not None
+        assert list_backups(ws._backup_dir(hass)) == []
+        assert _snapshot_stat(recorder, "sensor.plug_gap") == before
+
+        recorder._error_on_import = None
         conn = _FakeConn()
         asyncio.run(
-            _unwrap(ws.ws_data_repair_gap_smooth)(
+            _unwrap(ws.ws_data_repair_gaps_apply)(
                 hass,
                 conn,
                 {
@@ -615,7 +643,7 @@ def test_base_fee_and_cost_backfill_sqlite_with_undo(tmp_path: Path) -> None:
         assert len(cb_res.backup_entries) == 3
         assert len(_snapshot_stat(recorder, "sensor.grid_cost_new")) == 3
         rec_cb = create_backup(
-            tmp_path / ".storage" / "energy_dashboard_toolbox_backups",
+            ws._backup_dir(hass),
             module="cost_backfill",
             strategy="cost_backfill",
             update_state=True,
@@ -656,7 +684,7 @@ def test_base_fee_and_cost_backfill_sqlite_with_undo(tmp_path: Path) -> None:
         after_existing = _snapshot_stat(recorder, "sensor.grid_cost_existing")
         assert len(after_existing) == 5
         rec_cb2 = create_backup(
-            tmp_path / ".storage" / "energy_dashboard_toolbox_backups",
+            ws._backup_dir(hass),
             module="cost_backfill",
             strategy="cost_backfill",
             update_state=True,
@@ -684,7 +712,7 @@ def test_base_fee_and_cost_backfill_sqlite_with_undo(tmp_path: Path) -> None:
         assert len(bf_res.backup_entries) == 3
         assert len(_snapshot_stat(recorder, "sensor.base_fee_new_cost")) == 3
         rec_bf = create_backup(
-            tmp_path / ".storage" / "energy_dashboard_toolbox_backups",
+            ws._backup_dir(hass),
             module="base_fee",
             strategy="base_fee_backfill",
             update_state=True,
