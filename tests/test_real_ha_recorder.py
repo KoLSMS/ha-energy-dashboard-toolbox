@@ -60,9 +60,8 @@ def _unwrap(fn):
 
 def _run_with_real_recorder(tmp_path: Path, body):
     from homeassistant.components.recorder import Recorder, get_instance
-    from homeassistant.components.recorder.const import DATA_INSTANCE
     from homeassistant.core import HomeAssistant
-    from homeassistant.helpers.recorder import DATA_RECORDER, RecorderData
+    from homeassistant.helpers.recorder import DATA_INSTANCE, DATA_RECORDER, RecorderData
     from homeassistant.util import dt as dt_util
 
     async def _runner():
