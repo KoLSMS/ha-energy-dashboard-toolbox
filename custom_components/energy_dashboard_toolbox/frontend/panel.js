@@ -5,14 +5,14 @@ const NAV_GROUPS_STORAGE_KEY = "energy_dashboard_toolbox_nav_groups";
 const EXPANDED_CATS_STORAGE_KEY = "energy_dashboard_toolbox_expanded_cats";
 // Only bump `id` for major feature updates (not small bugfixes) so users aren't spammed.
 const WHATS_NEW = {
-  id: "1.5.1",
+  id: "1.6.0",
   en: {
-    title: "What's new in v1.5",
-    subtitle: "Fresh onboarding, synced UI & refined navigation:",
+    title: "What's new in v1.6.0",
+    subtitle: "Ready for Home Assistant 2027.1, native fixed costs & hardened Undo:",
     items: [
-      "Optional “Getting Started” checklist and empty-state card on Overview — no blocking popups on fresh installations.",
-      "Sidebar groups (collapsed by default except groups with open issues) and Overview categories now persist across desktop, tablet, and mobile.",
-      "Repair tools now appear directly under Repair: Gap Smooth, Factor Scale (with safety confirmation & plain “divide by / multiply by” labels), and Time Shift.",
+      "Full Home Assistant 2027.1 compatibility — supports the new Energy Dashboard schema v2, directional battery statistics, and flat grid export prices (backward-compatible down to HA 2025.1).",
+      "Native HA fixed costs (fixed_costs) are now read from real Recorder statistics with hybrid fallback, explicit 0.00 detection, and double-counting warnings across Cost Analysis, Prepayments & Bills, Tariff Simulator, and PDF Report.",
+      "Hardened Backup & Undo safety — write-ahead status lifecycle, strict conflict detection (incl. NULL & missing rows), short-term sum-only shifts preserving state, SQLite commit verification, and independent sum/state recovery after partial failures.",
     ],
     ctaTab: "overview",
     ctaLabel: "Open Overview →",
@@ -20,12 +20,12 @@ const WHATS_NEW = {
     reopenTitle: "What's new",
   },
   de: {
-    title: "Was ist neu in v1.5",
-    subtitle: "Besserer Einstieg, gespeicherte Ansicht & klare Navigation:",
+    title: "Was ist neu in v1.6.0",
+    subtitle: "Bereit für Home Assistant 2027.1, native Grundgebühren & gehärtetes Undo:",
     items: [
-      "Optionale „Erste Schritte“-Checkliste und Startkarte bei leerem Energiedashboard – ohne störendes Popup bei der Erstinstallation.",
-      "Gruppen in der Seitenleiste (standardmäßig zu, außer bei offenen Problemen) sowie aufgeklappte Übersichts-Kategorien bleiben geräteübergreifend gespeichert.",
-      "Lücken glätten, Faktor-Korrektur (mit Sicherheitsabfrage & klarem „durch / mal“) und Zeitversatz stehen direkt unter REPARATUR.",
+      "Volle Kompatibilität mit Home Assistant 2027.1 – neues Energy-Dashboard-Schema v2, korrekte Batteriespeicher-Laderichtungen und Einspeisetarife (weiterhin abwärtskompatibel ab HA 2025.1).",
+      "Native HA-Grundgebühren (fixed_costs) werden aus echten Recorder-Statistiken gelesen – mit Hybrid-Fallback, sauberer 0,00-Erkennung und Doppelzählungswarnung in Kostenanalyse, Abschlag & Rechnung, Tarif-Simulator und PDF-Bericht.",
+      "Gehärtetes Backup & Undo – Write-Ahead-Statuslebenszyklus, strenge Konflikterkennung (inkl. NULL & fehlende Zeilen), Kurzzeitstatistik-Verschiebung ohne State-Verlust, SQLite-Commit-Prüfung und getrennte Sum/State-Recovery nach Teilfehlern.",
     ],
     ctaTab: "overview",
     ctaLabel: "Übersicht öffnen →",
@@ -6720,7 +6720,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">v${this._esc(this._overview?.version || "1.6.0-beta.4")}</span>
+            <span class="alpha">v${this._esc(this._overview?.version || "1.6.0")}</span>
           </div>
         </div>
       </header>
@@ -6834,7 +6834,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         `;
       })() : ""}
       ${this._showFeedback ? (() => {
-        const ver = encodeURIComponent(`v${this._overview?.version || "0.10.0-beta.8"}`);
+        const ver = encodeURIComponent(`v${this._overview?.version || "1.6.0"}`);
         const haVer = encodeURIComponent(String(this._hass?.config?.version || ""));
         const areaMap = {
           overview: "Overview",

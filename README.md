@@ -20,13 +20,9 @@
 > Just like my earlier focused integrations — [Energy Cost Backfill & Fix](https://github.com/KoLSMS/ha-energy-cost-backfill), [Energy Base Fee](https://github.com/KoLSMS/ha-energy-base-fee), and [Energy Spike & Anomaly Cleaner](https://github.com/KoLSMS/ha-energy-spike-cleaner) — this project was inspired by [simon42](https://www.youtube.com/@simon42). Watching his Home Assistant videos over the years sparked the motivation to build clean, UI-based tools for the Energy Dashboard, and **Energy Dashboard Toolbox** takes that idea a step further as an extensible all-in-one solution with its own sidebar panel. Thank you for all the incredible Home Assistant content!
 
 > [!TIP]
-> **Stable Release (`v1.5.6`)**  
-> All core tools are stable and tested across different Home Assistant setups.  
+> **Stable Release (`v1.6.0` — Home Assistant `2025.1` to `2027.1+`)**  
+> All core tools are stable, verified with real Home Assistant Recorder SQLite tests across **HA `2026.12.4`** and **HA `2027.1.0b0`**, and fully support the new **HA 2027.1** Energy Dashboard schema v2 (including directional battery stats, flat grid export prices, and native `fixed_costs`) while staying backward-compatible down to **HA `2025.1`**.  
 > Always create a Home Assistant backup before modifying recorder statistics.
-
-> [!IMPORTANT]
-> **Beta Channel (`v1.6.0-beta.5` — Home Assistant `2027.1 Beta`)**  
-> This branch adds full compatibility for Home Assistant **2027.1** (new Energy storage schema v2, directional battery stats, flat grid export prices, and native `fixed_costs` backed by real Recorder statistics with hybrid fallback &amp; overlap warnings). Install via the [pre-releases page](https://github.com/KoLSMS/ha-energy-dashboard-toolbox/releases/tag/v1.6.0-beta.5) if you are testing **HA 2027.1 Beta**.
 
 ## Built-in Tools
 
@@ -58,7 +54,7 @@ The panel organizes all tools into the same clear groups you see in the sidebar:
 
 ### System
 
-- **Backups & Undo** — Unified statistics backup history with expandable details, manual snapshots, 1-click Undo, and a live list of existing Home Assistant backups (with exact sizes).
+- **Backups & Undo** — Unified statistics backup history with write-ahead status lifecycle (`pending` → `applied` / `failed` → `reverted`), SQLite readback verification, strict conflict detection (including `NULL` transitions and missing rows), `statistics_short_term` sum-only shifts that preserve `state`, safe partial-failure recovery (`sum` and `state` tracked independently), manual snapshots, 1-click Undo, and a live list of existing Home Assistant backups (with exact sizes).
 - **Settings** — Structured sections for check range & stale-check warning, individual cleanup checks & excluded sensors, over-tracking threshold (`0 = all`), **Silent sensor alert (`hours, 0 = off`)**, startup reminder, backup retention (`0 = unlimited`) with live storage usage, optional technical sensor ID display, **Show “Getting Started” checklist on Overview** toggle, and one-click restore defaults.
 - **What's New & Feedback** — Non-blocking release highlights (suppressed on fresh installs so **Getting Started** stays front and center) with a blue unread dot until opened, plus a **Feedback & Bugs** dialog linking directly to prefilled GitHub issue templates and community forums.
 
@@ -101,7 +97,7 @@ The panel organizes all tools into the same clear groups you see in the sidebar:
 
 ## Screenshots
 
-> **Note:** Screenshots show the **German UI** as of **`v1.5.3`** (minor visual updates in `v1.5.4–v1.5.6` include the new header logo, color-coded PDF report, days & hours in the watchdog, non-wrapping mobile hint arrows, and localized decimals). The UI switches automatically between English and German based on your Home Assistant language.
+> **Note:** Screenshots show the **German UI** as of **`v1.5.3`** (updates in `v1.5.4–v1.6.0` include the new header logo, color-coded PDF report, days & hours in the watchdog, non-wrapping mobile hint arrows, localized decimals, HA 2027.1 native `fixed_costs` labels & overlap warnings, and the hardened Backup & Undo flow). The UI switches automatically between English and German based on your Home Assistant language.
 
 ### Overview
 ![Overview](docs/screenshots/overview.jpg)
