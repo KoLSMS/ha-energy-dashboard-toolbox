@@ -1343,6 +1343,7 @@ async def ws_backup_undo(
     is_recovery = record.status in (BACKUP_STATUS_PENDING, BACKUP_STATUS_FAILED)
     if is_recovery:
         committed_indexed: list[tuple[int, BackupEntry]] = []
+        missing_overwrites: list[tuple[int, BackupEntry]] = []
         row_lookup_cache: dict[tuple[str, str], dict[float, tuple[float | None, float | None]]] = {}
         for idx, e in indexed_entries:
             if e.action in ("insert", "overwrite"):
@@ -1358,6 +1359,8 @@ async def ws_backup_undo(
                     )
                 cur_map = row_lookup_cache[key]
                 if e.start_ts not in cur_map:
+                    if e.action == "overwrite":
+                        missing_overwrites.append((idx, e))
                     continue
                 cur_state, cur_sum = cur_map[e.start_ts]
                 if e.action == "insert":
@@ -1375,6 +1378,9 @@ async def ws_backup_undo(
                 # Legacy adjust entries during crash recovery: include only on explicit force
                 if force:
                     committed_indexed.append((idx, e))
+        if committed_indexed and force and missing_overwrites:
+            # Re-insert deleted overwritten rows too when recovering a committed failed backup.
+            committed_indexed.extend(missing_overwrites)
         if not (force and committed_indexed):
             connection.send_error(
                 msg["id"],
