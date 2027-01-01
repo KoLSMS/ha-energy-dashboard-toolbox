@@ -119,6 +119,8 @@ class BackupEntry:
     undo_state: str = "idle"  # "idle" | "in_progress" | "done"
     pre_undo_sum: float | None = None
     target_undo_sum: float | None = None
+    sum_executed: bool | None = None
+    state_executed: bool | None = None
 
     def __post_init__(self) -> None:
         if self.action in ("insert", "overwrite"):
@@ -170,6 +172,16 @@ class BackupEntry:
             undo_state=raw_undo_state,
             pre_undo_sum=float(data["pre_undo_sum"]) if data.get("pre_undo_sum") is not None else None,
             target_undo_sum=float(data["target_undo_sum"]) if data.get("target_undo_sum") is not None else None,
+            sum_executed=(
+                bool(data["sum_executed"])
+                if data.get("sum_executed") is not None
+                else None
+            ),
+            state_executed=(
+                bool(data["state_executed"])
+                if data.get("state_executed") is not None
+                else None
+            ),
         )
 
 

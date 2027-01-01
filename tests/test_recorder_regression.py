@@ -2179,3 +2179,369 @@ def test_failed_and_pending_recovery_sum_state_separation_and_state_only(tmp_pat
     finally:
         _exit_patches(patches)
         recorder.dispose()
+
+
+def test_partial_adjust_recovery_sum_state_combos_null_and_retry(tmp_path: Path) -> None:
+    from custom_components.energy_dashboard_toolbox.core.models import BackupEntry
+
+    recorder = _FakeRecorder(tmp_path / "ha.db")
+    hass = _FakeHass(tmp_path, recorder)
+    patches = _make_recorder_patches(recorder)
+    _enter_patches(patches)
+    try:
+        t0 = datetime(2026, 12, 1, 0, 0, tzinfo=timezone.utc)
+
+        # 1. Exact repro: failed adjust planned state 10->12 AND sum +2 (10->12),
+        # DB only applied state: (12.0, 10.0). Force undo MUST restore (10.0, 10.0), NOT (10.0, 8.0)!
+        _seed_stat(
+            recorder,
+            statistic_id="sensor.part_state_only",
+            unit="kWh",
+            unit_class="energy",
+            rows=[(t0, 12.0, 10.0)],
+        )
+        r1 = create_backup(
+            ws._backup_dir(hass),
+            module="spike_cleaner",
+            strategy="partial_state_only",
+            update_state=True,
+            status=BACKUP_STATUS_FAILED,
+            entries=[
+                BackupEntry(
+                    statistic_id="sensor.part_state_only",
+                    table=TABLE_STATISTICS,
+                    unit_of_measurement="kWh",
+                    start_ts=t0.timestamp(),
+                    old_state=10.0,
+                    new_state=12.0,
+                    old_sum=10.0,
+                    applied_adjustment=2.0,
+                    state_updated=True,
+                    action="adjust",
+                )
+            ],
+        )
+        # dry_run=True MUST NOT mutate DB or persist narrowed flags
+        c1_dry = _FakeConn()
+        asyncio.run(
+            _unwrap(ws.ws_backup_undo)(
+                hass, c1_dry, {"id": 10, "backup_id": r1.backup_id, "dry_run": True, "force": True}
+            )
+        )
+        assert c1_dry.error is None
+        assert [(r[1], r[2]) for r in _snapshot_stat(recorder, "sensor.part_state_only")] == [(12.0, 10.0)]
+        dry_loaded = load_backup(ws._backup_dir(hass), r1.backup_id)
+        assert dry_loaded.entries[0].sum_executed is None
+        assert dry_loaded.entries[0].state_executed is None
+
+        c1 = _FakeConn()
+        asyncio.run(
+            _unwrap(ws.ws_backup_undo)(
+                hass, c1, {"id": 1, "backup_id": r1.backup_id, "dry_run": False, "force": True}
+            )
+        )
+        assert c1.error is None
+        assert [(r[1], r[2]) for r in _snapshot_stat(recorder, "sensor.part_state_only")] == [(10.0, 10.0)]
+        r1_after = load_backup(ws._backup_dir(hass), r1.backup_id)
+        assert r1_after.status == BACKUP_STATUS_REVERTED
+        assert r1_after.entries[0].sum_executed is False
+        assert r1_after.entries[0].state_executed is True
+        assert r1_after.entries[0].applied_adjustment == 2.0  # audit preserved
+
+        # Repeat undo is a clean no-op
+        c1_rep = _FakeConn()
+        asyncio.run(
+            _unwrap(ws.ws_backup_undo)(
+                hass, c1_rep, {"id": 11, "backup_id": r1.backup_id, "dry_run": False, "force": True}
+            )
+        )
+        assert c1_rep.result["already_reverted"] is True
+        assert [(r[1], r[2]) for r in _snapshot_stat(recorder, "sensor.part_state_only")] == [(10.0, 10.0)]
+
+        # 2. Sum-only executed: DB has (10.0, 12.0) -> restores (10.0, 10.0) without touching state
+        _seed_stat(
+            recorder,
+            statistic_id="sensor.part_sum_only",
+            unit="kWh",
+            unit_class="energy",
+            rows=[(t0, 10.0, 12.0)],
+        )
+        r2 = create_backup(
+            ws._backup_dir(hass),
+            module="spike_cleaner",
+            strategy="partial_sum_only",
+            update_state=True,
+            status=BACKUP_STATUS_FAILED,
+            entries=[
+                BackupEntry(
+                    statistic_id="sensor.part_sum_only",
+                    table=TABLE_STATISTICS,
+                    unit_of_measurement="kWh",
+                    start_ts=t0.timestamp(),
+                    old_state=10.0,
+                    new_state=12.0,
+                    old_sum=10.0,
+                    applied_adjustment=2.0,
+                    state_updated=True,
+                    action="adjust",
+                )
+            ],
+        )
+        c2 = _FakeConn()
+        asyncio.run(
+            _unwrap(ws.ws_backup_undo)(
+                hass, c2, {"id": 2, "backup_id": r2.backup_id, "dry_run": False, "force": True}
+            )
+        )
+        assert c2.error is None
+        assert [(r[1], r[2]) for r in _snapshot_stat(recorder, "sensor.part_sum_only")] == [(10.0, 10.0)]
+        r2_after = load_backup(ws._backup_dir(hass), r2.backup_id)
+        assert r2_after.entries[0].sum_executed is True
+        assert r2_after.entries[0].state_executed is False
+
+        # 3. Both executed: DB has (12.0, 12.0) -> restores (10.0, 10.0)
+        _seed_stat(
+            recorder,
+            statistic_id="sensor.part_both",
+            unit="kWh",
+            unit_class="energy",
+            rows=[(t0, 12.0, 12.0)],
+        )
+        r3 = create_backup(
+            ws._backup_dir(hass),
+            module="spike_cleaner",
+            strategy="partial_both",
+            update_state=True,
+            status=BACKUP_STATUS_FAILED,
+            entries=[
+                BackupEntry(
+                    statistic_id="sensor.part_both",
+                    table=TABLE_STATISTICS,
+                    unit_of_measurement="kWh",
+                    start_ts=t0.timestamp(),
+                    old_state=10.0,
+                    new_state=12.0,
+                    old_sum=10.0,
+                    applied_adjustment=2.0,
+                    state_updated=True,
+                    action="adjust",
+                )
+            ],
+        )
+        c3 = _FakeConn()
+        asyncio.run(
+            _unwrap(ws.ws_backup_undo)(
+                hass, c3, {"id": 3, "backup_id": r3.backup_id, "dry_run": False, "force": True}
+            )
+        )
+        assert c3.error is None
+        assert [(r[1], r[2]) for r in _snapshot_stat(recorder, "sensor.part_both")] == [(10.0, 10.0)]
+        r3_after = load_backup(ws._backup_dir(hass), r3.backup_id)
+        assert r3_after.entries[0].sum_executed is True
+        assert r3_after.entries[0].state_executed is True
+
+        # 4. Neither executed: DB has (10.0, 10.0) -> refuses invalid_status, DB untouched
+        _seed_stat(
+            recorder,
+            statistic_id="sensor.part_neither",
+            unit="kWh",
+            unit_class="energy",
+            rows=[(t0, 10.0, 10.0)],
+        )
+        r4 = create_backup(
+            ws._backup_dir(hass),
+            module="spike_cleaner",
+            strategy="partial_neither",
+            update_state=True,
+            status=BACKUP_STATUS_FAILED,
+            entries=[
+                BackupEntry(
+                    statistic_id="sensor.part_neither",
+                    table=TABLE_STATISTICS,
+                    unit_of_measurement="kWh",
+                    start_ts=t0.timestamp(),
+                    old_state=10.0,
+                    new_state=12.0,
+                    old_sum=10.0,
+                    applied_adjustment=2.0,
+                    state_updated=True,
+                    action="adjust",
+                )
+            ],
+        )
+        c4 = _FakeConn()
+        asyncio.run(
+            _unwrap(ws.ws_backup_undo)(
+                hass, c4, {"id": 4, "backup_id": r4.backup_id, "dry_run": False, "force": True}
+            )
+        )
+        assert c4.error is not None and c4.error[0] == "invalid_status"
+        assert [(r[1], r[2]) for r in _snapshot_stat(recorder, "sensor.part_neither")] == [(10.0, 10.0)]
+
+        # 5. NULL->number state-only executed (sum +2 NOT executed): (12.0, 10.0) -> (None, 10.0)
+        _seed_stat(
+            recorder,
+            statistic_id="sensor.part_null_to_num",
+            unit="kWh",
+            unit_class="energy",
+            rows=[(t0, 12.0, 10.0)],
+        )
+        r5 = create_backup(
+            ws._backup_dir(hass),
+            module="spike_cleaner",
+            strategy="partial_null_to_num",
+            update_state=True,
+            status=BACKUP_STATUS_FAILED,
+            entries=[
+                BackupEntry(
+                    statistic_id="sensor.part_null_to_num",
+                    table=TABLE_STATISTICS,
+                    unit_of_measurement="kWh",
+                    start_ts=t0.timestamp(),
+                    old_state=None,
+                    new_state=12.0,
+                    old_sum=10.0,
+                    applied_adjustment=2.0,
+                    state_updated=True,
+                    action="adjust",
+                )
+            ],
+        )
+        c5 = _FakeConn()
+        asyncio.run(
+            _unwrap(ws.ws_backup_undo)(
+                hass, c5, {"id": 5, "backup_id": r5.backup_id, "dry_run": False, "force": True}
+            )
+        )
+        assert c5.error is None
+        assert [(r[1], r[2]) for r in _snapshot_stat(recorder, "sensor.part_null_to_num")] == [(None, 10.0)]
+        r5_after = load_backup(ws._backup_dir(hass), r5.backup_id)
+        assert r5_after.entries[0].sum_executed is False
+        assert r5_after.entries[0].state_executed is True
+
+        # 6. number->NULL state-only executed (sum +2 NOT executed): (None, 10.0) -> (12.0, 10.0)
+        _seed_stat(
+            recorder,
+            statistic_id="sensor.part_num_to_null",
+            unit="kWh",
+            unit_class="energy",
+            rows=[(t0, None, 10.0)],
+        )
+        r6 = create_backup(
+            ws._backup_dir(hass),
+            module="spike_cleaner",
+            strategy="partial_num_to_null",
+            update_state=True,
+            status=BACKUP_STATUS_FAILED,
+            entries=[
+                BackupEntry(
+                    statistic_id="sensor.part_num_to_null",
+                    table=TABLE_STATISTICS,
+                    unit_of_measurement="kWh",
+                    start_ts=t0.timestamp(),
+                    old_state=12.0,
+                    new_state=None,
+                    old_sum=10.0,
+                    applied_adjustment=2.0,
+                    state_updated=True,
+                    state_recorded=True,
+                    action="adjust",
+                )
+            ],
+        )
+        c6 = _FakeConn()
+        asyncio.run(
+            _unwrap(ws.ws_backup_undo)(
+                hass, c6, {"id": 6, "backup_id": r6.backup_id, "dry_run": False, "force": True}
+            )
+        )
+        assert c6.error is None
+        assert [(r[1], r[2]) for r in _snapshot_stat(recorder, "sensor.part_num_to_null")] == [(12.0, 10.0)]
+        r6_after = load_backup(ws._backup_dir(hass), r6.backup_id)
+        assert r6_after.entries[0].sum_executed is False
+        assert r6_after.entries[0].state_executed is True
+
+        # 7. Retry after partial-failure crash with persisted `in_progress` + `sum_executed=False, state_executed=True`
+        _seed_stat(
+            recorder,
+            statistic_id="sensor.part_retry",
+            unit="kWh",
+            unit_class="energy",
+            rows=[(t0, 12.0, 10.0)],
+        )
+        r7 = create_backup(
+            ws._backup_dir(hass),
+            module="spike_cleaner",
+            strategy="partial_retry",
+            update_state=True,
+            status=BACKUP_STATUS_FAILED,
+            entries=[
+                BackupEntry(
+                    statistic_id="sensor.part_retry",
+                    table=TABLE_STATISTICS,
+                    unit_of_measurement="kWh",
+                    start_ts=t0.timestamp(),
+                    old_state=10.0,
+                    new_state=12.0,
+                    old_sum=10.0,
+                    applied_adjustment=2.0,
+                    state_updated=True,
+                    action="adjust",
+                    undo_state="in_progress",
+                    pre_undo_sum=10.0,
+                    target_undo_sum=10.0,
+                    sum_executed=False,
+                    state_executed=True,
+                )
+            ],
+        )
+        c7 = _FakeConn()
+        asyncio.run(
+            _unwrap(ws.ws_backup_undo)(
+                hass, c7, {"id": 7, "backup_id": r7.backup_id, "dry_run": False, "force": True}
+            )
+        )
+        assert c7.error is None
+        assert [(r[1], r[2]) for r in _snapshot_stat(recorder, "sensor.part_retry")] == [(10.0, 10.0)]
+        assert load_backup(ws._backup_dir(hass), r7.backup_id).status == BACKUP_STATUS_REVERTED
+
+        # 8. No-op state (old_state == new_state == 10.0) with unexecuted sum MUST NOT trigger recovery
+        _seed_stat(
+            recorder,
+            statistic_id="sensor.part_noop_state",
+            unit="kWh",
+            unit_class="energy",
+            rows=[(t0, 10.0, 10.0)],
+        )
+        r8 = create_backup(
+            ws._backup_dir(hass),
+            module="spike_cleaner",
+            strategy="partial_noop_state",
+            update_state=True,
+            status=BACKUP_STATUS_FAILED,
+            entries=[
+                BackupEntry(
+                    statistic_id="sensor.part_noop_state",
+                    table=TABLE_STATISTICS,
+                    unit_of_measurement="kWh",
+                    start_ts=t0.timestamp(),
+                    old_state=10.0,
+                    new_state=10.0,
+                    old_sum=10.0,
+                    applied_adjustment=2.0,
+                    state_updated=True,
+                    action="adjust",
+                )
+            ],
+        )
+        c8 = _FakeConn()
+        asyncio.run(
+            _unwrap(ws.ws_backup_undo)(
+                hass, c8, {"id": 8, "backup_id": r8.backup_id, "dry_run": False, "force": True}
+            )
+        )
+        assert c8.error is not None and c8.error[0] == "invalid_status"
+        assert [(r[1], r[2]) for r in _snapshot_stat(recorder, "sensor.part_noop_state")] == [(10.0, 10.0)]
+    finally:
+        _exit_patches(patches)
+        recorder.dispose()

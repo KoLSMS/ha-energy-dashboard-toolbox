@@ -1343,6 +1343,7 @@ async def ws_backup_undo(
     # Never blindly invert an unproven `adjust` offset or overwrite an ambiguous row!
     is_recovery = record.status in (BACKUP_STATUS_PENDING, BACKUP_STATUS_FAILED)
     newly_done_recovery: list[tuple[int, BackupEntry]] = []
+    narrowed_recovery_updates: list[tuple[int, BackupEntry]] = []
     if is_recovery:
         executed_indexed: list[tuple[int, BackupEntry]] = []
         ambiguous_details: list[dict[str, Any]] = []
@@ -1440,8 +1441,8 @@ async def ws_backup_undo(
                         }
                     )
             else:
-                wants_sum = abs(e.applied_adjustment) > 0
-                wants_state = bool(e.state_updated)
+                wants_sum = abs(e.applied_adjustment) > 0 and (e.sum_executed is not False)
+                wants_state = bool(e.state_updated) and (e.state_executed is not False)
                 if not wants_sum and not wants_state:
                     continue  # no-op
                 if cur is None:
@@ -1514,6 +1515,9 @@ async def ws_backup_undo(
 
                 if not wants_state:
                     st_stat = "skip"
+                elif has_new_state and not _vals_differ(e.old_state, e.new_state):
+                    # No-op state change (old == new) must never serve as proof of execution.
+                    st_stat = "not_executed" if not _vals_differ(e.old_state, cur_state) else "ambiguous"
                 elif has_new_state and not _vals_differ(e.new_state, cur_state):
                     st_stat = "executed"
                 elif not _vals_differ(e.old_state, cur_state):
@@ -1540,7 +1544,16 @@ async def ws_backup_undo(
                         }
                     )
                 elif s_stat == "executed" or st_stat == "executed":
-                    executed_indexed.append((idx, e))
+                    sum_exec = s_stat == "executed"
+                    state_exec = st_stat == "executed"
+                    narrowed = dc_replace(
+                        e,
+                        sum_executed=sum_exec,
+                        state_executed=state_exec,
+                    )
+                    executed_indexed.append((idx, narrowed))
+                    if e.sum_executed != sum_exec or e.state_executed != state_exec:
+                        narrowed_recovery_updates.append((idx, narrowed))
                 # else: all requested fields are provably `not_executed` -> skip!
 
         if ambiguous_details:
@@ -1588,6 +1601,13 @@ async def ws_backup_undo(
                 ),
             )
             return
+        if narrowed_recovery_updates and not dry_run:
+            for idx, narrowed in narrowed_recovery_updates:
+                all_entries[idx] = narrowed
+            snap = list(all_entries)
+            await hass.async_add_executor_job(
+                lambda: update_backup_status(backup_dir, backup_id, record.status, entries=snap)
+            )
         indexed_entries = executed_indexed
 
     # Phase 1: Group remaining entries & inspect ALL affected rows before making any change.
@@ -1757,8 +1777,8 @@ async def ws_backup_undo(
             )
             return
         cur_state, cur_sum = cur_row
-        wants_sum = abs(entry.applied_adjustment) > 0
-        wants_state = bool(entry.state_updated)
+        wants_sum = abs(entry.applied_adjustment) > 0 and (entry.sum_executed is not False)
+        wants_state = bool(entry.state_updated) and (entry.state_executed is not False)
 
         if wants_sum and cur_sum is None:
             connection.send_error(

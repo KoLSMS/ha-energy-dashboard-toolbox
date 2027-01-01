@@ -369,3 +369,281 @@ def test_real_ha_recorder_backfills_merge_gap_and_undo(tmp_path: Path) -> None:
             ]
 
     _run_with_real_recorder(tmp_path, _body)
+
+
+def test_real_ha_recorder_partial_adjust_recovery(tmp_path: Path) -> None:
+    from homeassistant.components.recorder.models import StatisticData
+    from homeassistant.components.recorder.statistics import async_import_statistics
+
+    from custom_components.energy_dashboard_toolbox.core.models import (
+        BACKUP_STATUS_FAILED,
+        BackupEntry,
+    )
+
+    async def _body(hass, _recorder, _dt_util):
+        with patch.object(
+            ws,
+            "_current_options",
+            return_value={
+                CONF_BACKUP_RETENTION_COUNT: 50,
+                CONF_BACKUP_RETENTION_DAYS: 365,
+            },
+        ):
+            t0 = datetime(2026, 12, 1, 0, 0, tzinfo=timezone.utc)
+
+            async def _seed(stat_id: str, state: float | None, sum_val: float) -> None:
+                meta = build_statistic_metadata(
+                    statistic_id=stat_id,
+                    unit_of_measurement="kWh",
+                    existing_meta={"source": "recorder", "unit_class": "energy", "mean_type": 0},
+                )
+                async_import_statistics(
+                    hass,
+                    meta,
+                    [StatisticData(start=t0, state=state, sum=sum_val)],
+                )
+                ok, mm, _ = await async_verify_statistic_rows(
+                    hass,
+                    statistic_id=stat_id,
+                    expected_rows=[(t0.timestamp(), state, sum_val)],
+                )
+                assert ok, mm
+
+            async def _read(stat_id: str) -> list[tuple[float | None, float | None]]:
+                data = await async_load_statistics_series(
+                    hass, [stat_id], start_time=None, table=TABLE_STATISTICS
+                )
+                return [(p.state, p.sum) for p in data[stat_id].points]
+
+            # 1. State-only executed (12.0, 10.0) when state 10->12 AND sum +2 were planned
+            await _seed("sensor.real_part_state", 12.0, 10.0)
+            b1 = create_backup(
+                ws._backup_dir(hass),
+                module="spike_cleaner",
+                strategy="partial_state_only",
+                update_state=True,
+                status=BACKUP_STATUS_FAILED,
+                entries=[
+                    BackupEntry(
+                        statistic_id="sensor.real_part_state",
+                        table=TABLE_STATISTICS,
+                        unit_of_measurement="kWh",
+                        start_ts=t0.timestamp(),
+                        old_state=10.0,
+                        new_state=12.0,
+                        old_sum=10.0,
+                        applied_adjustment=2.0,
+                        state_updated=True,
+                        action="adjust",
+                    )
+                ],
+            )
+            c1 = _Conn()
+            await _unwrap(ws.ws_backup_undo)(
+                hass, c1, {"id": 1, "backup_id": b1.backup_id, "dry_run": False, "force": True}
+            )
+            assert c1.error is None, c1.error
+            assert await _read("sensor.real_part_state") == [(10.0, 10.0)]
+            b1_after = load_backup(ws._backup_dir(hass), b1.backup_id)
+            assert b1_after.status == BACKUP_STATUS_REVERTED
+            assert b1_after.entries[0].sum_executed is False
+            assert b1_after.entries[0].state_executed is True
+
+            # Repeat undo is a no-op
+            c1_rep = _Conn()
+            await _unwrap(ws.ws_backup_undo)(
+                hass, c1_rep, {"id": 11, "backup_id": b1.backup_id, "dry_run": False, "force": True}
+            )
+            assert c1_rep.result["already_reverted"] is True
+            assert await _read("sensor.real_part_state") == [(10.0, 10.0)]
+
+            # 2. Sum-only executed (10.0, 12.0) -> (10.0, 10.0)
+            await _seed("sensor.real_part_sum", 10.0, 12.0)
+            b2 = create_backup(
+                ws._backup_dir(hass),
+                module="spike_cleaner",
+                strategy="partial_sum_only",
+                update_state=True,
+                status=BACKUP_STATUS_FAILED,
+                entries=[
+                    BackupEntry(
+                        statistic_id="sensor.real_part_sum",
+                        table=TABLE_STATISTICS,
+                        unit_of_measurement="kWh",
+                        start_ts=t0.timestamp(),
+                        old_state=10.0,
+                        new_state=12.0,
+                        old_sum=10.0,
+                        applied_adjustment=2.0,
+                        state_updated=True,
+                        action="adjust",
+                    )
+                ],
+            )
+            c2 = _Conn()
+            await _unwrap(ws.ws_backup_undo)(
+                hass, c2, {"id": 2, "backup_id": b2.backup_id, "dry_run": False, "force": True}
+            )
+            assert c2.error is None, c2.error
+            assert await _read("sensor.real_part_sum") == [(10.0, 10.0)]
+            b2_after = load_backup(ws._backup_dir(hass), b2.backup_id)
+            assert b2_after.entries[0].sum_executed is True
+            assert b2_after.entries[0].state_executed is False
+
+            # 3. Both executed (12.0, 12.0) -> (10.0, 10.0)
+            await _seed("sensor.real_part_both", 12.0, 12.0)
+            b3 = create_backup(
+                ws._backup_dir(hass),
+                module="spike_cleaner",
+                strategy="partial_both",
+                update_state=True,
+                status=BACKUP_STATUS_FAILED,
+                entries=[
+                    BackupEntry(
+                        statistic_id="sensor.real_part_both",
+                        table=TABLE_STATISTICS,
+                        unit_of_measurement="kWh",
+                        start_ts=t0.timestamp(),
+                        old_state=10.0,
+                        new_state=12.0,
+                        old_sum=10.0,
+                        applied_adjustment=2.0,
+                        state_updated=True,
+                        action="adjust",
+                    )
+                ],
+            )
+            c3 = _Conn()
+            await _unwrap(ws.ws_backup_undo)(
+                hass, c3, {"id": 3, "backup_id": b3.backup_id, "dry_run": False, "force": True}
+            )
+            assert c3.error is None, c3.error
+            assert await _read("sensor.real_part_both") == [(10.0, 10.0)]
+
+            # 4. Neither executed (10.0, 10.0) -> invalid_status, DB untouched
+            await _seed("sensor.real_part_neither", 10.0, 10.0)
+            b4 = create_backup(
+                ws._backup_dir(hass),
+                module="spike_cleaner",
+                strategy="partial_neither",
+                update_state=True,
+                status=BACKUP_STATUS_FAILED,
+                entries=[
+                    BackupEntry(
+                        statistic_id="sensor.real_part_neither",
+                        table=TABLE_STATISTICS,
+                        unit_of_measurement="kWh",
+                        start_ts=t0.timestamp(),
+                        old_state=10.0,
+                        new_state=12.0,
+                        old_sum=10.0,
+                        applied_adjustment=2.0,
+                        state_updated=True,
+                        action="adjust",
+                    )
+                ],
+            )
+            c4 = _Conn()
+            await _unwrap(ws.ws_backup_undo)(
+                hass, c4, {"id": 4, "backup_id": b4.backup_id, "dry_run": False, "force": True}
+            )
+            assert c4.error is not None and c4.error[0] == "invalid_status"
+            assert await _read("sensor.real_part_neither") == [(10.0, 10.0)]
+
+            # 5. NULL->12 state-only executed (sum +2 NOT executed): (12.0, 10.0) -> (None, 10.0)
+            await _seed("sensor.real_part_null", 12.0, 10.0)
+            b5 = create_backup(
+                ws._backup_dir(hass),
+                module="spike_cleaner",
+                strategy="partial_null",
+                update_state=True,
+                status=BACKUP_STATUS_FAILED,
+                entries=[
+                    BackupEntry(
+                        statistic_id="sensor.real_part_null",
+                        table=TABLE_STATISTICS,
+                        unit_of_measurement="kWh",
+                        start_ts=t0.timestamp(),
+                        old_state=None,
+                        new_state=12.0,
+                        old_sum=10.0,
+                        applied_adjustment=2.0,
+                        state_updated=True,
+                        action="adjust",
+                    )
+                ],
+            )
+            c5 = _Conn()
+            await _unwrap(ws.ws_backup_undo)(
+                hass, c5, {"id": 5, "backup_id": b5.backup_id, "dry_run": False, "force": True}
+            )
+            assert c5.error is None, c5.error
+            assert await _read("sensor.real_part_null") == [(None, 10.0)]
+
+            # 6. Retry after partial-failure crash (`in_progress`, `sum_executed=False`, `state_executed=True`)
+            await _seed("sensor.real_part_retry", 12.0, 10.0)
+            b6 = create_backup(
+                ws._backup_dir(hass),
+                module="spike_cleaner",
+                strategy="partial_retry",
+                update_state=True,
+                status=BACKUP_STATUS_FAILED,
+                entries=[
+                    BackupEntry(
+                        statistic_id="sensor.real_part_retry",
+                        table=TABLE_STATISTICS,
+                        unit_of_measurement="kWh",
+                        start_ts=t0.timestamp(),
+                        old_state=10.0,
+                        new_state=12.0,
+                        old_sum=10.0,
+                        applied_adjustment=2.0,
+                        state_updated=True,
+                        action="adjust",
+                        undo_state="in_progress",
+                        pre_undo_sum=10.0,
+                        target_undo_sum=10.0,
+                        sum_executed=False,
+                        state_executed=True,
+                    )
+                ],
+            )
+            c6 = _Conn()
+            await _unwrap(ws.ws_backup_undo)(
+                hass, c6, {"id": 6, "backup_id": b6.backup_id, "dry_run": False, "force": True}
+            )
+            assert c6.error is None, c6.error
+            assert await _read("sensor.real_part_retry") == [(10.0, 10.0)]
+            assert load_backup(ws._backup_dir(hass), b6.backup_id).status == BACKUP_STATUS_REVERTED
+
+            # 7. External edit on state (99.0) with unchanged sum (10.0) -> ambiguous_recovery
+            await _seed("sensor.real_part_ambig", 99.0, 10.0)
+            b7 = create_backup(
+                ws._backup_dir(hass),
+                module="spike_cleaner",
+                strategy="partial_ambig",
+                update_state=True,
+                status=BACKUP_STATUS_FAILED,
+                entries=[
+                    BackupEntry(
+                        statistic_id="sensor.real_part_ambig",
+                        table=TABLE_STATISTICS,
+                        unit_of_measurement="kWh",
+                        start_ts=t0.timestamp(),
+                        old_state=10.0,
+                        new_state=12.0,
+                        old_sum=10.0,
+                        applied_adjustment=2.0,
+                        state_updated=True,
+                        action="adjust",
+                    )
+                ],
+            )
+            c7 = _Conn()
+            await _unwrap(ws.ws_backup_undo)(
+                hass, c7, {"id": 7, "backup_id": b7.backup_id, "dry_run": False, "force": True}
+            )
+            assert c7.error is not None and c7.error[0] == "ambiguous_recovery"
+            assert await _read("sensor.real_part_ambig") == [(99.0, 10.0)]
+
+    _run_with_real_recorder(tmp_path, _body)
