@@ -115,6 +115,7 @@ from .core.recorder_io import (
     async_delete_statistic_rows,
     async_load_earliest_statistic_ts,
     async_load_statistic_rows_map,
+    async_load_statistic_ts_bounds,
     async_load_statistics_series,
     async_restore_statistic_rows,
     async_update_statistic_state,
@@ -354,10 +355,10 @@ async def async_resolve_native_fixed_cost(
             )
             for fc_id, stat_id in fc_id_to_stat.items():
                 ser = series_map.get(stat_id)
-                earliest_ts = await async_load_earliest_statistic_ts(
+                earliest_ts, latest_ts = await async_load_statistic_ts_bounds(
                     hass, statistic_id=stat_id, table=TABLE_STATISTICS
                 )
-                if earliest_ts is None:
+                if earliest_ts is None or latest_ts is None:
                     continue
                 rec_sum = 0.0
                 pos_ts: list[float] = []
@@ -373,13 +374,15 @@ async def async_resolve_native_fixed_cost(
                     covered_day = dt_util.as_local(
                         datetime.fromtimestamp(min(pos_ts), tz=timezone.utc)
                     ).date()
-                else:
+                    recorded_by_id[fc_id] = (rec_sum, covered_day)
+                elif latest_ts >= start_ts:
                     # No positive charges in window: only treat as recorded zero-charge
-                    # when the statistic already existed at/before the window start.
+                    # when the sensor still has history inside or after the query window
+                    # (a sensor that stopped before `start_ts` is missing coverage, not 0 EUR).
                     covered_day = dt_util.as_local(
                         datetime.fromtimestamp(earliest_ts, tz=timezone.utc)
                     ).date()
-                recorded_by_id[fc_id] = (rec_sum, covered_day)
+                    recorded_by_id[fc_id] = (rec_sum, covered_day)
         except Exception as err:  # pragma: no cover - defensive for stripped HA envs
             _LOGGER.debug("Could not load native fixed cost stats for %s: %s", resource, err)
 
@@ -1315,29 +1318,11 @@ async def ws_backup_undo(
         connection.send_error(msg["id"], "not_found", str(err))
         return
 
-    if record.status == BACKUP_STATUS_PENDING:
-        connection.send_error(
-            msg["id"],
-            "invalid_status",
-            f"Backup '{backup_id}' has status 'pending' and cannot be undone.",
-        )
-        return
-
     overlapping = await hass.async_add_executor_job(
         find_newer_overlapping_backups, backup_dir, record
     )
 
-    # Phase 1: Inspect ALL affected rows (both tables) before making any change.
-    inserts_by_key: dict[tuple[str, str], list[BackupEntry]] = {}
-    overwrites_by_key: dict[tuple[str, str], list[BackupEntry]] = {}
-    adjust_entries: list[BackupEntry] = []
-    for entry in record.entries:
-        if entry.action == "insert":
-            inserts_by_key.setdefault((entry.statistic_id, entry.table), []).append(entry)
-        elif entry.action == "overwrite":
-            overwrites_by_key.setdefault((entry.statistic_id, entry.table), []).append(entry)
-        else:
-            adjust_entries.append(entry)
+    from dataclasses import replace as dc_replace
 
     def _vals_differ(expected: float | None, actual: float | None) -> bool:
         if expected is None and actual is None:
@@ -1346,43 +1331,83 @@ async def ws_backup_undo(
             return True
         return abs(float(actual) - float(expected)) > 1e-4
 
-    # Allow safe recovery of a `failed` backup ONLY when caller passes force=True
-    # AND matching rows from that backup are actually committed in SQLite.
-    if record.status == BACKUP_STATUS_FAILED:
-        found_committed = 0
-        for (stat_id, table), group in list(inserts_by_key.items()) + list(overwrites_by_key.items()):
-            cur_map = await async_load_statistic_rows_map(
-                hass,
-                statistic_id=stat_id,
-                start_timestamps=[e.start_ts for e in group],
-                table=table,
-            )
-            for e in group:
+    # Track entries by original index so per-entry `undone=True` progress is persisted
+    # atomically after each verified step (prevents double-inverting legacy offsets on retry).
+    indexed_entries: list[tuple[int, BackupEntry]] = [
+        (idx, entry) for idx, entry in enumerate(record.entries) if not entry.undone
+    ]
+    all_entries: list[BackupEntry] = list(record.entries)
+
+    # For `pending` / `failed` backups, inspect each entry individually and restrict
+    # force-recovery strictly to entries whose change is actually committed in SQLite.
+    is_recovery = record.status in (BACKUP_STATUS_PENDING, BACKUP_STATUS_FAILED)
+    if is_recovery:
+        committed_indexed: list[tuple[int, BackupEntry]] = []
+        row_lookup_cache: dict[tuple[str, str], dict[float, tuple[float | None, float | None]]] = {}
+        for idx, e in indexed_entries:
+            if e.action in ("insert", "overwrite"):
+                key = (e.statistic_id, e.table)
+                if key not in row_lookup_cache:
+                    group_ts = [
+                        item.start_ts
+                        for _, item in indexed_entries
+                        if item.action in ("insert", "overwrite") and (item.statistic_id, item.table) == key
+                    ]
+                    row_lookup_cache[key] = await async_load_statistic_rows_map(
+                        hass, statistic_id=e.statistic_id, start_timestamps=group_ts, table=e.table
+                    )
+                cur_map = row_lookup_cache[key]
                 if e.start_ts not in cur_map:
                     continue
                 cur_state, cur_sum = cur_map[e.start_ts]
-                if e.new_sum is not None and not _vals_differ(e.new_sum, cur_sum):
-                    found_committed += 1
-        if not (force and found_committed > 0):
+                if e.action == "insert":
+                    # Row exists after crash/failure -> committed insert
+                    committed_indexed.append((idx, e))
+                else:
+                    # Overwrite: committed only if row differs from original (old_state, old_sum)
+                    changed_from_old = (
+                        _vals_differ(e.old_sum, cur_sum)
+                        or _vals_differ(e.old_state, cur_state)
+                    )
+                    if changed_from_old:
+                        committed_indexed.append((idx, e))
+            else:
+                # Legacy adjust entries during crash recovery: include only on explicit force
+                if force:
+                    committed_indexed.append((idx, e))
+        if not (force and committed_indexed):
             connection.send_error(
                 msg["id"],
                 "invalid_status",
-                f"Backup '{backup_id}' has status 'failed' and cannot be undone."
-                if found_committed == 0
+                f"Backup '{backup_id}' has status '{record.status}' and cannot be undone."
+                if not committed_indexed
                 else (
-                    f"Backup '{backup_id}' is marked 'failed' but {found_committed} matching row(s) "
-                    "were committed in Recorder; pass force=true to safely recover."
+                    f"Backup '{backup_id}' is marked '{record.status}' but {len(committed_indexed)} "
+                    "matching change(s) were committed in Recorder; pass force=true to safely recover."
                 ),
             )
             return
+        indexed_entries = committed_indexed
+
+    # Phase 1: Group remaining entries & inspect ALL affected rows before making any change.
+    inserts_by_key: dict[tuple[str, str], list[tuple[int, BackupEntry]]] = {}
+    overwrites_by_key: dict[tuple[str, str], list[tuple[int, BackupEntry]]] = {}
+    adjust_entries: list[tuple[int, BackupEntry]] = []
+    for idx, entry in indexed_entries:
+        if entry.action == "insert":
+            inserts_by_key.setdefault((entry.statistic_id, entry.table), []).append((idx, entry))
+        elif entry.action == "overwrite":
+            overwrites_by_key.setdefault((entry.statistic_id, entry.table), []).append((idx, entry))
+        else:
+            adjust_entries.append((idx, entry))
 
     conflict_details: list[dict[str, Any]] = []
     for (stat_id, table), group in list(inserts_by_key.items()) + list(overwrites_by_key.items()):
-        timestamps = [e.start_ts for e in group]
+        timestamps = [e.start_ts for _, e in group]
         cur_map = await async_load_statistic_rows_map(
             hass, statistic_id=stat_id, start_timestamps=timestamps, table=table
         )
-        for e in group:
+        for _idx, e in group:
             if e.start_ts not in cur_map:
                 conflict_details.append(
                     {
@@ -1399,8 +1424,11 @@ async def ws_backup_undo(
                 )
                 continue
             cur_state, cur_sum = cur_map[e.start_ts]
-            sum_mismatch = _vals_differ(e.new_sum, cur_sum) if e.new_sum is not None else False
-            state_mismatch = _vals_differ(e.new_state, cur_state) if e.new_state is not None else False
+            # Strictly detect NULL->number and number->NULL whenever the field was explicitly recorded.
+            check_sum = e.sum_recorded or (e.new_sum is not None)
+            check_state = e.state_recorded or (e.new_state is not None)
+            sum_mismatch = _vals_differ(e.new_sum, cur_sum) if check_sum else False
+            state_mismatch = _vals_differ(e.new_state, cur_state) if check_state else False
             if sum_mismatch or state_mismatch:
                 conflict_details.append(
                     {
@@ -1425,9 +1453,10 @@ async def ws_backup_undo(
                 "status": record.status,
                 "already_reverted": record.is_reverted,
                 "entry_count": len(record.entries),
-                "insert_count": sum(1 for e in record.entries if e.action == "insert"),
-                "overwrite_count": sum(1 for e in record.entries if e.action == "overwrite"),
-                "adjust_count": sum(1 for e in record.entries if e.action == "adjust"),
+                "pending_entry_count": len(indexed_entries),
+                "insert_count": sum(1 for _, e in indexed_entries if e.action == "insert"),
+                "overwrite_count": sum(1 for _, e in indexed_entries if e.action == "overwrite"),
+                "adjust_count": sum(1 for _, e in indexed_entries if e.action == "adjust"),
                 "conflicts": len(conflict_details),
                 "conflict_details": conflict_details,
                 "total_adjustment": record.total_adjustment,
@@ -1446,24 +1475,61 @@ async def ws_backup_undo(
         )
         return
 
-    # Phase 2: Execute exact deletes / restores (inserting missing overwrite rows) / adjustments.
+    # Phase 2: Execute & verify per group / entry, persisting `undone=True` after each step
+    # so retries after partial failure never double-invert offsets.
     deleted_rows = 0
     restored_rows = 0
     for (stat_id, table), group in inserts_by_key.items():
+        ts_list = [e.start_ts for _, e in group]
         deleted_rows += await async_delete_statistic_rows(
             hass,
             statistic_id=stat_id,
-            start_timestamps=[e.start_ts for e in group],
+            start_timestamps=ts_list,
             table=table,
+        )
+        ok, remaining = await async_verify_rows_deleted(
+            hass, statistic_id=stat_id, start_timestamps=ts_list, table=table
+        )
+        if not ok:
+            connection.send_error(
+                msg["id"],
+                "undo_verify_failed",
+                f"Undo verification failed: {len(remaining)} inserted row(s) still present in {stat_id} ({table}).",
+            )
+            return
+        for idx, e in group:
+            all_entries[idx] = dc_replace(e, undone=True)
+        await hass.async_add_executor_job(
+            lambda: update_backup_status(
+                backup_dir, backup_id, record.status, entries=list(all_entries)
+            )
         )
 
     for (stat_id, table), group in overwrites_by_key.items():
-        restore_rows = [(e.start_ts, e.old_state, e.old_sum) for e in group]
+        restore_rows = [(e.start_ts, e.old_state, e.old_sum) for _, e in group]
         restored_rows += await async_restore_statistic_rows(
             hass, statistic_id=stat_id, rows=restore_rows, table=table
         )
+        expected = [(e.start_ts, e.old_state, e.old_sum) for _, e in group]
+        ok, mismatches, _ = await async_verify_statistic_rows(
+            hass, statistic_id=stat_id, expected_rows=expected, table=table
+        )
+        if not ok:
+            connection.send_error(
+                msg["id"],
+                "undo_verify_failed",
+                f"Undo verification failed: {len(mismatches)} restored row(s) mismatch in {stat_id} ({table}).",
+            )
+            return
+        for idx, e in group:
+            all_entries[idx] = dc_replace(e, undone=True)
+        await hass.async_add_executor_job(
+            lambda: update_backup_status(
+                backup_dir, backup_id, record.status, entries=list(all_entries)
+            )
+        )
 
-    for entry in adjust_entries:
+    for idx, entry in adjust_entries:
         if abs(entry.applied_adjustment) > 0:
             apply_sum_adjustment(
                 hass,
@@ -1480,41 +1546,13 @@ async def ws_backup_undo(
                 new_state=entry.old_state,
                 table=entry.table,
             )
-
-    if adjust_entries:
         await async_wait_recorder_done(hass)
-
-    # Phase 3: Verify undo actually committed in SQLite before marking `reverted`.
-    for (stat_id, table), group in inserts_by_key.items():
-        ok, remaining = await async_verify_rows_deleted(
-            hass,
-            statistic_id=stat_id,
-            start_timestamps=[e.start_ts for e in group],
-            table=table,
-        )
-        if not ok:
-            connection.send_error(
-                msg["id"],
-                "undo_verify_failed",
-                f"Undo verification failed: {len(remaining)} inserted row(s) still present in {stat_id} ({table}).",
+        all_entries[idx] = dc_replace(entry, undone=True)
+        await hass.async_add_executor_job(
+            lambda: update_backup_status(
+                backup_dir, backup_id, record.status, entries=list(all_entries)
             )
-            return
-
-    for (stat_id, table), group in overwrites_by_key.items():
-        expected = [(e.start_ts, e.old_state, e.old_sum) for e in group]
-        ok, mismatches, _ = await async_verify_statistic_rows(
-            hass,
-            statistic_id=stat_id,
-            expected_rows=expected,
-            table=table,
         )
-        if not ok:
-            connection.send_error(
-                msg["id"],
-                "undo_verify_failed",
-                f"Undo verification failed: {len(mismatches)} restored row(s) mismatch in {stat_id} ({table}).",
-            )
-            return
 
     await hass.async_add_executor_job(mark_backup_reverted, backup_dir, backup_id)
     connection.send_result(
@@ -5323,6 +5361,8 @@ async def ws_data_repair_gaps_apply(
                         state_updated=False,
                         action="insert",
                         new_sum=s_val,
+                        sum_recorded=True,
+                        state_recorded=True,
                     )
                 )
 

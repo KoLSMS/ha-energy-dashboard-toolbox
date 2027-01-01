@@ -519,10 +519,23 @@ async def async_load_earliest_statistic_ts(
     table: str = TABLE_STATISTICS,
 ) -> float | None:
     """Return the earliest ``start_ts`` present for ``statistic_id``, or ``None``."""
+    earliest, _latest = await async_load_statistic_ts_bounds(
+        hass, statistic_id=statistic_id, table=table
+    )
+    return earliest
+
+
+async def async_load_statistic_ts_bounds(
+    hass: HomeAssistant,
+    *,
+    statistic_id: str,
+    table: str = TABLE_STATISTICS,
+) -> tuple[float | None, float | None]:
+    """Return ``(earliest_ts, latest_ts)`` present for ``statistic_id``."""
     instance = get_instance(hass)
     stat_model = _model_for_table(table)
 
-    def _query() -> float | None:
+    def _query() -> tuple[float | None, float | None]:
         with session_scope(hass=hass, read_only=True) as session:
             meta = (
                 session.query(StatisticsMeta.id)
@@ -530,15 +543,26 @@ async def async_load_earliest_statistic_ts(
                 .one_or_none()
             )
             if meta is None:
-                return None
-            row = (
+                return None, None
+            meta_id = int(meta[0])
+            first_row = (
                 session.query(stat_model.start_ts)
-                .filter(stat_model.metadata_id == int(meta[0]))
+                .filter(stat_model.metadata_id == meta_id)
                 .order_by(stat_model.start_ts.asc())
                 .limit(1)
                 .one_or_none()
             )
-            return float(row[0]) if row is not None else None
+            last_row = (
+                session.query(stat_model.start_ts)
+                .filter(stat_model.metadata_id == meta_id)
+                .order_by(stat_model.start_ts.desc())
+                .limit(1)
+                .one_or_none()
+            )
+            return (
+                float(first_row[0]) if first_row is not None else None,
+                float(last_row[0]) if last_row is not None else None,
+            )
 
     return await instance.async_add_executor_job(_query)
 

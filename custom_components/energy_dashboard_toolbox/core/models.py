@@ -113,6 +113,16 @@ class BackupEntry:
     state_updated: bool
     action: str = "adjust"
     new_sum: float | None = None
+    undone: bool = False
+    sum_recorded: bool = False
+    state_recorded: bool = False
+
+    def __post_init__(self) -> None:
+        if self.action in ("insert", "overwrite"):
+            if not self.sum_recorded and self.new_sum is not None:
+                object.__setattr__(self, "sum_recorded", True)
+            if not self.state_recorded and self.new_state is not None:
+                object.__setattr__(self, "state_recorded", True)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -122,6 +132,17 @@ class BackupEntry:
         action = str(data.get("action") or "adjust")
         if action not in ("adjust", "insert", "overwrite"):
             action = "adjust"
+        is_row_action = action in ("insert", "overwrite")
+        sum_recorded = bool(
+            data["sum_recorded"]
+            if "sum_recorded" in data
+            else (is_row_action and "new_sum" in data)
+        )
+        state_recorded = bool(
+            data["state_recorded"]
+            if "state_recorded" in data
+            else (is_row_action and "new_state" in data)
+        )
         return cls(
             statistic_id=str(data["statistic_id"]),
             table=str(data["table"]),
@@ -134,6 +155,9 @@ class BackupEntry:
             state_updated=bool(data.get("state_updated", False)),
             action=action,
             new_sum=float(data["new_sum"]) if data.get("new_sum") is not None else None,
+            undone=bool(data.get("undone", False)),
+            sum_recorded=sum_recorded,
+            state_recorded=state_recorded,
         )
 
 

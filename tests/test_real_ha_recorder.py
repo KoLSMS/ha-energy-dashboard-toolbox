@@ -260,4 +260,112 @@ def test_real_ha_recorder_backfills_merge_gap_and_undo(tmp_path: Path) -> None:
             )
             assert [p.sum for p in reverted["sensor.real_new"].points] == [0.0, 1.0, 2.0]
 
+            # 4. Real Gap-Fill (4 and 7 kWh, state=NULL) -> mutate state of row 1 to 99 -> NULL->99 conflict!
+            gap_meta = build_statistic_metadata(
+                statistic_id="sensor.real_gap",
+                unit_of_measurement="kWh",
+                existing_meta={"source": "recorder", "unit_class": "energy", "mean_type": 0},
+            )
+            async_import_statistics(
+                hass,
+                gap_meta,
+                [
+                    StatisticData(start=t0, state=1.0, sum=1.0),
+                    StatisticData(start=t0 + timedelta(hours=3), state=10.0, sum=10.0),
+                ],
+            )
+            assert (
+                await async_verify_statistic_rows(
+                    hass,
+                    statistic_id="sensor.real_gap",
+                    expected_rows=[
+                        (t0.timestamp(), 1.0, 1.0),
+                        ((t0 + timedelta(hours=3)).timestamp(), 10.0, 10.0),
+                    ],
+                )
+            )[0]
+
+            gf_conn = _Conn()
+            await _unwrap(ws.ws_data_repair_gaps_apply)(
+                hass,
+                gf_conn,
+                {
+                    "id": 5,
+                    "statistic_id": "sensor.real_gap",
+                    "catchup_timestamps": [(t0 + timedelta(hours=3)).timestamp()],
+                    "min_missing_hours": 2,
+                },
+            )
+            assert gf_conn.error is None, gf_conn.error
+            gap_bid = gf_conn.result["backup_id"]
+            gf_series = await async_load_statistics_series(
+                hass, ["sensor.real_gap"], start_time=None, table=TABLE_STATISTICS
+            )
+            assert [(p.state, p.sum) for p in gf_series["sensor.real_gap"].points] == [
+                (1.0, 1.0),
+                (None, 4.0),
+                (None, 7.0),
+                (10.0, 10.0),
+            ]
+
+            # Mutate first inserted row's state from NULL to 99
+            from homeassistant.components.recorder.db_schema import Statistics, StatisticsMeta
+            from homeassistant.components.recorder.util import session_scope
+
+            def _mutate_state() -> None:
+                with session_scope(hass=hass) as session:
+                    meta = (
+                        session.query(StatisticsMeta)
+                        .filter(StatisticsMeta.statistic_id == "sensor.real_gap")
+                        .one()
+                    )
+                    row = (
+                        session.query(Statistics)
+                        .filter(
+                            Statistics.metadata_id == meta.id,
+                            Statistics.start_ts == (t0 + timedelta(hours=1)).timestamp(),
+                        )
+                        .one()
+                    )
+                    row.state = 99.0
+
+            await recorder.async_add_executor_job(_mutate_state)
+
+            g_dry = _Conn()
+            await _unwrap(ws.ws_backup_undo)(
+                hass, g_dry, {"id": 6, "backup_id": gap_bid, "dry_run": True}
+            )
+            assert g_dry.result["conflicts"] == 1
+            assert g_dry.result["conflict_details"][0]["reason"] == "state_mismatch"
+            assert g_dry.result["conflict_details"][0]["expected_state"] is None
+            assert g_dry.result["conflict_details"][0]["actual_state"] == 99.0
+
+            g_abort = _Conn()
+            await _unwrap(ws.ws_backup_undo)(
+                hass, g_abort, {"id": 7, "backup_id": gap_bid, "dry_run": False}
+            )
+            assert g_abort.error is not None and g_abort.error[0] == "conflict"
+            after_abort = await async_load_statistics_series(
+                hass, ["sensor.real_gap"], start_time=None, table=TABLE_STATISTICS
+            )
+            assert [(p.state, p.sum) for p in after_abort["sensor.real_gap"].points] == [
+                (1.0, 1.0),
+                (99.0, 4.0),
+                (None, 7.0),
+                (10.0, 10.0),
+            ]
+
+            g_force = _Conn()
+            await _unwrap(ws.ws_backup_undo)(
+                hass, g_force, {"id": 8, "backup_id": gap_bid, "dry_run": False, "force": True}
+            )
+            assert g_force.error is None
+            after_force = await async_load_statistics_series(
+                hass, ["sensor.real_gap"], start_time=None, table=TABLE_STATISTICS
+            )
+            assert [(p.state, p.sum) for p in after_force["sensor.real_gap"].points] == [
+                (1.0, 1.0),
+                (10.0, 10.0),
+            ]
+
     _run_with_real_recorder(tmp_path, _body)

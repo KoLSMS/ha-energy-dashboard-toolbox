@@ -1339,3 +1339,199 @@ def test_null_missing_conflicts_reinsert_recovery_and_zero_native_fixed_cost(tmp
     finally:
         _exit_patches(patches)
         recorder.dispose()
+
+
+def test_idempotent_legacy_undo_partial_recovery_and_ended_fixed_cost(tmp_path: Path) -> None:
+    from custom_components.energy_dashboard_toolbox.core.models import BackupEntry
+
+    recorder = _FakeRecorder(tmp_path / "ha.db")
+    hass = _FakeHass(tmp_path, recorder)
+    patches = _make_recorder_patches(recorder)
+    _enter_patches(patches)
+    try:
+        t0 = datetime(2026, 12, 1, 0, 0, tzinfo=timezone.utc)
+
+        # 1. Legacy Undo with 2 offset entries: crash after entry 1 -> retry MUST NOT double-invert entry 1!
+        _seed_stat(
+            recorder,
+            statistic_id="sensor.legacy_adj",
+            unit="kWh",
+            unit_class="energy",
+            rows=[
+                (t0, 10.0, 12.0),  # +2.0 applied previously
+                (t0 + timedelta(hours=1), 20.0, 25.0),  # +2.0 + +3.0 = +5.0 applied previously
+            ],
+        )
+        legacy_rec = create_backup(
+            ws._backup_dir(hass),
+            module="spike_cleaner",
+            strategy="legacy_adjust",
+            update_state=False,
+            status=BACKUP_STATUS_APPLIED,
+            entries=[
+                BackupEntry(
+                    statistic_id="sensor.legacy_adj",
+                    table=TABLE_STATISTICS,
+                    unit_of_measurement="kWh",
+                    start_ts=t0.timestamp(),
+                    old_state=None,
+                    new_state=None,
+                    old_sum=10.0,
+                    applied_adjustment=2.0,
+                    state_updated=False,
+                    action="adjust",
+                ),
+                BackupEntry(
+                    statistic_id="sensor.legacy_adj",
+                    table=TABLE_STATISTICS,
+                    unit_of_measurement="kWh",
+                    start_ts=(t0 + timedelta(hours=1)).timestamp(),
+                    old_state=None,
+                    new_state=None,
+                    old_sum=22.0,
+                    applied_adjustment=3.0,
+                    state_updated=False,
+                    action="adjust",
+                ),
+            ],
+        )
+        calls = {"n": 0}
+        orig_adjust = recorder.async_adjust_statistics
+
+        def _fail_second_adjust(statistic_id, start_time, sum_adjustment, adjustment_unit):
+            calls["n"] += 1
+            if calls["n"] == 2:
+                raise RuntimeError("simulated crash on second offset")
+            return orig_adjust(statistic_id, start_time, sum_adjustment, adjustment_unit)
+
+        with patch.object(recorder, "async_adjust_statistics", side_effect=_fail_second_adjust):
+            with pytest.raises(RuntimeError, match="simulated crash"):
+                asyncio.run(
+                    _unwrap(ws.ws_backup_undo)(
+                        hass, _FakeConn(), {"id": 1, "backup_id": legacy_rec.backup_id, "dry_run": False}
+                    )
+                )
+
+        mid_rec = load_backup(ws._backup_dir(hass), legacy_rec.backup_id)
+        assert mid_rec.entries[0].undone is True
+        assert mid_rec.entries[1].undone is False
+        assert [r[2] for r in _snapshot_stat(recorder, "sensor.legacy_adj")] == [10.0, 23.0]
+
+        # Retry Undo MUST skip entry 0 and only invert entry 1 (-3.0) -> exact [10.0, 20.0]!
+        retry_conn = _FakeConn()
+        asyncio.run(
+            _unwrap(ws.ws_backup_undo)(
+                hass, retry_conn, {"id": 2, "backup_id": legacy_rec.backup_id, "dry_run": False}
+            )
+        )
+        assert retry_conn.error is None
+        assert [r[2] for r in _snapshot_stat(recorder, "sensor.legacy_adj")] == [10.0, 20.0]
+
+        # 2. Partial `pending` recovery: only committed entry is undone; unapplied row stays untouched!
+        _seed_stat(
+            recorder,
+            statistic_id="sensor.part_rec",
+            unit="kWh",
+            unit_class="energy",
+            rows=[
+                (t0, 5.0, 5.0),  # committed insert
+                (t0 + timedelta(hours=1), 10.0, 10.0),  # untouched overwrite (still old_sum=10)
+            ],
+        )
+        pend_rec = create_backup(
+            ws._backup_dir(hass),
+            module="data_repair",
+            strategy="partial_crash",
+            update_state=False,
+            status=BACKUP_STATUS_PENDING,
+            entries=[
+                BackupEntry(
+                    statistic_id="sensor.part_rec",
+                    table=TABLE_STATISTICS,
+                    unit_of_measurement="kWh",
+                    start_ts=t0.timestamp(),
+                    old_state=None,
+                    new_state=5.0,
+                    old_sum=None,
+                    applied_adjustment=0.0,
+                    state_updated=False,
+                    action="insert",
+                    new_sum=5.0,
+                ),
+                BackupEntry(
+                    statistic_id="sensor.part_rec",
+                    table=TABLE_STATISTICS,
+                    unit_of_measurement="kWh",
+                    start_ts=(t0 + timedelta(hours=1)).timestamp(),
+                    old_state=10.0,
+                    new_state=20.0,
+                    old_sum=10.0,
+                    applied_adjustment=0.0,
+                    state_updated=False,
+                    action="overwrite",
+                    new_sum=20.0,
+                ),
+            ],
+        )
+        p_refuse = _FakeConn()
+        asyncio.run(
+            _unwrap(ws.ws_backup_undo)(
+                hass, p_refuse, {"id": 3, "backup_id": pend_rec.backup_id, "dry_run": False}
+            )
+        )
+        assert p_refuse.error is not None and p_refuse.error[0] == "invalid_status"
+
+        p_force = _FakeConn()
+        asyncio.run(
+            _unwrap(ws.ws_backup_undo)(
+                hass, p_force, {"id": 4, "backup_id": pend_rec.backup_id, "dry_run": False, "force": True}
+            )
+        )
+        assert p_force.error is None
+        assert p_force.result["deleted_rows"] == 1
+        assert p_force.result["restored_rows"] == 0
+        # Row at t0 deleted, untouched row at t0+1h stayed at exact (10.0, 10.0)!
+        assert [(r[1], r[2]) for r in _snapshot_stat(recorder, "sensor.part_rec")] == [(10.0, 10.0)]
+
+        # 3. Native fixed_cost sensor whose history ENDED BEFORE query window MUST be `estimated`, NOT `recorded` 0 EUR!
+        hass.data["energy"] = {
+            "fixed_cost_sensors": {
+                "fc-dead": "sensor.strom_dead_fixed_cost",
+            }
+        }
+        ed_dead = {
+            "fixed_costs": [
+                {
+                    "id": "fc-dead",
+                    "resource": "electricity",
+                    "name": "Stopped Fee",
+                    "number_amount": 15.0,
+                    "entity_amount": None,
+                    "period": "month",
+                }
+            ]
+        }
+        _seed_stat(
+            recorder,
+            statistic_id="sensor.strom_dead_fixed_cost",
+            unit="EUR",
+            unit_class=None,
+            rows=[
+                (datetime(2026, 10, 1, 0, 0, tzinfo=timezone.utc), 0.0, 0.0),
+                (datetime(2026, 11, 15, 0, 0, tzinfo=timezone.utc), 15.0, 15.0),
+            ],
+        )
+        dead_res = asyncio.run(
+            ws.async_resolve_native_fixed_cost(
+                hass, ed_dead, date(2027, 1, 1), date(2027, 1, 31), "electricity"
+            )
+        )
+        assert dead_res == {
+            "amount": 15.0,
+            "mode": "estimated",
+            "recorded_amount": 0.0,
+            "estimated_amount": 15.0,
+        }
+    finally:
+        _exit_patches(patches)
+        recorder.dispose()
