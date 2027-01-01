@@ -357,18 +357,27 @@ async def async_resolve_native_fixed_cost(
                 )
                 if earliest_ts is None:
                     continue
-                earliest_day = dt_util.as_local(
-                    datetime.fromtimestamp(earliest_ts, tz=timezone.utc)
-                ).date()
                 rec_sum = 0.0
+                pos_ts: list[float] = []
                 if ser and ser.points:
                     deltas = _series_to_deltas(ser.points)
                     filtered = {ts: val for ts, val in deltas.items() if start_ts <= ts < end_ts}
                     if filtered:
                         rec_sum = sum_net_deltas(filtered)
-                # Record coverage even when rec_sum == 0.0 so a fully tracked zero-charge
-                # window is reported as `recorded` instead of falling back to `estimated`.
-                recorded_by_id[fc_id] = (rec_sum, earliest_day)
+                        pos_ts = [ts for ts, val in filtered.items() if val > 0]
+                if pos_ts:
+                    # Align coverage to the first actual positive charge so a zero-point
+                    # baseline row written just before midnight does not mark the prior month covered.
+                    covered_day = dt_util.as_local(
+                        datetime.fromtimestamp(min(pos_ts), tz=timezone.utc)
+                    ).date()
+                else:
+                    # No positive charges in window: only treat as recorded zero-charge
+                    # when the statistic already existed at/before the window start.
+                    covered_day = dt_util.as_local(
+                        datetime.fromtimestamp(earliest_ts, tz=timezone.utc)
+                    ).date()
+                recorded_by_id[fc_id] = (rec_sum, covered_day)
         except Exception as err:  # pragma: no cover - defensive for stripped HA envs
             _LOGGER.debug("Could not load native fixed cost stats for %s: %s", resource, err)
 
@@ -1088,9 +1097,10 @@ async def ws_spike_fix(
                 )
         await async_wait_recorder_done(hass)
     except Exception as err:
+        err_msg = str(err)
         await hass.async_add_executor_job(
             lambda: update_backup_status(
-                backup_dir, record.backup_id, BACKUP_STATUS_FAILED, error=str(err)
+                backup_dir, record.backup_id, BACKUP_STATUS_FAILED, error=err_msg
             )
         )
         connection.send_error(msg["id"], "apply_failed", str(err))
@@ -1808,9 +1818,10 @@ async def ws_base_fee_backfill(
         from homeassistant.exceptions import HomeAssistantError
 
         if pending_backup_id:
+            err_msg = str(err)
             await hass.async_add_executor_job(
                 lambda: update_backup_status(
-                    backup_dir, pending_backup_id[0], BACKUP_STATUS_FAILED, error=str(err)
+                    backup_dir, pending_backup_id[0], BACKUP_STATUS_FAILED, error=err_msg
                 )
             )
         if isinstance(err, (BaseFeeError, IndexError, ValueError, HomeAssistantError)):
@@ -2027,9 +2038,10 @@ async def ws_overtracking_fix(
             )
         await async_wait_recorder_done(hass)
     except Exception as err:
+        err_msg = str(err)
         await hass.async_add_executor_job(
             lambda: update_backup_status(
-                backup_dir, record.backup_id, BACKUP_STATUS_FAILED, error=str(err)
+                backup_dir, record.backup_id, BACKUP_STATUS_FAILED, error=err_msg
             )
         )
         connection.send_error(msg["id"], "overtracking_fix_failed", str(err))
@@ -2452,9 +2464,10 @@ async def ws_cost_backfill_run(
         from homeassistant.exceptions import HomeAssistantError
 
         if pending_backup_id:
+            err_msg = str(err)
             await hass.async_add_executor_job(
                 lambda: update_backup_status(
-                    backup_dir, pending_backup_id[0], BACKUP_STATUS_FAILED, error=str(err)
+                    backup_dir, pending_backup_id[0], BACKUP_STATUS_FAILED, error=err_msg
                 )
             )
         if isinstance(
@@ -3115,9 +3128,10 @@ async def ws_meter_replace_execute(
                 f"Recorder verification failed: expected {len(write_timestamps)} rows, found {len(verify_map)}."
             )
     except (HomeAssistantError, ValueError, TypeError) as err:
+        err_msg = str(err)
         await hass.async_add_executor_job(
             lambda: update_backup_status(
-                backup_dir, record.backup_id, BACKUP_STATUS_FAILED, error=str(err)
+                backup_dir, record.backup_id, BACKUP_STATUS_FAILED, error=err_msg
             )
         )
         connection.send_error(msg["id"], "merge_failed", str(err))
@@ -4679,9 +4693,10 @@ async def ws_meter_reading_apply(
             )
         await async_wait_recorder_done(hass)
     except Exception as err:
+        err_msg = str(err)
         await hass.async_add_executor_job(
             lambda: update_backup_status(
-                backup_dir, record.backup_id, BACKUP_STATUS_FAILED, error=str(err)
+                backup_dir, record.backup_id, BACKUP_STATUS_FAILED, error=err_msg
             )
         )
         connection.send_error(msg["id"], "reconcile_failed", str(err))
@@ -5251,9 +5266,10 @@ async def ws_data_repair_gaps_apply(
                 f"Recorder verification failed: expected {len(write_timestamps)} rows, found {len(verify_map)}."
             )
     except (HomeAssistantError, ValueError, TypeError) as err:
+        err_msg = str(err)
         await hass.async_add_executor_job(
             lambda: update_backup_status(
-                backup_dir, record.backup_id, BACKUP_STATUS_FAILED, error=str(err)
+                backup_dir, record.backup_id, BACKUP_STATUS_FAILED, error=err_msg
             )
         )
         connection.send_error(msg["id"], "gap_smooth_failed", str(err))
@@ -5392,9 +5408,10 @@ async def ws_data_repair_scale_apply(
             apply_sum_adjustment(hass, statistic_id=sid, start_ts=ts, adjustment=delta, unit_of_measurement=ser.unit_of_measurement)
         await async_wait_recorder_done(hass)
     except Exception as err:
+        err_msg = str(err)
         await hass.async_add_executor_job(
             lambda: update_backup_status(
-                backup_dir, record.backup_id, BACKUP_STATUS_FAILED, error=str(err)
+                backup_dir, record.backup_id, BACKUP_STATUS_FAILED, error=err_msg
             )
         )
         connection.send_error(msg["id"], "scale_failed", str(err))
@@ -5531,9 +5548,10 @@ async def ws_data_repair_shift_apply(
             apply_sum_adjustment(hass, statistic_id=sid, start_ts=ts, adjustment=delta, unit_of_measurement=ser.unit_of_measurement)
         await async_wait_recorder_done(hass)
     except Exception as err:
+        err_msg = str(err)
         await hass.async_add_executor_job(
             lambda: update_backup_status(
-                backup_dir, record.backup_id, BACKUP_STATUS_FAILED, error=str(err)
+                backup_dir, record.backup_id, BACKUP_STATUS_FAILED, error=err_msg
             )
         )
         connection.send_error(msg["id"], "shift_failed", str(err))
