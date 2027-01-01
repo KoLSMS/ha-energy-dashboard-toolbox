@@ -67,7 +67,7 @@ def _run_with_real_recorder(tmp_path: Path, body):
     async def _runner():
         hass = HomeAssistant(str(tmp_path))
         hass.config.currency = "EUR"
-        hass.config.set_time_zone("UTC")
+        await hass.config.async_set_time_zone("UTC")
         hass.data[DOMAIN] = {}
         db_url = f"sqlite:///{tmp_path / 'home-assistant_v2.db'}"
         hass.data[DATA_RECORDER] = RecorderData()
