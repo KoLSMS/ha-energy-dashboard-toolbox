@@ -105,8 +105,13 @@ from .core.health import async_run_health_check
 from .core.models import BackupEntry, DetectionConfig
 from .core.recorder_io import (
     apply_sum_adjustment,
+    async_delete_statistic_rows,
+    async_load_statistic_rows_map,
     async_load_statistics_series,
+    async_restore_statistic_rows,
     async_update_statistic_state,
+    async_wait_recorder_done,
+    build_statistic_metadata,
 )
 from .modules.base_fee.fee_calculator import (
     BaseFeeError,
@@ -1276,13 +1281,68 @@ async def ws_backup_undo(
                 "backup_id": record.backup_id,
                 "already_reverted": record.is_reverted,
                 "entry_count": len(record.entries),
+                "insert_count": sum(1 for e in record.entries if e.action == "insert"),
+                "overwrite_count": sum(1 for e in record.entries if e.action == "overwrite"),
+                "adjust_count": sum(1 for e in record.entries if e.action == "adjust"),
                 "total_adjustment": record.total_adjustment,
                 "overlapping_backups": overlapping,
             },
         )
         return
 
+    # Group row-level operations (insert/overwrite) per (statistic_id, table)
+    # so inserted rows are actually deleted and overwritten/shifted rows are
+    # restored to their exact prior (state, sum) values.
+    inserts_by_key: dict[tuple[str, str], list[BackupEntry]] = {}
+    overwrites_by_key: dict[tuple[str, str], list[BackupEntry]] = {}
+    adjust_entries: list[BackupEntry] = []
     for entry in record.entries:
+        if entry.action == "insert":
+            inserts_by_key.setdefault((entry.statistic_id, entry.table), []).append(entry)
+        elif entry.action == "overwrite":
+            overwrites_by_key.setdefault((entry.statistic_id, entry.table), []).append(entry)
+        else:
+            adjust_entries.append(entry)
+
+    conflicts = 0
+    deleted_rows = 0
+    restored_rows = 0
+
+    for (stat_id, table), group in inserts_by_key.items():
+        timestamps = [e.start_ts for e in group]
+        cur_map = await async_load_statistic_rows_map(
+            hass, statistic_id=stat_id, start_timestamps=timestamps, table=table
+        )
+        for e in group:
+            if e.start_ts in cur_map and e.new_sum is not None:
+                cur_state, cur_sum = cur_map[e.start_ts]
+                if cur_sum is not None and abs(cur_sum - e.new_sum) > 1e-4:
+                    conflicts += 1
+                elif e.new_state is not None and cur_state is not None and abs(cur_state - e.new_state) > 1e-4:
+                    conflicts += 1
+        deleted_rows += await async_delete_statistic_rows(
+            hass, statistic_id=stat_id, start_timestamps=timestamps, table=table
+        )
+
+    for (stat_id, table), group in overwrites_by_key.items():
+        timestamps = [e.start_ts for e in group]
+        cur_map = await async_load_statistic_rows_map(
+            hass, statistic_id=stat_id, start_timestamps=timestamps, table=table
+        )
+        restore_rows: list[tuple[float, float | None, float | None]] = []
+        for e in group:
+            if e.start_ts in cur_map and e.new_sum is not None:
+                cur_state, cur_sum = cur_map[e.start_ts]
+                if cur_sum is not None and abs(cur_sum - e.new_sum) > 1e-4:
+                    conflicts += 1
+                elif e.new_state is not None and cur_state is not None and abs(cur_state - e.new_state) > 1e-4:
+                    conflicts += 1
+            restore_rows.append((e.start_ts, e.old_state, e.old_sum))
+        restored_rows += await async_restore_statistic_rows(
+            hass, statistic_id=stat_id, rows=restore_rows, table=table
+        )
+
+    for entry in adjust_entries:
         if abs(entry.applied_adjustment) > 0:
             apply_sum_adjustment(
                 hass,
@@ -1300,6 +1360,9 @@ async def ws_backup_undo(
                 table=entry.table,
             )
 
+    if adjust_entries:
+        await async_wait_recorder_done(hass)
+
     await hass.async_add_executor_job(mark_backup_reverted, backup_dir, backup_id)
     connection.send_result(
         msg["id"],
@@ -1307,6 +1370,9 @@ async def ws_backup_undo(
             "dry_run": False,
             "backup_id": backup_id,
             "reverted": len(record.entries),
+            "deleted_rows": deleted_rows,
+            "restored_rows": restored_rows,
+            "conflicts": conflicts,
             "overlapping_backups": overlapping,
         },
     )
@@ -1652,12 +1718,16 @@ async def ws_base_fee_backfill(
             dry_run=dry_run,
             booking_mode=str(cfg.get("booking_mode") or "pro_rata"),
         )
-    except (BaseFeeError, IndexError, ValueError) as err:
-        connection.send_error(msg["id"], "backfill_error", str(err))
-        return
+    except Exception as err:
+        from homeassistant.exceptions import HomeAssistantError
+
+        if isinstance(err, (BaseFeeError, IndexError, ValueError, HomeAssistantError)):
+            connection.send_error(msg["id"], "backfill_error", str(err))
+            return
+        raise
 
     backup_id: str | None = None
-    if not dry_run:
+    if not dry_run and result.backup_entries:
         opts = _current_options(hass)
         backup_dir = _backup_dir(hass)
         record = await hass.async_add_executor_job(
@@ -1666,19 +1736,7 @@ async def ws_base_fee_backfill(
                 module=MODULE_BASE_FEE,
                 strategy="base_fee_backfill",
                 update_state=True,
-                entries=[
-                    BackupEntry(
-                        statistic_id=cost_eid,
-                        table=TABLE_STATISTICS,
-                        unit_of_measurement=result.unit,
-                        start_ts=result.cutoff.timestamp(),
-                        old_state=result.previous_sum_before_cutoff,
-                        new_state=result.new_total,
-                        old_sum=result.previous_sum_before_cutoff,
-                        applied_adjustment=result.adjustment,
-                        state_updated=True,
-                    )
-                ],
+                entries=result.backup_entries,
             )
         )
         backup_id = record.backup_id
@@ -2263,12 +2321,19 @@ async def ws_cost_backfill_run(
             dry_run=dry_run,
             selected_months=selected_months,
         )
-    except (CostBackfillError, IndexError, ValueError, KeyError, TypeError) as err:
-        connection.send_error(msg["id"], "cost_backfill_error", str(err))
-        return
+    except Exception as err:
+        from homeassistant.exceptions import HomeAssistantError
+
+        if isinstance(
+            err,
+            (CostBackfillError, IndexError, ValueError, KeyError, TypeError, HomeAssistantError),
+        ):
+            connection.send_error(msg["id"], "cost_backfill_error", str(err))
+            return
+        raise
 
     backup_id: str | None = None
-    if not dry_run:
+    if not dry_run and result.backup_entries:
         opts = _current_options(hass)
         backup_dir = _backup_dir(hass)
         record = await hass.async_add_executor_job(
@@ -2277,19 +2342,7 @@ async def ws_cost_backfill_run(
                 module=MODULE_COST_BACKFILL,
                 strategy="cost_backfill",
                 update_state=True,
-                entries=[
-                    BackupEntry(
-                        statistic_id=str(cfg["cost_statistic"]),
-                        table=TABLE_STATISTICS,
-                        unit_of_measurement=result.currency,
-                        start_ts=result.cutoff.timestamp(),
-                        old_state=result.previous_sum_before_cutoff,
-                        new_state=result.previous_sum_before_cutoff + result.adjustment,
-                        old_sum=result.previous_sum_before_cutoff,
-                        applied_adjustment=result.adjustment,
-                        state_updated=True,
-                    )
-                ],
+                entries=result.backup_entries,
             )
         )
         backup_id = record.backup_id
@@ -2788,12 +2841,13 @@ async def ws_meter_replace_execute(
     from functools import partial
 
     from homeassistant.components.recorder import get_instance
-    from homeassistant.components.recorder.models import StatisticData, StatisticMetaData
+    from homeassistant.components.recorder.models import StatisticData
     from homeassistant.components.recorder.statistics import (
         async_add_external_statistics,
         async_import_statistics,
         get_metadata,
     )
+    from homeassistant.exceptions import HomeAssistantError
 
     old_id = str(msg["old_statistic_id"]).strip()
     new_id = str(msg["new_statistic_id"]).strip()
@@ -2819,47 +2873,17 @@ async def ws_meter_replace_execute(
         connection.send_error(msg["id"], "invalid_merge", str(err))
         return
 
-    opts = _current_options(hass)
-    backup_dir = _backup_dir(hass)
-    record = await hass.async_add_executor_job(
-        lambda: create_backup(
-            backup_dir,
-            module=MODULE_METER_REPLACE,
-            strategy="merge_history",
-            update_state=False,
-            entries=[
-                BackupEntry(
-                    statistic_id=new_id,
-                    table=TABLE_STATISTICS,
-                    unit_of_measurement=new_s.unit_of_measurement,
-                    start_ts=plan.cutoff_ts,
-                    old_state=plan.new_start_sum,
-                    new_state=plan.new_start_sum + plan.offset,
-                    old_sum=plan.new_start_sum,
-                    applied_adjustment=plan.offset,
-                    state_updated=False,
-                )
-            ],
-        )
-    )
-
     instance = get_instance(hass)
     meta_map = await instance.async_add_executor_job(
         partial(get_metadata, hass, statistic_ids={new_id})
     )
     new_meta = dict(meta_map[new_id][1]) if new_id in meta_map else {}
     is_external = ":" in new_id
-    metadata = StatisticMetaData(
-        has_mean=bool(new_meta.get("has_mean", False)),
-        has_sum=True,
-        name=new_meta.get("name"),
-        source=str(
-            new_meta.get("source")
-            or (new_id.split(":", 1)[0] if is_external else "recorder")
-        ),
+    metadata = build_statistic_metadata(
         statistic_id=new_id,
         unit_of_measurement=new_s.unit_of_measurement,
-        mean_type=new_meta.get("mean_type", 0),
+        existing_meta=new_meta,
+        has_sum=True,
     )
 
     stat_rows: list[StatisticData] = []
@@ -2880,10 +2904,80 @@ async def ws_meter_replace_execute(
             )
         )
 
-    if is_external:
-        async_add_external_statistics(hass, metadata, stat_rows)
-    else:
-        async_import_statistics(hass, metadata, stat_rows)
+    # Snapshot exact pre-write rows BEFORE writing so undo can delete inserted
+    # rows and restore exact prior (state, sum) values for shifted rows.
+    write_timestamps = [ts for ts, _, _ in plan.copied_rows] + [ts for ts, _, _ in plan.shifted_rows]
+    existing_before_write = await async_load_statistic_rows_map(
+        hass,
+        statistic_id=new_id,
+        start_timestamps=write_timestamps,
+        table=TABLE_STATISTICS,
+    )
+
+    try:
+        if is_external:
+            async_add_external_statistics(hass, metadata, stat_rows)
+        else:
+            async_import_statistics(hass, metadata, stat_rows)
+        await async_wait_recorder_done(hass)
+    except (HomeAssistantError, ValueError, TypeError) as err:
+        connection.send_error(msg["id"], "merge_failed", str(err))
+        return
+
+    # Persist backup ONLY AFTER the recorder import succeeded.
+    backup_entries: list[BackupEntry] = []
+    adj_recorded = False
+    for ts, s_val, st_val in plan.copied_rows + plan.shifted_rows:
+        new_st = st_val if st_val is not None else s_val
+        if ts in existing_before_write:
+            old_state, old_sum = existing_before_write[ts]
+            apply_adj = 0.0
+            if not adj_recorded and ts >= plan.cutoff_ts and abs(plan.offset) > 1e-9:
+                apply_adj = plan.offset
+                adj_recorded = True
+            backup_entries.append(
+                BackupEntry(
+                    statistic_id=new_id,
+                    table=TABLE_STATISTICS,
+                    unit_of_measurement=new_s.unit_of_measurement,
+                    start_ts=ts,
+                    old_state=old_state,
+                    new_state=new_st,
+                    old_sum=old_sum,
+                    applied_adjustment=apply_adj,
+                    state_updated=(old_state != new_st),
+                    action="overwrite",
+                    new_sum=s_val,
+                )
+            )
+        else:
+            backup_entries.append(
+                BackupEntry(
+                    statistic_id=new_id,
+                    table=TABLE_STATISTICS,
+                    unit_of_measurement=new_s.unit_of_measurement,
+                    start_ts=ts,
+                    old_state=None,
+                    new_state=new_st,
+                    old_sum=None,
+                    applied_adjustment=0.0,
+                    state_updated=False,
+                    action="insert",
+                    new_sum=s_val,
+                )
+            )
+
+    opts = _current_options(hass)
+    backup_dir = _backup_dir(hass)
+    record = await hass.async_add_executor_job(
+        lambda: create_backup(
+            backup_dir,
+            module=MODULE_METER_REPLACE,
+            strategy="merge_history",
+            update_state=False,
+            entries=backup_entries,
+        )
+    )
 
     await hass.async_add_executor_job(
         lambda: prune_backups(
@@ -4868,12 +4962,13 @@ async def ws_data_repair_gaps_apply(
     from functools import partial
 
     from homeassistant.components.recorder import get_instance
-    from homeassistant.components.recorder.models import StatisticData, StatisticMetaData
+    from homeassistant.components.recorder.models import StatisticData
     from homeassistant.components.recorder.statistics import (
         async_add_external_statistics,
         async_import_statistics,
         get_metadata,
     )
+    from homeassistant.exceptions import HomeAssistantError
 
     sid = str(msg["statistic_id"]).strip()
     selected = {round(float(x), 1) for x in msg["catchup_timestamps"]}
@@ -4895,37 +4990,77 @@ async def ws_data_repair_gaps_apply(
     meta_map = await instance.async_add_executor_job(partial(get_metadata, hass, statistic_ids={sid}))
     raw_meta = dict(meta_map[sid][1]) if sid in meta_map else {}
     is_external = ":" in sid
-    metadata = StatisticMetaData(
-        has_mean=bool(raw_meta.get("has_mean", False)),
-        has_sum=True,
-        name=raw_meta.get("name"),
-        source=str(raw_meta.get("source") or (sid.split(":", 1)[0] if is_external else "recorder")),
+    metadata = build_statistic_metadata(
         statistic_id=sid,
         unit_of_measurement=ser.unit_of_measurement,
-        mean_type=raw_meta.get("mean_type", 0),
+        existing_meta=raw_meta,
+        has_sum=True,
     )
 
     stat_rows: list[StatisticData] = []
-    backup_entries: list[BackupEntry] = []
+    write_timestamps: list[float] = []
     for g in gaps:
         for ts, s_val in g.inserted_rows:
             stat_rows.append(
                 StatisticData(start=datetime.fromtimestamp(ts, tz=timezone.utc), sum=s_val)
             )
-            backup_entries.append(
-                BackupEntry(
-                    statistic_id=sid,
-                    table=TABLE_STATISTICS,
-                    unit_of_measurement=ser.unit_of_measurement,
-                    start_ts=ts,
-                    old_state=None,
-                    new_state=None,
-                    old_sum=None,
-                    applied_adjustment=0.0,
-                    state_updated=False,
-                )
-            )
+            write_timestamps.append(ts)
 
+    existing_before_write = await async_load_statistic_rows_map(
+        hass,
+        statistic_id=sid,
+        start_timestamps=write_timestamps,
+        table=TABLE_STATISTICS,
+    )
+
+    try:
+        if is_external:
+            async_add_external_statistics(hass, metadata, stat_rows)
+        else:
+            async_import_statistics(hass, metadata, stat_rows)
+        await async_wait_recorder_done(hass)
+    except (HomeAssistantError, ValueError, TypeError) as err:
+        connection.send_error(msg["id"], "gap_smooth_failed", str(err))
+        return
+
+    backup_entries: list[BackupEntry] = []
+    for g in gaps:
+        for ts, s_val in g.inserted_rows:
+            if ts in existing_before_write:
+                old_state, old_sum = existing_before_write[ts]
+                backup_entries.append(
+                    BackupEntry(
+                        statistic_id=sid,
+                        table=TABLE_STATISTICS,
+                        unit_of_measurement=ser.unit_of_measurement,
+                        start_ts=ts,
+                        old_state=old_state,
+                        new_state=old_state,
+                        old_sum=old_sum,
+                        applied_adjustment=0.0,
+                        state_updated=False,
+                        action="overwrite",
+                        new_sum=s_val,
+                    )
+                )
+            else:
+                backup_entries.append(
+                    BackupEntry(
+                        statistic_id=sid,
+                        table=TABLE_STATISTICS,
+                        unit_of_measurement=ser.unit_of_measurement,
+                        start_ts=ts,
+                        old_state=None,
+                        new_state=None,
+                        old_sum=None,
+                        applied_adjustment=0.0,
+                        state_updated=False,
+                        action="insert",
+                        new_sum=s_val,
+                    )
+                )
+
+    # Persist backup ONLY AFTER the recorder import succeeded.
     backup_dir = _backup_dir(hass)
     record = await hass.async_add_executor_job(
         lambda: create_backup(
@@ -4936,10 +5071,6 @@ async def ws_data_repair_gaps_apply(
             entries=backup_entries,
         )
     )
-    if is_external:
-        async_add_external_statistics(hass, metadata, stat_rows)
-    else:
-        async_import_statistics(hass, metadata, stat_rows)
 
     opts = _current_options(hass)
     await hass.async_add_executor_job(

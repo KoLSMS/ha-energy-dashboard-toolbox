@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import logging
+from typing import Any
 
 from homeassistant.components.recorder import get_instance
 from homeassistant.components.recorder.db_schema import (
@@ -182,3 +183,190 @@ async def async_update_statistic_state(
             return int(updated or 0)
 
     return await instance.async_add_executor_job(_update)
+
+
+def build_statistic_metadata(
+    *,
+    statistic_id: str,
+    unit_of_measurement: str | None,
+    existing_meta: dict[str, Any] | None = None,
+    name: str | None = None,
+    source: str | None = None,
+    has_sum: bool = True,
+) -> Any:
+    """Build HA-version-compatible StatisticMetaData including unit_class & mean_type."""
+    from homeassistant.components.recorder.models import StatisticMetaData
+
+    is_external = ":" in statistic_id
+    existing = dict(existing_meta or {})
+    resolved_source = str(
+        source
+        or existing.get("source")
+        or (statistic_id.split(":", 1)[0] if is_external else "recorder")
+    )
+    resolved_name = name if name is not None else existing.get("name")
+    unit_class = existing.get("unit_class", None)
+
+    kwargs: dict[str, Any] = {
+        "has_sum": has_sum,
+        "name": resolved_name,
+        "source": resolved_source,
+        "statistic_id": statistic_id,
+        "unit_class": unit_class,
+        "unit_of_measurement": unit_of_measurement,
+    }
+    try:
+        from homeassistant.components.recorder.models import StatisticMeanType
+
+        raw_mean_type = existing.get("mean_type")
+        if raw_mean_type is not None:
+            kwargs["mean_type"] = StatisticMeanType(raw_mean_type)
+        else:
+            kwargs["mean_type"] = StatisticMeanType.NONE
+    except (ImportError, ValueError):
+        # Fallback only for very old HA versions lacking StatisticMeanType.
+        kwargs["has_mean"] = bool(existing.get("has_mean", False))
+
+    return StatisticMetaData(**kwargs)
+
+
+async def async_wait_recorder_done(hass: HomeAssistant) -> None:
+    """Wait until queued recorder writes complete."""
+    instance = get_instance(hass)
+    if hasattr(instance, "async_block_till_done"):
+        await instance.async_block_till_done()
+    else:  # pragma: no cover
+        await hass.async_add_executor_job(instance.block_till_done)
+
+
+async def async_load_statistic_rows_map(
+    hass: HomeAssistant,
+    *,
+    statistic_id: str,
+    start_timestamps: list[float],
+    table: str = TABLE_STATISTICS,
+) -> dict[float, tuple[float | None, float | None]]:
+    """Snapshot existing ``(state, sum)`` values for specific timestamps."""
+    if not start_timestamps:
+        return {}
+    instance = get_instance(hass)
+    stat_model = _model_for_table(table)
+    ts_set = [float(ts) for ts in start_timestamps]
+
+    def _query() -> dict[float, tuple[float | None, float | None]]:
+        with session_scope(hass=hass, read_only=True) as session:
+            meta = (
+                session.query(StatisticsMeta.id)
+                .filter(StatisticsMeta.statistic_id == statistic_id)
+                .one_or_none()
+            )
+            if meta is None:
+                return {}
+            metadata_id = int(meta[0])
+            out: dict[float, tuple[float | None, float | None]] = {}
+            chunk_size = 500
+            for idx in range(0, len(ts_set), chunk_size):
+                chunk = ts_set[idx : idx + chunk_size]
+                rows = (
+                    session.query(stat_model.start_ts, stat_model.state, stat_model.sum)
+                    .filter(
+                        stat_model.metadata_id == metadata_id,
+                        stat_model.start_ts.in_(chunk),
+                    )
+                    .all()
+                )
+                for row_ts, state_val, sum_val in rows:
+                    out[float(row_ts)] = (
+                        float(state_val) if state_val is not None else None,
+                        float(sum_val) if sum_val is not None else None,
+                    )
+            return out
+
+    return await instance.async_add_executor_job(_query)
+
+
+async def async_delete_statistic_rows(
+    hass: HomeAssistant,
+    *,
+    statistic_id: str,
+    start_timestamps: list[float],
+    table: str = TABLE_STATISTICS,
+) -> int:
+    """Delete exact statistic rows identified by ``(statistic_id, start_ts)``."""
+    if not start_timestamps:
+        return 0
+    instance = get_instance(hass)
+    stat_model = _model_for_table(table)
+    ts_set = [float(ts) for ts in start_timestamps]
+
+    def _delete() -> int:
+        with session_scope(hass=hass) as session:
+            meta = (
+                session.query(StatisticsMeta.id)
+                .filter(StatisticsMeta.statistic_id == statistic_id)
+                .one_or_none()
+            )
+            if meta is None:
+                return 0
+            metadata_id = int(meta[0])
+            deleted = 0
+            chunk_size = 500
+            for idx in range(0, len(ts_set), chunk_size):
+                chunk = ts_set[idx : idx + chunk_size]
+                deleted += int(
+                    session.query(stat_model)
+                    .filter(
+                        stat_model.metadata_id == metadata_id,
+                        stat_model.start_ts.in_(chunk),
+                    )
+                    .delete(synchronize_session=False)
+                    or 0
+                )
+            return deleted
+
+    return await instance.async_add_executor_job(_delete)
+
+
+async def async_restore_statistic_rows(
+    hass: HomeAssistant,
+    *,
+    statistic_id: str,
+    rows: list[tuple[float, float | None, float | None]],
+    table: str = TABLE_STATISTICS,
+) -> int:
+    """Restore exact ``(state, sum)`` values for existing statistic rows."""
+    if not rows:
+        return 0
+    instance = get_instance(hass)
+    stat_model = _model_for_table(table)
+
+    def _restore() -> int:
+        with session_scope(hass=hass) as session:
+            meta = (
+                session.query(StatisticsMeta.id)
+                .filter(StatisticsMeta.statistic_id == statistic_id)
+                .one_or_none()
+            )
+            if meta is None:
+                return 0
+            metadata_id = int(meta[0])
+            restored = 0
+            for row_ts, old_state, old_sum in rows:
+                updated = (
+                    session.query(stat_model)
+                    .filter(
+                        stat_model.metadata_id == metadata_id,
+                        stat_model.start_ts == float(row_ts),
+                    )
+                    .update(
+                        {
+                            stat_model.state: old_state,
+                            stat_model.sum: old_sum,
+                        },
+                        synchronize_session=False,
+                    )
+                )
+                restored += int(updated or 0)
+            return restored
+
+    return await instance.async_add_executor_job(_restore)

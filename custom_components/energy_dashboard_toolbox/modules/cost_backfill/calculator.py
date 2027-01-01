@@ -9,6 +9,13 @@ from datetime import date, datetime, timedelta
 from functools import partial
 from typing import Any
 
+from ...const import TABLE_STATISTICS
+from ...core.models import BackupEntry
+from ...core.recorder_io import (
+    async_load_statistic_rows_map,
+    async_wait_recorder_done,
+    build_statistic_metadata,
+)
 from .periods import PricePeriod
 
 ROUND_DIGITS = 6
@@ -67,6 +74,7 @@ class CostBackfillResult:
     rows_to_write: list[tuple[datetime, float]] = field(default_factory=list)
     monthly: list[MonthlyBreakdownRow] = field(default_factory=list)
     selected_months: list[str] | None = None
+    backup_entries: list[BackupEntry] = field(default_factory=list)
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -338,7 +346,7 @@ async def async_backfill_historic_costs(
 ) -> CostBackfillResult:
     """Load HA recorder statistics, compute historic costs, and optionally write them."""
     from homeassistant.components.recorder import get_instance
-    from homeassistant.components.recorder.models import StatisticData, StatisticMetaData
+    from homeassistant.components.recorder.models import StatisticData
     from homeassistant.components.recorder.statistics import (
         async_add_external_statistics,
         async_import_statistics,
@@ -438,29 +446,69 @@ async def async_backfill_historic_costs(
         return result
 
     is_external = ":" in cost_statistic
-    if cost_meta is not None:
-        metadata = StatisticMetaData(
-            has_mean=bool(cost_meta.get("has_mean", False)),
-            has_sum=True,
-            name=cost_meta.get("name"),
-            source=str(cost_meta.get("source") or (cost_statistic.split(":", 1)[0] if is_external else "recorder")),
-            statistic_id=cost_statistic,
-            unit_of_measurement=currency,
-            mean_type=cost_meta.get("mean_type", 0),
-        )
-    else:
-        metadata = StatisticMetaData(
-            has_mean=False,
-            has_sum=True,
-            name=None,
-            source=cost_statistic.split(":", 1)[0] if is_external else "recorder",
-            statistic_id=cost_statistic,
-            unit_of_measurement=currency,
-        )
+    metadata = build_statistic_metadata(
+        statistic_id=cost_statistic,
+        unit_of_measurement=currency,
+        existing_meta=cost_meta,
+        has_sum=True,
+    )
+
+    write_timestamps = [row["start"].timestamp() for row in stat_rows]
+    existing_before_write = await async_load_statistic_rows_map(
+        hass,
+        statistic_id=cost_statistic,
+        start_timestamps=write_timestamps,
+        table=TABLE_STATISTICS,
+    )
 
     if is_external:
         async_add_external_statistics(hass, metadata, stat_rows)
     else:
         async_import_statistics(hass, metadata, stat_rows)
+    await async_wait_recorder_done(hass)
+
+    backup_entries: list[BackupEntry] = []
+    adj_recorded = False
+    for row in stat_rows:
+        ts = row["start"].timestamp()
+        new_val = float(row["sum"])
+        if ts in existing_before_write:
+            old_state, old_sum = existing_before_write[ts]
+            apply_adj = 0.0
+            if not adj_recorded and ts >= cutoff_utc.timestamp() and abs(result.adjustment) > 1e-9:
+                apply_adj = result.adjustment
+                adj_recorded = True
+            backup_entries.append(
+                BackupEntry(
+                    statistic_id=cost_statistic,
+                    table=TABLE_STATISTICS,
+                    unit_of_measurement=currency,
+                    start_ts=ts,
+                    old_state=old_state,
+                    new_state=new_val,
+                    old_sum=old_sum,
+                    applied_adjustment=apply_adj,
+                    state_updated=(old_state != new_val),
+                    action="overwrite",
+                    new_sum=new_val,
+                )
+            )
+        else:
+            backup_entries.append(
+                BackupEntry(
+                    statistic_id=cost_statistic,
+                    table=TABLE_STATISTICS,
+                    unit_of_measurement=currency,
+                    start_ts=ts,
+                    old_state=None,
+                    new_state=new_val,
+                    old_sum=None,
+                    applied_adjustment=0.0,
+                    state_updated=False,
+                    action="insert",
+                    new_sum=new_val,
+                )
+            )
+    result.backup_entries = backup_entries
 
     return result

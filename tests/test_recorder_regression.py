@@ -1,0 +1,812 @@
+"""Regression tests using a real SQLite Home Assistant recorder schema."""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+from unittest.mock import patch
+
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from custom_components.energy_dashboard_toolbox import websocket_api as ws
+from custom_components.energy_dashboard_toolbox.const import (
+    CONF_BACKUP_RETENTION_COUNT,
+    CONF_BACKUP_RETENTION_DAYS,
+    DOMAIN,
+    TABLE_STATISTICS,
+)
+from custom_components.energy_dashboard_toolbox.core.backup import list_backups
+from custom_components.energy_dashboard_toolbox.core.recorder_io import (
+    build_statistic_metadata,
+)
+from custom_components.energy_dashboard_toolbox.modules.base_fee.fee_calculator import (
+    FeePeriod,
+    _build_cost_metadata,
+    async_backfill_base_fee,
+)
+from custom_components.energy_dashboard_toolbox.modules.cost_backfill.calculator import (
+    async_backfill_historic_costs,
+)
+from custom_components.energy_dashboard_toolbox.modules.cost_backfill.periods import (
+    PricePeriod,
+)
+
+
+class _FakeRecorder:
+    """Minimal real-SQLite Recorder harness matching HA's executor/queue surface."""
+
+    def __init__(self, db_path: Path) -> None:
+        from homeassistant.components.recorder.db_schema import Base
+
+        self.engine = create_engine(f"sqlite:///{db_path}", future=True)
+        Base.metadata.create_all(self.engine)
+        self.get_session = sessionmaker(bind=self.engine, expire_on_commit=False)
+        self.queue: list[Any] = []
+        self._error_on_import: Exception | None = None
+
+    def dispose(self) -> None:
+        self.engine.dispose()
+
+    def _run_sync(self, func, *args):
+        return func(*args)
+
+    async def async_add_executor_job(self, func, *args):
+        return func(*args)
+
+    def block_till_done(self) -> None:
+        return None
+
+    async def async_block_till_done(self) -> None:
+        return None
+
+    def async_adjust_statistics(
+        self,
+        statistic_id: str,
+        start_time: datetime,
+        sum_adjustment: float,
+        adjustment_unit: str | None,
+    ) -> None:
+        from homeassistant.components.recorder.db_schema import (
+            Statistics,
+            StatisticsMeta,
+        )
+
+        start_ts = start_time.astimezone(timezone.utc).timestamp()
+        with self.get_session() as session:
+            meta = (
+                session.query(StatisticsMeta)
+                .filter(StatisticsMeta.statistic_id == statistic_id)
+                .one()
+            )
+            rows = (
+                session.query(Statistics)
+                .filter(
+                    Statistics.metadata_id == meta.id,
+                    Statistics.start_ts >= start_ts,
+                )
+                .all()
+            )
+            for row in rows:
+                if row.sum is not None:
+                    row.sum = round(float(row.sum) + float(sum_adjustment), 6)
+            session.commit()
+
+
+class _FakeConfig:
+    currency = "EUR"
+    time_zone = "UTC"
+
+    def __init__(self, root: Path) -> None:
+        self._root = root
+
+    def path(self, *parts: str) -> str:
+        return str(self._root.joinpath(*parts))
+
+
+class _FakeStates:
+    def __init__(self) -> None:
+        self._states: dict[str, Any] = {}
+
+    def get(self, entity_id: str):
+        return self._states.get(entity_id)
+
+
+class _FakeHass:
+    def __init__(self, root: Path, recorder: _FakeRecorder) -> None:
+        self.config = _FakeConfig(root)
+        self.states = _FakeStates()
+        self.data: dict[str, Any] = {
+            DOMAIN: {},
+            "recorder_instance": recorder,
+        }
+        self._recorder = recorder
+
+    async def async_add_executor_job(self, func, *args):
+        return func(*args)
+
+
+class _FakeConn:
+    def __init__(self) -> None:
+        self.result: Any = None
+        self.error: tuple[str, str] | None = None
+
+    def send_result(self, _msg_id: int, payload: Any) -> None:
+        self.result = payload
+
+    def send_error(self, _msg_id: int, code: str, message: str) -> None:
+        self.error = (code, message)
+
+
+def _seed_stat(
+    recorder: _FakeRecorder,
+    *,
+    statistic_id: str,
+    unit: str | None,
+    unit_class: str | None,
+    mean_type: int = 0,
+    source: str = "recorder",
+    rows: list[tuple[datetime, float | None, float | None]],
+) -> None:
+    from homeassistant.components.recorder.db_schema import Statistics, StatisticsMeta
+    from homeassistant.components.recorder.models import StatisticMeanType
+
+    with recorder.get_session() as session:
+        meta = StatisticsMeta(
+            statistic_id=statistic_id,
+            source=source,
+            unit_of_measurement=unit,
+            unit_class=unit_class,
+            has_sum=True,
+            mean_type=StatisticMeanType(mean_type),
+            name=None,
+        )
+        session.add(meta)
+        session.flush()
+        for start_dt, state_val, sum_val in rows:
+            ts = start_dt.astimezone(timezone.utc).timestamp()
+            session.add(
+                Statistics(
+                    metadata_id=meta.id,
+                    start_ts=ts,
+                    created_ts=ts,
+                    state=state_val,
+                    sum=sum_val,
+                )
+            )
+        session.commit()
+
+
+def _snapshot_stat(
+    recorder: _FakeRecorder, statistic_id: str
+) -> list[tuple[float, float | None, float | None]]:
+    from homeassistant.components.recorder.db_schema import Statistics, StatisticsMeta
+
+    with recorder.get_session() as session:
+        meta = (
+            session.query(StatisticsMeta)
+            .filter(StatisticsMeta.statistic_id == statistic_id)
+            .one_or_none()
+        )
+        if meta is None:
+            return []
+        rows = (
+            session.query(Statistics.start_ts, Statistics.state, Statistics.sum)
+            .filter(Statistics.metadata_id == meta.id)
+            .order_by(Statistics.start_ts.asc())
+            .all()
+        )
+        return [
+            (
+                float(ts),
+                round(float(st), 6) if st is not None else None,
+                round(float(sm), 6) if sm is not None else None,
+            )
+            for ts, st, sm in rows
+        ]
+
+
+def _make_recorder_patches(recorder: _FakeRecorder):
+    from homeassistant.components.recorder.db_schema import Statistics, StatisticsMeta
+    from homeassistant.components.recorder.models import StatisticMeanType
+    from homeassistant.components.recorder import statistics as ha_stats
+    from contextlib import contextmanager
+
+    @contextmanager
+    def _fake_session_scope(*, hass=None, read_only: bool = False, **_kwargs):
+        session = recorder.get_session()
+        try:
+            yield session
+            if not read_only:
+                session.commit()
+        except Exception:
+            session.rollback()
+            raise
+        finally:
+            session.close()
+
+    def _validate_and_write(hass, metadata, stat_rows):
+        if recorder._error_on_import is not None:
+            raise recorder._error_on_import
+        # Invoke HA's real metadata validation (checks mean_type & unit_class on 2027.1+!)
+        if hasattr(ha_stats, "_validate_metadata_keys"):
+            ha_stats._validate_metadata_keys(metadata)
+        else:
+            for key in ("mean_type", "unit_class"):
+                if key not in metadata:
+                    raise RuntimeError(f"Statistics metadata must specify {key}")
+        with recorder.get_session() as session:
+            meta = (
+                session.query(StatisticsMeta)
+                .filter(StatisticsMeta.statistic_id == metadata["statistic_id"])
+                .one_or_none()
+            )
+            if meta is None:
+                meta = StatisticsMeta(
+                    statistic_id=metadata["statistic_id"],
+                    source=metadata["source"],
+                    unit_of_measurement=metadata["unit_of_measurement"],
+                    unit_class=metadata["unit_class"],
+                    has_sum=bool(metadata["has_sum"]),
+                    mean_type=StatisticMeanType(metadata["mean_type"]),
+                    name=metadata.get("name"),
+                )
+                session.add(meta)
+                session.flush()
+            for row in stat_rows:
+                start_dt = row["start"]
+                ts = start_dt.astimezone(timezone.utc).timestamp()
+                existing = (
+                    session.query(Statistics)
+                    .filter(Statistics.metadata_id == meta.id, Statistics.start_ts == ts)
+                    .one_or_none()
+                )
+                if existing is None:
+                    session.add(
+                        Statistics(
+                            metadata_id=meta.id,
+                            start_ts=ts,
+                            created_ts=ts,
+                            state=row.get("state"),
+                            sum=row.get("sum"),
+                        )
+                    )
+                else:
+                    if "state" in row:
+                        existing.state = row.get("state")
+                    if "sum" in row:
+                        existing.sum = row.get("sum")
+            session.commit()
+
+    def _fake_get_metadata(hass, *, statistic_ids=None):
+        with recorder.get_session() as session:
+            q = session.query(StatisticsMeta)
+            if statistic_ids is not None:
+                q = q.filter(StatisticsMeta.statistic_id.in_(list(statistic_ids)))
+            out: dict[str, tuple[int, dict[str, Any]]] = {}
+            for m in q.all():
+                out[m.statistic_id] = (
+                    int(m.id),
+                    {
+                        "statistic_id": m.statistic_id,
+                        "source": m.source,
+                        "unit_of_measurement": m.unit_of_measurement,
+                        "unit_class": m.unit_class,
+                        "has_sum": bool(m.has_sum),
+                        "mean_type": int(m.mean_type) if hasattr(m, "mean_type") else 0,
+                        "has_mean": False,
+                        "name": m.name,
+                    },
+                )
+            return out
+
+    def _fake_stats_during_period(hass, start_time, end_time, statistic_ids, period, units, types):
+        s_ts = start_time.astimezone(timezone.utc).timestamp()
+        e_ts = end_time.astimezone(timezone.utc).timestamp() if end_time else float("inf")
+        with recorder.get_session() as session:
+            out: dict[str, list[dict[str, Any]]] = {}
+            for sid in statistic_ids:
+                meta = (
+                    session.query(StatisticsMeta)
+                    .filter(StatisticsMeta.statistic_id == sid)
+                    .one_or_none()
+                )
+                if meta is None:
+                    continue
+                rows = (
+                    session.query(Statistics.start_ts, Statistics.state, Statistics.sum)
+                    .filter(
+                        Statistics.metadata_id == meta.id,
+                        Statistics.start_ts >= s_ts,
+                        Statistics.start_ts < e_ts,
+                    )
+                    .order_by(Statistics.start_ts.asc())
+                    .all()
+                )
+                if rows:
+                    out[sid] = [
+                        {
+                            "start": datetime.fromtimestamp(ts, tz=timezone.utc),
+                            "state": st,
+                            "sum": sm,
+                        }
+                        for ts, st, sm in rows
+                    ]
+            return out
+
+    return (
+        patch("homeassistant.components.recorder.get_instance", return_value=recorder),
+        patch(
+            "custom_components.energy_dashboard_toolbox.core.recorder_io.get_instance",
+            return_value=recorder,
+        ),
+        patch(
+            "custom_components.energy_dashboard_toolbox.core.recorder_io.session_scope",
+            _fake_session_scope,
+        ),
+        patch(
+            "homeassistant.components.recorder.statistics.async_import_statistics",
+            _validate_and_write,
+        ),
+        patch(
+            "homeassistant.components.recorder.statistics.async_add_external_statistics",
+            _validate_and_write,
+        ),
+        patch(
+            "homeassistant.components.recorder.statistics.get_metadata",
+            _fake_get_metadata,
+        ),
+        patch(
+            "homeassistant.components.recorder.statistics.statistics_during_period",
+            _fake_stats_during_period,
+        ),
+        patch.object(
+            ws,
+            "_current_options",
+            return_value={
+                CONF_BACKUP_RETENTION_COUNT: 50,
+                CONF_BACKUP_RETENTION_DAYS: 365,
+            },
+        ),
+    )
+
+
+def _unwrap(fn):
+    while hasattr(fn, "__wrapped__"):
+        fn = fn.__wrapped__
+    return fn
+
+
+def _enter_patches(patches):
+    for p in patches:
+        p.start()
+
+
+def _exit_patches(patches):
+    for p in reversed(patches):
+        p.stop()
+
+
+def test_build_statistic_metadata_has_unit_class_and_mean_type() -> None:
+    from homeassistant.components.recorder.models import StatisticMeanType
+
+    new_meta = build_statistic_metadata(
+        statistic_id="sensor.test_cost",
+        unit_of_measurement="EUR",
+        existing_meta=None,
+    )
+    assert new_meta["unit_class"] is None
+    assert new_meta["mean_type"] == StatisticMeanType.NONE
+    assert new_meta["unit_of_measurement"] == "EUR"
+
+    existing_energy = build_statistic_metadata(
+        statistic_id="sensor.grid_new",
+        unit_of_measurement="kWh",
+        existing_meta={
+            "source": "recorder",
+            "unit_class": "energy",
+            "mean_type": 0,
+            "name": "Grid New",
+        },
+    )
+    assert existing_energy["unit_class"] == "energy"
+    assert existing_energy["mean_type"] == StatisticMeanType.NONE
+    assert existing_energy["name"] == "Grid New"
+
+    bf_meta = _build_cost_metadata("sensor.base_fee_cost", "EUR")
+    assert bf_meta["unit_class"] is None
+    assert bf_meta["mean_type"] == StatisticMeanType.NONE
+
+
+def test_meter_replace_undo_and_failed_write_sqlite(tmp_path: Path) -> None:
+    recorder = _FakeRecorder(tmp_path / "ha.db")
+    hass = _FakeHass(tmp_path, recorder)
+    patches = _make_recorder_patches(recorder)
+    _enter_patches(patches)
+    try:
+        t0 = datetime(2026, 12, 1, 0, 0, tzinfo=timezone.utc)
+        _seed_stat(
+            recorder,
+            statistic_id="sensor.old_grid",
+            unit="kWh",
+            unit_class="energy",
+            rows=[
+                (t0, 0.0, 0.0),
+                (t0 + timedelta(hours=1), 5.0, 5.0),
+                (t0 + timedelta(hours=2), 12.0, 12.0),
+            ],
+        )
+        _seed_stat(
+            recorder,
+            statistic_id="sensor.new_grid",
+            unit="kWh",
+            unit_class="energy",
+            rows=[
+                (t0 + timedelta(hours=3), 0.0, 0.0),
+                (t0 + timedelta(hours=4), 1.0, 1.0),
+                (t0 + timedelta(hours=5), 2.0, 2.0),
+            ],
+        )
+        before_new = _snapshot_stat(recorder, "sensor.new_grid")
+        assert [row[2] for row in before_new] == [0.0, 1.0, 2.0]
+
+        # 1. Failed import MUST NOT create a backup and MUST leave sums untouched at 0/1/2
+        from homeassistant.exceptions import HomeAssistantError
+
+        recorder._error_on_import = HomeAssistantError("simulated metadata failure")
+        fail_conn = _FakeConn()
+        asyncio.run(
+            _unwrap(ws.ws_meter_replace_apply)(
+                hass,
+                fail_conn,
+                {
+                    "id": 1,
+                    "old_statistic_id": "sensor.old_grid",
+                    "new_statistic_id": "sensor.new_grid",
+                },
+            )
+        )
+        assert fail_conn.error is not None
+        assert list_backups(tmp_path / ".storage" / "energy_dashboard_toolbox_backups") == []
+        assert _snapshot_stat(recorder, "sensor.new_grid") == before_new
+
+        # 2. Successful merge writes copied rows + shifts new rows, and Undo restores exact 0/1/2
+        recorder._error_on_import = None
+        ok_conn = _FakeConn()
+        asyncio.run(
+            _unwrap(ws.ws_meter_replace_apply)(
+                hass,
+                ok_conn,
+                {
+                    "id": 2,
+                    "old_statistic_id": "sensor.old_grid",
+                    "new_statistic_id": "sensor.new_grid",
+                },
+            )
+        )
+        assert ok_conn.error is None
+        merged = _snapshot_stat(recorder, "sensor.new_grid")
+        assert len(merged) == 6
+        assert [row[2] for row in merged] == [0.0, 5.0, 12.0, 12.0, 13.0, 14.0]
+
+        backup_id = ok_conn.result["backup_id"]
+        undo_conn = _FakeConn()
+        asyncio.run(
+            _unwrap(ws.ws_backup_undo)(
+                hass,
+                undo_conn,
+                {"id": 3, "backup_id": backup_id, "dry_run": False},
+            )
+        )
+        assert undo_conn.error is None
+        assert undo_conn.result["deleted_rows"] == 3
+        assert undo_conn.result["restored_rows"] == 3
+        assert _snapshot_stat(recorder, "sensor.new_grid") == before_new
+    finally:
+        _exit_patches(patches)
+        recorder.dispose()
+
+
+def test_gap_smooth_undo_and_conflict_detection_sqlite(tmp_path: Path) -> None:
+    recorder = _FakeRecorder(tmp_path / "ha.db")
+    hass = _FakeHass(tmp_path, recorder)
+    patches = _make_recorder_patches(recorder)
+    _enter_patches(patches)
+    try:
+        t0 = datetime(2026, 12, 1, 0, 0, tzinfo=timezone.utc)
+        catchup_dt = t0 + timedelta(hours=4)
+        _seed_stat(
+            recorder,
+            statistic_id="sensor.plug_gap",
+            unit="kWh",
+            unit_class="energy",
+            rows=[
+                (t0, 0.0, 0.0),
+                (catchup_dt, 4.0, 4.0),  # 3 missing hours: 1, 2, 3
+                (t0 + timedelta(hours=5), 5.0, 5.0),
+            ],
+        )
+        before = _snapshot_stat(recorder, "sensor.plug_gap")
+
+        conn = _FakeConn()
+        asyncio.run(
+            _unwrap(ws.ws_data_repair_gap_smooth)(
+                hass,
+                conn,
+                {
+                    "id": 1,
+                    "statistic_id": "sensor.plug_gap",
+                    "catchup_timestamps": [catchup_dt.timestamp()],
+                    "min_missing_hours": 2,
+                },
+            )
+        )
+        assert conn.error is None
+        after_fill = _snapshot_stat(recorder, "sensor.plug_gap")
+        assert len(after_fill) == 6
+
+        # Mutate one inserted row to verify conflict detection still restores cleanly
+        from homeassistant.components.recorder.db_schema import Statistics
+
+        with recorder.get_session() as session:
+            row = (
+                session.query(Statistics)
+                .filter(Statistics.start_ts == (t0 + timedelta(hours=2)).timestamp())
+                .one()
+            )
+            row.sum = 99.0
+            session.commit()
+
+        undo_conn = _FakeConn()
+        asyncio.run(
+            _unwrap(ws.ws_backup_undo)(
+                hass,
+                undo_conn,
+                {"id": 2, "backup_id": conn.result["backup_id"], "dry_run": False},
+            )
+        )
+        assert undo_conn.error is None
+        assert undo_conn.result["deleted_rows"] == 3
+        assert undo_conn.result["conflicts"] == 1
+        assert _snapshot_stat(recorder, "sensor.plug_gap") == before
+    finally:
+        _exit_patches(patches)
+        recorder.dispose()
+
+
+def test_base_fee_and_cost_backfill_sqlite_with_undo(tmp_path: Path) -> None:
+    from custom_components.energy_dashboard_toolbox.core.backup import create_backup
+
+    recorder = _FakeRecorder(tmp_path / "ha.db")
+    hass = _FakeHass(tmp_path, recorder)
+    patches = _make_recorder_patches(recorder)
+    _enter_patches(patches)
+    try:
+        t0 = datetime(2026, 12, 1, 0, 0, tzinfo=timezone.utc)
+        cutoff = t0 + timedelta(hours=3)
+        _seed_stat(
+            recorder,
+            statistic_id="sensor.grid_energy",
+            unit="kWh",
+            unit_class="energy",
+            rows=[
+                (t0 - timedelta(hours=1), 0.0, 0.0),
+                (t0, 1.0, 1.0),
+                (t0 + timedelta(hours=1), 3.0, 3.0),
+                (t0 + timedelta(hours=2), 6.0, 6.0),
+            ],
+        )
+
+        # 1. New historic cost statistic (unit_class=None, mean_type=0) + Undo leaves 0 rows
+        cb_res = asyncio.run(
+            async_backfill_historic_costs(
+                hass,
+                source_statistic="sensor.grid_energy",
+                cost_statistic="sensor.grid_cost_new",
+                periods=[PricePeriod(start=date(2026, 12, 1), end=None, price=0.30)],
+                cutoff=cutoff,
+                start_bound=t0,
+                dry_run=False,
+            )
+        )
+        assert len(cb_res.backup_entries) == 3
+        assert len(_snapshot_stat(recorder, "sensor.grid_cost_new")) == 3
+        rec_cb = create_backup(
+            tmp_path / ".storage" / "energy_dashboard_toolbox_backups",
+            module="cost_backfill",
+            strategy="cost_backfill",
+            update_state=True,
+            entries=cb_res.backup_entries,
+        )
+        u_cb = _FakeConn()
+        asyncio.run(
+            _unwrap(ws.ws_backup_undo)(
+                hass, u_cb, {"id": 1, "backup_id": rec_cb.backup_id, "dry_run": False}
+            )
+        )
+        assert u_cb.result["deleted_rows"] == 3
+        assert _snapshot_stat(recorder, "sensor.grid_cost_new") == []
+
+        # 2. Existing cost statistic with post-cutoff row + Undo restores exact state/sum
+        _seed_stat(
+            recorder,
+            statistic_id="sensor.grid_cost_existing",
+            unit="EUR",
+            unit_class=None,
+            rows=[
+                (t0 + timedelta(hours=3), 10.0, 10.0),
+                (t0 + timedelta(hours=4), 12.0, 12.0),
+            ],
+        )
+        before_existing = _snapshot_stat(recorder, "sensor.grid_cost_existing")
+        cb_res2 = asyncio.run(
+            async_backfill_historic_costs(
+                hass,
+                source_statistic="sensor.grid_energy",
+                cost_statistic="sensor.grid_cost_existing",
+                periods=[PricePeriod(start=date(2026, 12, 1), end=None, price=0.30)],
+                cutoff=cutoff,
+                start_bound=t0,
+                dry_run=False,
+            )
+        )
+        after_existing = _snapshot_stat(recorder, "sensor.grid_cost_existing")
+        assert len(after_existing) == 5
+        rec_cb2 = create_backup(
+            tmp_path / ".storage" / "energy_dashboard_toolbox_backups",
+            module="cost_backfill",
+            strategy="cost_backfill",
+            update_state=True,
+            entries=cb_res2.backup_entries,
+        )
+        u_cb2 = _FakeConn()
+        asyncio.run(
+            _unwrap(ws.ws_backup_undo)(
+                hass, u_cb2, {"id": 2, "backup_id": rec_cb2.backup_id, "dry_run": False}
+            )
+        )
+        assert _snapshot_stat(recorder, "sensor.grid_cost_existing") == before_existing
+
+        # 3. New base fee statistic (unit_class=None, mean_type=0) + Undo leaves 0 rows
+        bf_res = asyncio.run(
+            async_backfill_base_fee(
+                hass,
+                cost_statistic="sensor.base_fee_new_cost",
+                start=t0,
+                cutoff=cutoff,
+                periods=[FeePeriod(start=date(2026, 12, 1), end=None, monthly_fee=15.0)],
+                dry_run=False,
+            )
+        )
+        assert len(bf_res.backup_entries) == 3
+        assert len(_snapshot_stat(recorder, "sensor.base_fee_new_cost")) == 3
+        rec_bf = create_backup(
+            tmp_path / ".storage" / "energy_dashboard_toolbox_backups",
+            module="base_fee",
+            strategy="base_fee_backfill",
+            update_state=True,
+            entries=bf_res.backup_entries,
+        )
+        u_bf = _FakeConn()
+        asyncio.run(
+            _unwrap(ws.ws_backup_undo)(
+                hass, u_bf, {"id": 3, "backup_id": rec_bf.backup_id, "dry_run": False}
+            )
+        )
+        assert u_bf.result["deleted_rows"] == 3
+        assert _snapshot_stat(recorder, "sensor.base_fee_new_cost") == []
+    finally:
+        _exit_patches(patches)
+        recorder.dispose()
+
+
+def test_native_fixed_costs_sqlite_recorded_partial_estimated(tmp_path: Path) -> None:
+    recorder = _FakeRecorder(tmp_path / "ha.db")
+    hass = _FakeHass(tmp_path, recorder)
+    hass.data["energy"] = {
+        "fixed_cost_sensors": {
+            "fc-1": "sensor.strom_grundgebuehr_fixed_cost",
+        }
+    }
+    ed_data = {
+        "fixed_costs": [
+            {
+                "id": "fc-1",
+                "resource": "electricity",
+                "name": "Strom Grundgebühr",
+                "number_amount": 15.0,
+                "entity_amount": None,
+                "period": "month",
+            }
+        ]
+    }
+    patches = _make_recorder_patches(recorder)
+    _enter_patches(patches)
+    try:
+        # Recorded charge on 2027-01-01 (12 EUR actual vs 15 EUR currently configured!)
+        _seed_stat(
+            recorder,
+            statistic_id="sensor.strom_grundgebuehr_fixed_cost",
+            unit="EUR",
+            unit_class=None,
+            rows=[
+                (datetime(2026, 12, 31, 23, 0, tzinfo=timezone.utc), 0.0, 0.0),
+                (datetime(2027, 1, 1, 0, 0, tzinfo=timezone.utc), 12.0, 12.0),
+            ],
+        )
+
+        # Full recorded window: uses actual 12.00 EUR from SQLite
+        rec = asyncio.run(
+            ws.async_resolve_native_fixed_cost(
+                hass, ed_data, date(2027, 1, 1), date(2027, 1, 31), "electricity"
+            )
+        )
+        assert rec == {
+            "amount": 12.0,
+            "mode": "recorded",
+            "recorded_amount": 12.0,
+            "estimated_amount": 0.0,
+        }
+
+        # Hybrid window crossing HA 2027.1 upgrade (2026-12-01..2027-01-31)
+        part = asyncio.run(
+            ws.async_resolve_native_fixed_cost(
+                hass, ed_data, date(2026, 12, 1), date(2027, 1, 31), "electricity"
+            )
+        )
+        assert part == {
+            "amount": 27.0,  # 15 EUR estimated Dec + 12 EUR recorded Jan
+            "mode": "partial",
+            "recorded_amount": 12.0,
+            "estimated_amount": 15.0,
+        }
+
+        # Ongoing bill_check year (2027-01-01..2027-12-31, today=2027-01-15)
+        bc = asyncio.run(
+            ws.async_resolve_native_fixed_cost(
+                hass,
+                ed_data,
+                date(2027, 1, 1),
+                date(2027, 12, 31),
+                "electricity",
+                project_remaining=True,
+                today=date(2027, 1, 15),
+            )
+        )
+        assert bc == {
+            "amount": 177.0,  # 12 EUR recorded Jan + 11 * 15 EUR projected
+            "mode": "partial",
+            "recorded_amount": 12.0,
+            "estimated_amount": 165.0,
+        }
+
+        # Pure estimated fallback when no sensor mapping exists (e.g. HA <= 2026.12)
+        hass.data["energy"] = {}
+        est = asyncio.run(
+            ws.async_resolve_native_fixed_cost(
+                hass, ed_data, date(2027, 1, 1), date(2027, 1, 31), "electricity"
+            )
+        )
+        assert est == {
+            "amount": 15.0,
+            "mode": "estimated",
+            "recorded_amount": 0.0,
+            "estimated_amount": 15.0,
+        }
+
+        # Double-counting precedence check
+        assert ws._select_base_fee(
+            recorded_bf=10.0, native_bf_info=rec, estimated_bf=14.0
+        ) == (10.0, "recorded_sensor", None, True)
+        assert ws._select_base_fee(
+            recorded_bf=0.0, native_bf_info=rec, estimated_bf=14.0
+        ) == (12.0, "ha_native", "recorded", True)
+        assert ws._select_base_fee(
+            recorded_bf=0.0, native_bf_info={"amount": 0.0, "mode": "none"}, estimated_bf=14.0
+        ) == (14.0, "toolbox_config", None, False)
+    finally:
+        _exit_patches(patches)
+        recorder.dispose()

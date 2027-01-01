@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone, tzinfo
 from functools import lru_cache, partial
 import logging
@@ -19,6 +19,13 @@ from ...const import (
     CONF_PERIOD_END,
     CONF_PERIOD_FEE,
     CONF_PERIOD_START,
+    TABLE_STATISTICS,
+)
+from ...core.models import BackupEntry
+from ...core.recorder_io import (
+    async_load_statistic_rows_map,
+    async_wait_recorder_done,
+    build_statistic_metadata,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -79,6 +86,7 @@ class BaseFeeResult:
     adjustment: float = 0.0
     rows_after_cutoff: bool = False
     new_total: float = 0.0
+    backup_entries: list[BackupEntry] = field(default_factory=list)
 
     def as_dict(self) -> dict[str, Any]:
         """Return a JSON-serializable summary."""
@@ -196,24 +204,18 @@ def validate_periods(periods: list[FeePeriod]) -> str | None:
     return None
 
 
-def _build_cost_metadata(statistic_id: str, unit: str):
-    """Build StatisticMetaData for a recorder cost sensor."""
-    from homeassistant.components.recorder.models import StatisticMetaData
-
-    kwargs: dict[str, Any] = {
-        "has_sum": True,
-        "name": None,
-        "source": "recorder",
-        "statistic_id": statistic_id,
-        "unit_of_measurement": unit,
-    }
-    try:
-        from homeassistant.components.recorder.models import StatisticMeanType
-
-        kwargs["mean_type"] = StatisticMeanType.NONE
-    except ImportError:
-        kwargs["has_mean"] = False
-    return StatisticMetaData(**kwargs)
+def _build_cost_metadata(
+    statistic_id: str,
+    unit: str,
+    existing_meta: dict[str, Any] | None = None,
+):
+    """Build HA-version-compatible StatisticMetaData for a recorder cost sensor."""
+    return build_statistic_metadata(
+        statistic_id=statistic_id,
+        unit_of_measurement=unit,
+        existing_meta=existing_meta,
+        has_sum=True,
+    )
 
 
 async def _async_sums(
@@ -285,12 +287,9 @@ async def async_backfill_base_fee(
     meta_map = await instance.async_add_executor_job(
         partial(get_metadata, hass, statistic_ids={cost_statistic})
     )
-    cost_meta = (
-        meta_map[cost_statistic][1]
-        if cost_statistic in meta_map
-        else _build_cost_metadata(cost_statistic, unit)
-    )
-    resolved_unit = cost_meta.get("unit_of_measurement") or unit
+    existing_meta = dict(meta_map[cost_statistic][1]) if cost_statistic in meta_map else None
+    resolved_unit = (existing_meta.get("unit_of_measurement") if existing_meta else None) or unit
+    cost_meta = _build_cost_metadata(cost_statistic, resolved_unit, existing_meta=existing_meta)
 
     result = BaseFeeResult(
         dry_run=dry_run,
@@ -342,21 +341,71 @@ async def async_backfill_base_fee(
             "base fee period configured."
         )
 
-    if result.rows_after_cutoff and result.adjustment != 0:
-        instance.async_adjust_statistics(
-            cost_statistic, cutoff_bound, result.adjustment, resolved_unit
-        )
-
-    statistics = [
+    # Build the complete batch (including shifted post-cutoff rows) so a single
+    # import call writes everything atomically and exact row-level undo is possible.
+    statistics: list[dict[str, Any]] = [
         {"start": row_start, "sum": value, "state": value}
         for row_start, value in sorted(new_sums.items())
     ]
-    async_import_statistics(hass, cost_meta, statistics)
+    if result.rows_after_cutoff and abs(result.adjustment) > 1e-9:
+        for row_start, old_val in after:
+            shifted = round(old_val + result.adjustment, ROUND_DIGITS)
+            statistics.append({"start": row_start, "sum": shifted, "state": shifted})
 
-    if hasattr(instance, "async_block_till_done"):
-        await instance.async_block_till_done()
-    else:  # pragma: no cover
-        await hass.async_add_executor_job(instance.block_till_done)
+    write_timestamps = [row["start"].timestamp() for row in statistics]
+    existing_before_write = await async_load_statistic_rows_map(
+        hass,
+        statistic_id=cost_statistic,
+        start_timestamps=write_timestamps,
+        table=TABLE_STATISTICS,
+    )
+
+    async_import_statistics(hass, cost_meta, statistics)
+    await async_wait_recorder_done(hass)
+
+    backup_entries: list[BackupEntry] = []
+    adj_recorded = False
+    for row in statistics:
+        ts = row["start"].timestamp()
+        new_val = float(row["sum"])
+        if ts in existing_before_write:
+            old_state, old_sum = existing_before_write[ts]
+            apply_adj = 0.0
+            if not adj_recorded and ts >= cutoff_bound.timestamp() and abs(result.adjustment) > 1e-9:
+                apply_adj = result.adjustment
+                adj_recorded = True
+            backup_entries.append(
+                BackupEntry(
+                    statistic_id=cost_statistic,
+                    table=TABLE_STATISTICS,
+                    unit_of_measurement=resolved_unit,
+                    start_ts=ts,
+                    old_state=old_state,
+                    new_state=new_val,
+                    old_sum=old_sum,
+                    applied_adjustment=apply_adj,
+                    state_updated=(old_state != new_val),
+                    action="overwrite",
+                    new_sum=new_val,
+                )
+            )
+        else:
+            backup_entries.append(
+                BackupEntry(
+                    statistic_id=cost_statistic,
+                    table=TABLE_STATISTICS,
+                    unit_of_measurement=resolved_unit,
+                    start_ts=ts,
+                    old_state=None,
+                    new_state=new_val,
+                    old_sum=None,
+                    applied_adjustment=0.0,
+                    state_updated=False,
+                    action="insert",
+                    new_sum=new_val,
+                )
+            )
+    result.backup_entries = backup_entries
 
     _LOGGER.info(
         "Base fee backfill wrote %s hours (%.2f %s) into %s (adjustment %.2f)",

@@ -94,7 +94,13 @@ class PlannedChange:
 
 @dataclass(frozen=True)
 class BackupEntry:
-    """Snapshot of a single applied change for safe undo."""
+    """Snapshot of a single applied change for safe undo.
+
+    ``action`` values:
+    - ``"adjust"`` (default / legacy): undo subtracts ``applied_adjustment`` and optionally restores ``old_state``.
+    - ``"insert"``: row did not exist before the write; undo deletes it from Recorder.
+    - ``"overwrite"``: row existed before the write; undo restores exact ``old_state`` and ``old_sum``.
+    """
 
     statistic_id: str
     table: str
@@ -105,12 +111,17 @@ class BackupEntry:
     old_sum: float | None
     applied_adjustment: float
     state_updated: bool
+    action: str = "adjust"
+    new_sum: float | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> BackupEntry:
+        action = str(data.get("action") or "adjust")
+        if action not in ("adjust", "insert", "overwrite"):
+            action = "adjust"
         return cls(
             statistic_id=str(data["statistic_id"]),
             table=str(data["table"]),
@@ -121,6 +132,8 @@ class BackupEntry:
             old_sum=float(data["old_sum"]) if data.get("old_sum") is not None else None,
             applied_adjustment=float(data["applied_adjustment"]),
             state_updated=bool(data.get("state_updated", False)),
+            action=action,
+            new_sum=float(data["new_sum"]) if data.get("new_sum") is not None else None,
         )
 
 
