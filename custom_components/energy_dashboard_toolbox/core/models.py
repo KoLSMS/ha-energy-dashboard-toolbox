@@ -116,6 +116,9 @@ class BackupEntry:
     undone: bool = False
     sum_recorded: bool = False
     state_recorded: bool = False
+    undo_state: str = "idle"  # "idle" | "in_progress" | "done"
+    pre_undo_sum: float | None = None
+    target_undo_sum: float | None = None
 
     def __post_init__(self) -> None:
         if self.action in ("insert", "overwrite"):
@@ -123,6 +126,8 @@ class BackupEntry:
                 object.__setattr__(self, "sum_recorded", True)
             if not self.state_recorded and self.new_state is not None:
                 object.__setattr__(self, "state_recorded", True)
+        if self.undone and self.undo_state != "done":
+            object.__setattr__(self, "undo_state", "done")
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -143,6 +148,10 @@ class BackupEntry:
             if "state_recorded" in data
             else (is_row_action and "new_state" in data)
         )
+        undone = bool(data.get("undone", False))
+        raw_undo_state = str(data.get("undo_state") or ("done" if undone else "idle"))
+        if raw_undo_state not in ("idle", "in_progress", "done"):
+            raw_undo_state = "done" if undone else "idle"
         return cls(
             statistic_id=str(data["statistic_id"]),
             table=str(data["table"]),
@@ -155,9 +164,12 @@ class BackupEntry:
             state_updated=bool(data.get("state_updated", False)),
             action=action,
             new_sum=float(data["new_sum"]) if data.get("new_sum") is not None else None,
-            undone=bool(data.get("undone", False)),
+            undone=undone,
             sum_recorded=sum_recorded,
             state_recorded=state_recorded,
+            undo_state=raw_undo_state,
+            pre_undo_sum=float(data["pre_undo_sum"]) if data.get("pre_undo_sum") is not None else None,
+            target_undo_sum=float(data["target_undo_sum"]) if data.get("target_undo_sum") is not None else None,
         )
 
 

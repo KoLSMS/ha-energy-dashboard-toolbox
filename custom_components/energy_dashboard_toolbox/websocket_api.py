@@ -1338,62 +1338,187 @@ async def ws_backup_undo(
     ]
     all_entries: list[BackupEntry] = list(record.entries)
 
-    # For `pending` / `failed` backups, inspect each entry individually and restrict
-    # force-recovery strictly to entries whose change is actually committed in SQLite.
+    # For `pending` / `failed` backups, strictly classify every non-undone entry as
+    # `executed`, `not_executed`, or `ambiguous` against persisted old/expected-new values.
+    # Never blindly invert an unproven `adjust` offset or overwrite an ambiguous row!
     is_recovery = record.status in (BACKUP_STATUS_PENDING, BACKUP_STATUS_FAILED)
     if is_recovery:
-        committed_indexed: list[tuple[int, BackupEntry]] = []
+        executed_indexed: list[tuple[int, BackupEntry]] = []
         missing_overwrites: list[tuple[int, BackupEntry]] = []
+        ambiguous_details: list[dict[str, Any]] = []
         row_lookup_cache: dict[tuple[str, str], dict[float, tuple[float | None, float | None]]] = {}
+
+        async def _get_cur_row(entry: BackupEntry) -> tuple[float | None, float | None] | None:
+            key = (entry.statistic_id, entry.table)
+            if key not in row_lookup_cache:
+                group_ts = [
+                    item.start_ts
+                    for _, item in indexed_entries
+                    if (item.statistic_id, item.table) == key
+                ]
+                row_lookup_cache[key] = await async_load_statistic_rows_map(
+                    hass, statistic_id=entry.statistic_id, start_timestamps=group_ts, table=entry.table
+                )
+            return row_lookup_cache[key].get(entry.start_ts)
+
         for idx, e in indexed_entries:
-            if e.action in ("insert", "overwrite"):
-                key = (e.statistic_id, e.table)
-                if key not in row_lookup_cache:
-                    group_ts = [
-                        item.start_ts
-                        for _, item in indexed_entries
-                        if item.action in ("insert", "overwrite") and (item.statistic_id, item.table) == key
-                    ]
-                    row_lookup_cache[key] = await async_load_statistic_rows_map(
-                        hass, statistic_id=e.statistic_id, start_timestamps=group_ts, table=e.table
+            cur = await _get_cur_row(e)
+            if e.action == "insert":
+                if cur is None:
+                    continue  # not_executed
+                cur_state, cur_sum = cur
+                check_sum = e.sum_recorded or (e.new_sum is not None)
+                check_state = e.state_recorded or (e.new_state is not None)
+                if not check_sum and not check_state:
+                    ambiguous_details.append(
+                        {"statistic_id": e.statistic_id, "table": e.table, "start_ts": e.start_ts, "action": "insert", "reason": "no_expected_value"}
                     )
-                cur_map = row_lookup_cache[key]
-                if e.start_ts not in cur_map:
-                    if e.action == "overwrite":
-                        missing_overwrites.append((idx, e))
                     continue
-                cur_state, cur_sum = cur_map[e.start_ts]
-                if e.action == "insert":
-                    # Row exists after crash/failure -> committed insert
-                    committed_indexed.append((idx, e))
+                sum_ok = (not check_sum) or (not _vals_differ(e.new_sum, cur_sum))
+                state_ok = (not check_state) or (not _vals_differ(e.new_state, cur_state))
+                if sum_ok and state_ok:
+                    executed_indexed.append((idx, e))
                 else:
-                    # Overwrite: committed only if row differs from original (old_state, old_sum)
-                    changed_from_old = (
-                        _vals_differ(e.old_sum, cur_sum)
-                        or _vals_differ(e.old_state, cur_state)
+                    ambiguous_details.append(
+                        {
+                            "statistic_id": e.statistic_id,
+                            "table": e.table,
+                            "start_ts": e.start_ts,
+                            "action": "insert",
+                            "reason": "row_does_not_match_insert",
+                            "expected_sum": e.new_sum,
+                            "actual_sum": cur_sum,
+                            "expected_state": e.new_state,
+                            "actual_state": cur_state,
+                        }
                     )
-                    if changed_from_old:
-                        committed_indexed.append((idx, e))
+            elif e.action == "overwrite":
+                if cur is None:
+                    missing_overwrites.append((idx, e))
+                    continue
+                cur_state, cur_sum = cur
+                check_sum = e.sum_recorded or (e.new_sum is not None)
+                check_state = e.state_recorded or (e.new_state is not None)
+                matches_new = (
+                    ((not check_sum) or (not _vals_differ(e.new_sum, cur_sum)))
+                    and ((not check_state) or (not _vals_differ(e.new_state, cur_state)))
+                )
+                matches_old = (
+                    (not _vals_differ(e.old_sum, cur_sum))
+                    and (not _vals_differ(e.old_state, cur_state))
+                )
+                if matches_new and not matches_old:
+                    executed_indexed.append((idx, e))
+                elif matches_old:
+                    continue  # not_executed
+                else:
+                    ambiguous_details.append(
+                        {
+                            "statistic_id": e.statistic_id,
+                            "table": e.table,
+                            "start_ts": e.start_ts,
+                            "action": "overwrite",
+                            "reason": "row_matches_neither_old_nor_new",
+                            "old_sum": e.old_sum,
+                            "expected_sum": e.new_sum,
+                            "actual_sum": cur_sum,
+                            "old_state": e.old_state,
+                            "expected_state": e.new_state,
+                            "actual_state": cur_state,
+                        }
+                    )
             else:
-                # Legacy adjust entries during crash recovery: include only on explicit force
-                if force:
-                    committed_indexed.append((idx, e))
-        if committed_indexed and force and missing_overwrites:
-            # Re-insert deleted overwritten rows too when recovering a committed failed backup.
-            committed_indexed.extend(missing_overwrites)
-        if not (force and committed_indexed):
+                # Legacy offset-based `adjust` entry: require proof via old_sum / pre_undo_sum!
+                if abs(e.applied_adjustment) <= 0 and not e.state_updated:
+                    continue  # no-op
+                if cur is None:
+                    ambiguous_details.append(
+                        {"statistic_id": e.statistic_id, "table": e.table, "start_ts": e.start_ts, "action": "adjust", "reason": "missing_row"}
+                    )
+                    continue
+                cur_state, cur_sum = cur
+                if e.undo_state == "in_progress" and e.target_undo_sum is not None and e.pre_undo_sum is not None:
+                    if not _vals_differ(e.target_undo_sum, cur_sum):
+                        all_entries[idx] = dc_replace(e, undone=True, undo_state="done")
+                        continue
+                    if not _vals_differ(e.pre_undo_sum, cur_sum):
+                        executed_indexed.append((idx, e))
+                        continue
+                    ambiguous_details.append(
+                        {
+                            "statistic_id": e.statistic_id,
+                            "table": e.table,
+                            "start_ts": e.start_ts,
+                            "action": "adjust",
+                            "reason": "ambiguous_after_interrupted_undo",
+                            "expected_sum": e.pre_undo_sum,
+                            "target_undo_sum": e.target_undo_sum,
+                            "actual_sum": cur_sum,
+                        }
+                    )
+                    continue
+                if e.old_sum is None:
+                    ambiguous_details.append(
+                        {
+                            "statistic_id": e.statistic_id,
+                            "table": e.table,
+                            "start_ts": e.start_ts,
+                            "action": "adjust",
+                            "reason": "missing_old_sum_proof",
+                            "actual_sum": cur_sum,
+                        }
+                    )
+                    continue
+                expected_after = round(e.old_sum + e.applied_adjustment, 6)
+                if not _vals_differ(expected_after, cur_sum):
+                    executed_indexed.append((idx, e))
+                elif not _vals_differ(e.old_sum, cur_sum):
+                    continue  # provably not_executed
+                else:
+                    ambiguous_details.append(
+                        {
+                            "statistic_id": e.statistic_id,
+                            "table": e.table,
+                            "start_ts": e.start_ts,
+                            "action": "adjust",
+                            "reason": "row_matches_neither_old_nor_new",
+                            "old_sum": e.old_sum,
+                            "expected_sum": expected_after,
+                            "actual_sum": cur_sum,
+                        }
+                    )
+
+        if ambiguous_details:
+            connection.send_error(
+                msg["id"],
+                "ambiguous_recovery",
+                f"Recovery aborted: {len(ambiguous_details)} row(s) in '{backup_id}' are ambiguous and cannot be safely undone.",
+            )
+            return
+
+        if executed_indexed and force and missing_overwrites:
+            executed_indexed.extend(missing_overwrites)
+        elif missing_overwrites and not executed_indexed:
+            connection.send_error(
+                msg["id"],
+                "ambiguous_recovery",
+                f"Recovery aborted: {len(missing_overwrites)} overwritten row(s) are missing with no confirmed committed changes.",
+            )
+            return
+
+        if not (force and executed_indexed):
             connection.send_error(
                 msg["id"],
                 "invalid_status",
                 f"Backup '{backup_id}' has status '{record.status}' and cannot be undone."
-                if not committed_indexed
+                if not executed_indexed
                 else (
-                    f"Backup '{backup_id}' is marked '{record.status}' but {len(committed_indexed)} "
-                    "matching change(s) were committed in Recorder; pass force=true to safely recover."
+                    f"Backup '{backup_id}' is marked '{record.status}' but {len(executed_indexed)} "
+                    "confirmed committed change(s) were found in Recorder; pass force=true to safely recover."
                 ),
             )
             return
-        indexed_entries = committed_indexed
+        indexed_entries = executed_indexed
 
     # Phase 1: Group remaining entries & inspect ALL affected rows before making any change.
     inserts_by_key: dict[tuple[str, str], list[tuple[int, BackupEntry]]] = {}
@@ -1535,7 +1660,74 @@ async def ws_backup_undo(
             )
         )
 
+    # Also guard normal `adjust` entries when a newer overlapping backup exists
+    if adjust_entries and overlapping and not force and not is_recovery:
+        connection.send_error(
+            msg["id"],
+            "conflict",
+            f"Undo aborted: {len(overlapping)} newer overlapping backup(s) modified the same statistic(s). "
+            "Review overlaps or pass force=true to override.",
+        )
+        return
+
     for idx, entry in adjust_entries:
+        cur_map = await async_load_statistic_rows_map(
+            hass,
+            statistic_id=entry.statistic_id,
+            start_timestamps=[entry.start_ts],
+            table=entry.table,
+        )
+        cur_row = cur_map.get(entry.start_ts)
+        cur_sum = cur_row[1] if cur_row is not None else None
+
+        # Write-ahead crash recovery check for interrupted offset inversion:
+        if entry.undo_state == "in_progress":
+            if entry.target_undo_sum is not None and not _vals_differ(entry.target_undo_sum, cur_sum):
+                # Offset was already committed before the crash — never invert a second time!
+                all_entries[idx] = dc_replace(entry, undone=True, undo_state="done")
+                snap = list(all_entries)
+                await hass.async_add_executor_job(
+                    lambda: update_backup_status(backup_dir, backup_id, record.status, entries=snap)
+                )
+                continue
+            if entry.pre_undo_sum is not None and _vals_differ(entry.pre_undo_sum, cur_sum):
+                connection.send_error(
+                    msg["id"],
+                    "ambiguous_undo",
+                    f"Undo aborted: interrupted offset for {entry.statistic_id} at {entry.start_ts} "
+                    "is neither at pre-undo nor target-undo sum.",
+                )
+                return
+            if entry.pre_undo_sum is None or entry.target_undo_sum is None:
+                connection.send_error(
+                    msg["id"],
+                    "ambiguous_undo",
+                    f"Undo aborted: interrupted offset for {entry.statistic_id} at {entry.start_ts} "
+                    "lacks persisted pre/target sums.",
+                )
+                return
+            pre_sum = entry.pre_undo_sum
+            target_sum = entry.target_undo_sum
+        else:
+            pre_sum = cur_sum
+            target_sum = (
+                round(cur_sum - entry.applied_adjustment, 6)
+                if cur_sum is not None and abs(entry.applied_adjustment) > 0
+                else cur_sum
+            )
+            in_progress_entry = dc_replace(
+                entry,
+                undo_state="in_progress",
+                pre_undo_sum=pre_sum,
+                target_undo_sum=target_sum,
+            )
+            all_entries[idx] = in_progress_entry
+            snap = list(all_entries)
+            await hass.async_add_executor_job(
+                lambda: update_backup_status(backup_dir, backup_id, record.status, entries=snap)
+            )
+            entry = in_progress_entry
+
         if abs(entry.applied_adjustment) > 0:
             apply_sum_adjustment(
                 hass,
@@ -1553,11 +1745,27 @@ async def ws_backup_undo(
                 table=entry.table,
             )
         await async_wait_recorder_done(hass)
-        all_entries[idx] = dc_replace(entry, undone=True)
-        await hass.async_add_executor_job(
-            lambda: update_backup_status(
-                backup_dir, backup_id, record.status, entries=list(all_entries)
+
+        if target_sum is not None and abs(entry.applied_adjustment) > 0:
+            ok, mismatches, _ = await async_verify_statistic_rows(
+                hass,
+                statistic_id=entry.statistic_id,
+                expected_rows=[(entry.start_ts, entry.old_state if entry.state_updated else None, target_sum)],
+                table=entry.table,
+                check_state=bool(entry.state_updated and entry.old_state is not None),
             )
+            if not ok:
+                connection.send_error(
+                    msg["id"],
+                    "undo_verify_failed",
+                    f"Undo verification failed for offset on {entry.statistic_id}: {len(mismatches)} mismatch(es).",
+                )
+                return
+
+        all_entries[idx] = dc_replace(entry, undone=True, undo_state="done")
+        snap = list(all_entries)
+        await hass.async_add_executor_job(
+            lambda: update_backup_status(backup_dir, backup_id, record.status, entries=snap)
         )
 
     await hass.async_add_executor_job(mark_backup_reverted, backup_dir, backup_id)

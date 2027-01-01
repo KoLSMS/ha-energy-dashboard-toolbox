@@ -1535,3 +1535,257 @@ def test_idempotent_legacy_undo_partial_recovery_and_ended_fixed_cost(tmp_path: 
     finally:
         _exit_patches(patches)
         recorder.dispose()
+
+
+def test_recovery_ambiguity_unproven_adjust_and_crash_before_undone_persist(tmp_path: Path) -> None:
+    from custom_components.energy_dashboard_toolbox.core.models import BackupEntry
+
+    recorder = _FakeRecorder(tmp_path / "ha.db")
+    hass = _FakeHass(tmp_path, recorder)
+    patches = _make_recorder_patches(recorder)
+    _enter_patches(patches)
+    try:
+        t0 = datetime(2026, 12, 1, 0, 0, tzinfo=timezone.utc)
+
+        # 1. `pending`/`failed` + `force=True` MUST NOT invert an unproven `adjust` (old_sum=None)
+        _seed_stat(
+            recorder,
+            statistic_id="sensor.unproven_adj",
+            unit="kWh",
+            unit_class="energy",
+            rows=[(t0, 10.0, 10.0)],
+        )
+        before_unproven = _snapshot_stat(recorder, "sensor.unproven_adj")
+        unproven_rec = create_backup(
+            ws._backup_dir(hass),
+            module="spike_cleaner",
+            strategy="unproven",
+            update_state=False,
+            status=BACKUP_STATUS_FAILED,
+            entries=[
+                BackupEntry(
+                    statistic_id="sensor.unproven_adj",
+                    table=TABLE_STATISTICS,
+                    unit_of_measurement="kWh",
+                    start_ts=t0.timestamp(),
+                    old_state=None,
+                    new_state=None,
+                    old_sum=None,
+                    applied_adjustment=5.0,
+                    state_updated=False,
+                    action="adjust",
+                )
+            ],
+        )
+        c1 = _FakeConn()
+        asyncio.run(
+            _unwrap(ws.ws_backup_undo)(
+                hass, c1, {"id": 1, "backup_id": unproven_rec.backup_id, "dry_run": False, "force": True}
+            )
+        )
+        assert c1.error is not None and c1.error[0] == "ambiguous_recovery"
+        assert _snapshot_stat(recorder, "sensor.unproven_adj") == before_unproven
+
+        # 2. `failed` + `force=True` with proven NOT-executed `adjust` (cur == old_sum) skips safely!
+        not_exec_rec = create_backup(
+            ws._backup_dir(hass),
+            module="spike_cleaner",
+            strategy="not_exec",
+            update_state=False,
+            status=BACKUP_STATUS_FAILED,
+            entries=[
+                BackupEntry(
+                    statistic_id="sensor.unproven_adj",
+                    table=TABLE_STATISTICS,
+                    unit_of_measurement="kWh",
+                    start_ts=t0.timestamp(),
+                    old_state=None,
+                    new_state=None,
+                    old_sum=10.0,
+                    applied_adjustment=5.0,
+                    state_updated=False,
+                    action="adjust",
+                )
+            ],
+        )
+        c2 = _FakeConn()
+        asyncio.run(
+            _unwrap(ws.ws_backup_undo)(
+                hass, c2, {"id": 2, "backup_id": not_exec_rec.backup_id, "dry_run": False, "force": True}
+            )
+        )
+        assert c2.error is not None and c2.error[0] == "invalid_status"
+        assert _snapshot_stat(recorder, "sensor.unproven_adj") == before_unproven
+
+        # 3. `pending` `insert` where a foreign/changed row exists MUST abort as `ambiguous_recovery`!
+        _seed_stat(
+            recorder,
+            statistic_id="sensor.ambig_ins",
+            unit="kWh",
+            unit_class="energy",
+            rows=[(t0, 99.0, 99.0)],
+        )
+        before_ins = _snapshot_stat(recorder, "sensor.ambig_ins")
+        ambig_ins_rec = create_backup(
+            ws._backup_dir(hass),
+            module="data_repair",
+            strategy="ambig_ins",
+            update_state=False,
+            status=BACKUP_STATUS_PENDING,
+            entries=[
+                BackupEntry(
+                    statistic_id="sensor.ambig_ins",
+                    table=TABLE_STATISTICS,
+                    unit_of_measurement="kWh",
+                    start_ts=t0.timestamp(),
+                    old_state=None,
+                    new_state=None,
+                    old_sum=None,
+                    applied_adjustment=0.0,
+                    state_updated=False,
+                    action="insert",
+                    new_sum=4.0,
+                    sum_recorded=True,
+                    state_recorded=True,
+                )
+            ],
+        )
+        c3 = _FakeConn()
+        asyncio.run(
+            _unwrap(ws.ws_backup_undo)(
+                hass, c3, {"id": 3, "backup_id": ambig_ins_rec.backup_id, "dry_run": False, "force": True}
+            )
+        )
+        assert c3.error is not None and c3.error[0] == "ambiguous_recovery"
+        assert _snapshot_stat(recorder, "sensor.ambig_ins") == before_ins
+
+        # 4. `pending` `overwrite` matching neither old nor new MUST abort as `ambiguous_recovery`!
+        _seed_stat(
+            recorder,
+            statistic_id="sensor.ambig_ow",
+            unit="kWh",
+            unit_class="energy",
+            rows=[(t0, 50.0, 50.0)],
+        )
+        before_ow = _snapshot_stat(recorder, "sensor.ambig_ow")
+        ambig_ow_rec = create_backup(
+            ws._backup_dir(hass),
+            module="meter_replace",
+            strategy="ambig_ow",
+            update_state=False,
+            status=BACKUP_STATUS_PENDING,
+            entries=[
+                BackupEntry(
+                    statistic_id="sensor.ambig_ow",
+                    table=TABLE_STATISTICS,
+                    unit_of_measurement="kWh",
+                    start_ts=t0.timestamp(),
+                    old_state=1.0,
+                    new_state=10.0,
+                    old_sum=1.0,
+                    applied_adjustment=9.0,
+                    state_updated=True,
+                    action="overwrite",
+                    new_sum=10.0,
+                )
+            ],
+        )
+        c4 = _FakeConn()
+        asyncio.run(
+            _unwrap(ws.ws_backup_undo)(
+                hass, c4, {"id": 4, "backup_id": ambig_ow_rec.backup_id, "dry_run": False, "force": True}
+            )
+        )
+        assert c4.error is not None and c4.error[0] == "ambiguous_recovery"
+        assert _snapshot_stat(recorder, "sensor.ambig_ow") == before_ow
+
+        # 5. Crash AFTER Recorder applied undo offset, BEFORE `undone=True` persisted:
+        # Retry MUST see `undo_state="in_progress"` + `cur_sum == target_undo_sum` and NOT double-invert!
+        _seed_stat(
+            recorder,
+            statistic_id="sensor.crash_win",
+            unit="kWh",
+            unit_class="energy",
+            rows=[(t0, 10.0, 10.0)],  # already reverted from 15.0 -> 10.0 before crash!
+        )
+        crash_rec = create_backup(
+            ws._backup_dir(hass),
+            module="spike_cleaner",
+            strategy="crash_window",
+            update_state=False,
+            status=BACKUP_STATUS_APPLIED,
+            entries=[
+                BackupEntry(
+                    statistic_id="sensor.crash_win",
+                    table=TABLE_STATISTICS,
+                    unit_of_measurement="kWh",
+                    start_ts=t0.timestamp(),
+                    old_state=None,
+                    new_state=None,
+                    old_sum=10.0,
+                    applied_adjustment=5.0,
+                    state_updated=False,
+                    action="adjust",
+                    undone=False,
+                    undo_state="in_progress",
+                    pre_undo_sum=15.0,
+                    target_undo_sum=10.0,
+                )
+            ],
+        )
+        c5 = _FakeConn()
+        asyncio.run(
+            _unwrap(ws.ws_backup_undo)(
+                hass, c5, {"id": 5, "backup_id": crash_rec.backup_id, "dry_run": False}
+            )
+        )
+        assert c5.error is None
+        # Sum MUST stay at 10.0 (NOT drop to 5.0 by double-inversion!)
+        assert [r[2] for r in _snapshot_stat(recorder, "sensor.crash_win")] == [10.0]
+        assert load_backup(ws._backup_dir(hass), crash_rec.backup_id).entries[0].undone is True
+        assert load_backup(ws._backup_dir(hass), crash_rec.backup_id).status == BACKUP_STATUS_REVERTED
+
+        # 6. `in_progress` crash window where DB is at an UNKNOWN sum (neither pre nor target) -> MUST abort!
+        _seed_stat(
+            recorder,
+            statistic_id="sensor.crash_ambig",
+            unit="kWh",
+            unit_class="energy",
+            rows=[(t0, 77.0, 77.0)],
+        )
+        crash_ambig_rec = create_backup(
+            ws._backup_dir(hass),
+            module="spike_cleaner",
+            strategy="crash_ambig",
+            update_state=False,
+            status=BACKUP_STATUS_APPLIED,
+            entries=[
+                BackupEntry(
+                    statistic_id="sensor.crash_ambig",
+                    table=TABLE_STATISTICS,
+                    unit_of_measurement="kWh",
+                    start_ts=t0.timestamp(),
+                    old_state=None,
+                    new_state=None,
+                    old_sum=10.0,
+                    applied_adjustment=5.0,
+                    state_updated=False,
+                    action="adjust",
+                    undone=False,
+                    undo_state="in_progress",
+                    pre_undo_sum=15.0,
+                    target_undo_sum=10.0,
+                )
+            ],
+        )
+        c6 = _FakeConn()
+        asyncio.run(
+            _unwrap(ws.ws_backup_undo)(
+                hass, c6, {"id": 6, "backup_id": crash_ambig_rec.backup_id, "dry_run": False}
+            )
+        )
+        assert c6.error is not None and c6.error[0] == "ambiguous_undo"
+        assert [r[2] for r in _snapshot_stat(recorder, "sensor.crash_ambig")] == [77.0]
+    finally:
+        _exit_patches(patches)
+        recorder.dispose()
