@@ -61,6 +61,7 @@ def _unwrap(fn):
 def _run_with_real_recorder(tmp_path: Path, body):
     from homeassistant import loader
     from homeassistant.components.recorder import get_instance
+    from homeassistant.config_entries import ConfigEntries
     from homeassistant.core import HomeAssistant
     from homeassistant.helpers.recorder import async_initialize_recorder
     from homeassistant.setup import async_setup_component
@@ -71,6 +72,7 @@ def _run_with_real_recorder(tmp_path: Path, body):
         hass.config.currency = "EUR"
         await hass.config.async_set_time_zone("UTC")
         hass.data[DOMAIN] = {}
+        hass.config_entries = ConfigEntries(hass, {})
         loader.async_setup(hass)
         async_initialize_recorder(hass)
         db_url = f"sqlite:///{tmp_path / 'home-assistant_v2.db'}"
