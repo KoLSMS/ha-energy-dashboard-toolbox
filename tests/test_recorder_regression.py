@@ -1153,3 +1153,189 @@ def test_short_term_shift_state_preservation_and_backup_pending_guard(tmp_path: 
     finally:
         _exit_patches(patches)
         recorder.dispose()
+
+
+def test_null_missing_conflicts_reinsert_recovery_and_zero_native_fixed_cost(tmp_path: Path) -> None:
+    from custom_components.energy_dashboard_toolbox.core.backup import update_backup_status
+    from custom_components.energy_dashboard_toolbox.core.recorder_io import (
+        async_shift_sums_only,
+    )
+    from custom_components.energy_dashboard_toolbox.modules.device_costs.calculator import (
+        compute_device_costs,
+    )
+    from homeassistant.components.recorder.db_schema import Statistics
+
+    recorder = _FakeRecorder(tmp_path / "ha.db")
+    hass = _FakeHass(tmp_path, recorder)
+    patches = _make_recorder_patches(recorder)
+    _enter_patches(patches)
+    try:
+        t0 = datetime(2026, 12, 1, 0, 0, tzinfo=timezone.utc)
+        catchup_dt = t0 + timedelta(hours=3)
+        _seed_stat(
+            recorder,
+            statistic_id="sensor.gap_null",
+            unit="kWh",
+            unit_class="energy",
+            rows=[
+                (t0, 0.0, 0.0),
+                (catchup_dt, 10.0, 10.0),  # 2 missing hours -> 4.0? no, ~3.33 / 6.67 kWh
+            ],
+        )
+        before_gap = _snapshot_stat(recorder, "sensor.gap_null")
+        gap_conn = _FakeConn()
+        asyncio.run(
+            _unwrap(ws.ws_data_repair_gaps_apply)(
+                hass,
+                gap_conn,
+                {
+                    "id": 1,
+                    "statistic_id": "sensor.gap_null",
+                    "catchup_timestamps": [catchup_dt.timestamp()],
+                    "min_missing_hours": 2,
+                },
+            )
+        )
+        assert gap_conn.error is None
+        gap_bid = gap_conn.result["backup_id"]
+
+        # 1. Change first inserted row to NULL -> MUST be detected as conflict!
+        with recorder.get_session() as session:
+            row1 = (
+                session.query(Statistics)
+                .filter(Statistics.start_ts == (t0 + timedelta(hours=1)).timestamp())
+                .one()
+            )
+            row1.sum = None
+            session.commit()
+        after_null = _snapshot_stat(recorder, "sensor.gap_null")
+
+        dry_conn = _FakeConn()
+        asyncio.run(
+            _unwrap(ws.ws_backup_undo)(
+                hass, dry_conn, {"id": 2, "backup_id": gap_bid, "dry_run": True}
+            )
+        )
+        assert dry_conn.result["conflicts"] == 1
+        assert dry_conn.result["conflict_details"][0]["reason"] == "sum_mismatch"
+        assert dry_conn.result["conflict_details"][0]["actual_sum"] is None
+
+        abort_conn = _FakeConn()
+        asyncio.run(
+            _unwrap(ws.ws_backup_undo)(
+                hass, abort_conn, {"id": 3, "backup_id": gap_bid, "dry_run": False}
+            )
+        )
+        assert abort_conn.error is not None
+        assert abort_conn.error[0] == "conflict"
+        assert _snapshot_stat(recorder, "sensor.gap_null") == after_null
+
+        # 2. Force undo deletes both inserted rows cleanly
+        force_conn = _FakeConn()
+        asyncio.run(
+            _unwrap(ws.ws_backup_undo)(
+                hass, force_conn, {"id": 4, "backup_id": gap_bid, "dry_run": False, "force": True}
+            )
+        )
+        assert force_conn.error is None
+        assert _snapshot_stat(recorder, "sensor.gap_null") == before_gap
+
+        # 3. Missing overwritten row MUST be detected as missing_row conflict & re-inserted on force=True
+        _seed_stat(
+            recorder,
+            statistic_id="sensor.old_rec",
+            unit="kWh",
+            unit_class="energy",
+            rows=[(t0, 0.0, 0.0), (t0 + timedelta(hours=1), 5.0, 5.0)],
+        )
+        _seed_stat(
+            recorder,
+            statistic_id="sensor.new_rec",
+            unit="kWh",
+            unit_class="energy",
+            rows=[
+                (t0 + timedelta(hours=2), 0.0, 0.0),
+                (t0 + timedelta(hours=3), 1.0, 1.0),
+                (t0 + timedelta(hours=4), 2.0, 2.0),
+            ],
+        )
+        before_new_rec = _snapshot_stat(recorder, "sensor.new_rec")
+        mr_conn = _FakeConn()
+        asyncio.run(
+            _unwrap(ws.ws_meter_replace_execute)(
+                hass,
+                mr_conn,
+                {"id": 5, "old_statistic_id": "sensor.old_rec", "new_statistic_id": "sensor.new_rec"},
+            )
+        )
+        assert mr_conn.error is None
+        mr_bid = mr_conn.result["backup_id"]
+
+        # Simulate stale `failed` flag on a genuinely committed merge + delete one overwritten row
+        update_backup_status(ws._backup_dir(hass), mr_bid, BACKUP_STATUS_FAILED, error="stale race")
+        with recorder.get_session() as session:
+            session.query(Statistics).filter(
+                Statistics.start_ts == (t0 + timedelta(hours=3)).timestamp()
+            ).delete(synchronize_session=False)
+            session.commit()
+
+        mr_dry = _FakeConn()
+        asyncio.run(
+            _unwrap(ws.ws_backup_undo)(
+                hass, mr_dry, {"id": 6, "backup_id": mr_bid, "dry_run": False, "force": True}
+            )
+        )
+        assert mr_dry.error is None
+        assert _snapshot_stat(recorder, "sensor.new_rec") == before_new_rec
+
+        # 4. Concurrent unbacked row is NOT shifted when explicit target_timestamps are passed
+        _seed_stat(
+            recorder,
+            statistic_id="sensor.shift_guard",
+            unit="EUR",
+            unit_class=None,
+            rows=[
+                (t0, 1.0, 1.0),
+                (t0 + timedelta(hours=1), 2.0, 2.0),  # simulating unbacked concurrent row
+            ],
+        )
+        asyncio.run(
+            async_shift_sums_only(
+                hass,
+                statistic_id="sensor.shift_guard",
+                adjustment=5.0,
+                target_timestamps=[t0.timestamp()],
+                table=TABLE_STATISTICS,
+            )
+        )
+        sg = _snapshot_stat(recorder, "sensor.shift_guard")
+        assert [(r[1], r[2]) for r in sg] == [(1.0, 6.0), (2.0, 2.0)]
+
+        # 5. Explicit 0.00 EUR `recorded` native fixed_cost MUST NOT be replaced by toolbox_config!
+        zero_info = {"amount": 0.0, "mode": "recorded", "recorded_amount": 0.0, "estimated_amount": 0.0}
+        assert ws._select_base_fee(
+            recorded_bf=0.0, native_bf_info=zero_info, estimated_bf=14.0
+        ) == (0.0, "ha_native", "recorded", True)
+
+        dc_zero = compute_device_costs(
+            grid_deltas_kwh={t0.timestamp(): 10.0},
+            device_deltas_kwh={},
+            price_periods=[],
+            flat_price=0.30,
+            base_fee_configs=[
+                {
+                    "energy_type": "electricity",
+                    "periods": [{"start": "2026-01-01", "end": None, "fee": 14.0, "billing_cycle": "monthly"}],
+                }
+            ],
+            to_local=lambda dt: dt,
+            native_fixed_cost_amount=0.0,
+            native_fixed_cost_mode="recorded",
+        )
+        assert dc_zero["base_fee_source"] == "ha_native"
+        assert dc_zero["native_fixed_cost_mode"] == "recorded"
+        assert dc_zero["base_fee_cost"] == 0.0
+        assert dc_zero["native_fixed_cost_overlap"] is True
+    finally:
+        _exit_patches(patches)
+        recorder.dispose()

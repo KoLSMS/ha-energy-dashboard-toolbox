@@ -1,0 +1,262 @@
+"""End-to-end tests against a real Home Assistant Recorder thread & SQLite DB."""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+from unittest.mock import patch
+
+from custom_components.energy_dashboard_toolbox import websocket_api as ws
+from custom_components.energy_dashboard_toolbox.const import (
+    CONF_BACKUP_RETENTION_COUNT,
+    CONF_BACKUP_RETENTION_DAYS,
+    DOMAIN,
+    TABLE_STATISTICS,
+)
+from custom_components.energy_dashboard_toolbox.core.backup import (
+    create_backup,
+    load_backup,
+)
+from custom_components.energy_dashboard_toolbox.core.models import (
+    BACKUP_STATUS_APPLIED,
+    BACKUP_STATUS_REVERTED,
+)
+from custom_components.energy_dashboard_toolbox.core.recorder_io import (
+    async_load_statistics_series,
+    async_verify_statistic_rows,
+    build_statistic_metadata,
+)
+from custom_components.energy_dashboard_toolbox.modules.base_fee.fee_calculator import (
+    FeePeriod,
+    async_backfill_base_fee,
+)
+from custom_components.energy_dashboard_toolbox.modules.cost_backfill.calculator import (
+    async_backfill_historic_costs,
+)
+from custom_components.energy_dashboard_toolbox.modules.cost_backfill.periods import (
+    PricePeriod,
+)
+
+
+class _Conn:
+    def __init__(self) -> None:
+        self.result: Any = None
+        self.error: tuple[str, str] | None = None
+
+    def send_result(self, _msg_id: int, payload: Any) -> None:
+        self.result = payload
+
+    def send_error(self, _msg_id: int, code: str, message: str) -> None:
+        self.error = (code, message)
+
+
+def _unwrap(fn):
+    while hasattr(fn, "__wrapped__"):
+        fn = fn.__wrapped__
+    return fn
+
+
+def _run_with_real_recorder(tmp_path: Path, body):
+    from homeassistant.components.recorder import Recorder, get_instance
+    from homeassistant.components.recorder.const import DATA_INSTANCE
+    from homeassistant.core import HomeAssistant
+    from homeassistant.helpers.recorder import DATA_RECORDER, RecorderData
+    from homeassistant.util import dt as dt_util
+
+    async def _runner():
+        hass = HomeAssistant(str(tmp_path))
+        hass.config.currency = "EUR"
+        hass.config.set_time_zone("UTC")
+        hass.data[DOMAIN] = {}
+        db_url = f"sqlite:///{tmp_path / 'home-assistant_v2.db'}"
+        hass.data[DATA_RECORDER] = RecorderData()
+        recorder = Recorder(
+            hass,
+            auto_purge=False,
+            auto_repack=False,
+            keep_days=10,
+            commit_interval=1,
+            uri=db_url,
+            db_max_retries=10,
+            db_retry_wait=0.1,
+            entity_filter=lambda _eid: True,
+            exclude_event_types=set(),
+        )
+        hass.data[DATA_INSTANCE] = recorder
+        recorder.async_initialize()
+        recorder.start()
+        connected = await recorder.async_db_connected
+        assert connected is True
+        try:
+            await body(hass, get_instance(hass), dt_util)
+        finally:
+            await recorder.async_block_till_done()
+            await hass.async_stop()
+
+    asyncio.run(_runner())
+
+
+def test_real_ha_recorder_backfills_merge_gap_and_undo(tmp_path: Path) -> None:
+    from homeassistant.components.recorder.models import StatisticData
+    from homeassistant.components.recorder.statistics import async_import_statistics
+
+    async def _body(hass, recorder, _dt_util):
+        with patch.object(
+            ws,
+            "_current_options",
+            return_value={
+                CONF_BACKUP_RETENTION_COUNT: 50,
+                CONF_BACKUP_RETENTION_DAYS: 365,
+            },
+        ):
+            t0 = datetime(2026, 12, 1, 0, 0, tzinfo=timezone.utc)
+
+            # Seed real energy source (4 hours) via HA's real Recorder queue
+            src_meta = build_statistic_metadata(
+                statistic_id="sensor.real_grid",
+                unit_of_measurement="kWh",
+                existing_meta={"source": "recorder", "unit_class": "energy", "mean_type": 0},
+            )
+            async_import_statistics(
+                hass,
+                src_meta,
+                [
+                    StatisticData(start=t0 + timedelta(hours=i), state=float(v), sum=float(v))
+                    for i, v in enumerate([0, 1, 3, 6, 10])
+                ],
+            )
+            ok, mm, _ = await async_verify_statistic_rows(
+                hass,
+                statistic_id="sensor.real_grid",
+                expected_rows=[
+                    ((t0 + timedelta(hours=i)).timestamp(), float(v), float(v))
+                    for i, v in enumerate([0, 1, 3, 6, 10])
+                ],
+            )
+            assert ok, mm
+
+            # 1. Real 24h base fee backfill + readback verification + exact Undo
+            bf_res = await async_backfill_base_fee(
+                hass,
+                cost_statistic="sensor.real_base_fee_cost",
+                start=t0,
+                cutoff=t0 + timedelta(hours=24),
+                periods=[FeePeriod(start=date(2026, 12, 1), end=None, monthly_fee=15.0)],
+                dry_run=False,
+            )
+            assert len(bf_res.backup_entries) == 24
+            bf_rec = create_backup(
+                ws._backup_dir(hass),
+                module="base_fee",
+                strategy="base_fee_backfill",
+                update_state=True,
+                entries=bf_res.backup_entries,
+                status=BACKUP_STATUS_APPLIED,
+            )
+            u_bf = _Conn()
+            await _unwrap(ws.ws_backup_undo)(
+                hass, u_bf, {"id": 1, "backup_id": bf_rec.backup_id, "dry_run": False}
+            )
+            assert u_bf.error is None
+            assert u_bf.result["deleted_rows"] == 24
+            assert load_backup(ws._backup_dir(hass), bf_rec.backup_id).status == BACKUP_STATUS_REVERTED
+
+            # 2. Real 4h historic cost backfill + readback verification + exact Undo
+            cb_res = await async_backfill_historic_costs(
+                hass,
+                source_statistic="sensor.real_grid",
+                cost_statistic="sensor.real_grid_cost",
+                periods=[PricePeriod(start=date(2026, 12, 1), end=None, price=0.30)],
+                cutoff=t0 + timedelta(hours=5),
+                start_bound=t0 + timedelta(hours=1),
+                dry_run=False,
+            )
+            assert len(cb_res.backup_entries) == 4
+            cb_rec = create_backup(
+                ws._backup_dir(hass),
+                module="cost_backfill",
+                strategy="cost_backfill",
+                update_state=True,
+                entries=cb_res.backup_entries,
+                status=BACKUP_STATUS_APPLIED,
+            )
+            u_cb = _Conn()
+            await _unwrap(ws.ws_backup_undo)(
+                hass, u_cb, {"id": 2, "backup_id": cb_rec.backup_id, "dry_run": False}
+            )
+            assert u_cb.error is None
+            assert u_cb.result["deleted_rows"] == 4
+
+            # 3. Real meter replacement (3 copied + 3 shifted = 6 rows) + exact Undo back to 0/1/2
+            old_meta = build_statistic_metadata(
+                statistic_id="sensor.real_old",
+                unit_of_measurement="kWh",
+                existing_meta={"source": "recorder", "unit_class": "energy", "mean_type": 0},
+            )
+            new_meta = build_statistic_metadata(
+                statistic_id="sensor.real_new",
+                unit_of_measurement="kWh",
+                existing_meta={"source": "recorder", "unit_class": "energy", "mean_type": 0},
+            )
+            async_import_statistics(
+                hass,
+                old_meta,
+                [
+                    StatisticData(start=t0 + timedelta(hours=i), state=float(v), sum=float(v))
+                    for i, v in enumerate([0, 5, 12])
+                ],
+            )
+            async_import_statistics(
+                hass,
+                new_meta,
+                [
+                    StatisticData(start=t0 + timedelta(hours=3 + i), state=float(v), sum=float(v))
+                    for i, v in enumerate([0, 1, 2])
+                ],
+            )
+            assert (
+                await async_verify_statistic_rows(
+                    hass,
+                    statistic_id="sensor.real_new",
+                    expected_rows=[
+                        ((t0 + timedelta(hours=3 + i)).timestamp(), float(v), float(v))
+                        for i, v in enumerate([0, 1, 2])
+                    ],
+                )
+            )[0]
+            assert (
+                await async_verify_statistic_rows(
+                    hass,
+                    statistic_id="sensor.real_old",
+                    expected_rows=[
+                        ((t0 + timedelta(hours=i)).timestamp(), float(v), float(v))
+                        for i, v in enumerate([0, 5, 12])
+                    ],
+                )
+            )[0]
+
+            mr_conn = _Conn()
+            await _unwrap(ws.ws_meter_replace_execute)(
+                hass,
+                mr_conn,
+                {"id": 3, "old_statistic_id": "sensor.real_old", "new_statistic_id": "sensor.real_new"},
+            )
+            assert mr_conn.error is None, mr_conn.error
+            merged = await async_load_statistics_series(
+                hass, ["sensor.real_new"], start_time=None, table=TABLE_STATISTICS
+            )
+            assert [p.sum for p in merged["sensor.real_new"].points] == [0.0, 5.0, 12.0, 12.0, 13.0, 14.0]
+
+            u_mr = _Conn()
+            await _unwrap(ws.ws_backup_undo)(
+                hass, u_mr, {"id": 4, "backup_id": mr_conn.result["backup_id"], "dry_run": False}
+            )
+            assert u_mr.error is None
+            reverted = await async_load_statistics_series(
+                hass, ["sensor.real_new"], start_time=None, table=TABLE_STATISTICS
+            )
+            assert [p.sum for p in reverted["sensor.real_new"].points] == [0.0, 1.0, 2.0]
+
+    _run_with_real_recorder(tmp_path, _body)

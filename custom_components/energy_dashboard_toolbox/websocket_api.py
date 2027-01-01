@@ -118,6 +118,8 @@ from .core.recorder_io import (
     async_load_statistics_series,
     async_restore_statistic_rows,
     async_update_statistic_state,
+    async_verify_rows_deleted,
+    async_verify_statistic_rows,
     async_wait_recorder_done,
     build_statistic_metadata,
 )
@@ -414,9 +416,10 @@ def _select_base_fee(
     Returns ``(amount, base_fee_source, native_fixed_cost_mode, overlap_warning)``.
     """
     native_amount = float(native_bf_info.get("amount") or 0.0)
-    native_mode = str(native_bf_info.get("mode") or "estimated")
+    native_mode = str(native_bf_info.get("mode") or "none")
     has_recorded = recorded_bf > 0
-    has_native = native_amount > 0
+    # Respect an explicit 0.00 EUR native HA fixed cost whenever mode indicates coverage.
+    has_native = native_mode in ("recorded", "partial", "estimated") or native_amount > 0
     has_toolbox = estimated_bf > 0
     if has_recorded:
         return recorded_bf, "recorded_sensor", None, has_native
@@ -1312,11 +1315,11 @@ async def ws_backup_undo(
         connection.send_error(msg["id"], "not_found", str(err))
         return
 
-    if record.status in (BACKUP_STATUS_PENDING, BACKUP_STATUS_FAILED):
+    if record.status == BACKUP_STATUS_PENDING:
         connection.send_error(
             msg["id"],
             "invalid_status",
-            f"Backup '{backup_id}' has status '{record.status}' and cannot be undone.",
+            f"Backup '{backup_id}' has status 'pending' and cannot be undone.",
         )
         return
 
@@ -1336,6 +1339,43 @@ async def ws_backup_undo(
         else:
             adjust_entries.append(entry)
 
+    def _vals_differ(expected: float | None, actual: float | None) -> bool:
+        if expected is None and actual is None:
+            return False
+        if expected is None or actual is None:
+            return True
+        return abs(float(actual) - float(expected)) > 1e-4
+
+    # Allow safe recovery of a `failed` backup ONLY when caller passes force=True
+    # AND matching rows from that backup are actually committed in SQLite.
+    if record.status == BACKUP_STATUS_FAILED:
+        found_committed = 0
+        for (stat_id, table), group in list(inserts_by_key.items()) + list(overwrites_by_key.items()):
+            cur_map = await async_load_statistic_rows_map(
+                hass,
+                statistic_id=stat_id,
+                start_timestamps=[e.start_ts for e in group],
+                table=table,
+            )
+            for e in group:
+                if e.start_ts not in cur_map:
+                    continue
+                cur_state, cur_sum = cur_map[e.start_ts]
+                if e.new_sum is not None and not _vals_differ(e.new_sum, cur_sum):
+                    found_committed += 1
+        if not (force and found_committed > 0):
+            connection.send_error(
+                msg["id"],
+                "invalid_status",
+                f"Backup '{backup_id}' has status 'failed' and cannot be undone."
+                if found_committed == 0
+                else (
+                    f"Backup '{backup_id}' is marked 'failed' but {found_committed} matching row(s) "
+                    "were committed in Recorder; pass force=true to safely recover."
+                ),
+            )
+            return
+
     conflict_details: list[dict[str, Any]] = []
     for (stat_id, table), group in list(inserts_by_key.items()) + list(overwrites_by_key.items()):
         timestamps = [e.start_ts for e in group]
@@ -1344,18 +1384,23 @@ async def ws_backup_undo(
         )
         for e in group:
             if e.start_ts not in cur_map:
+                conflict_details.append(
+                    {
+                        "statistic_id": stat_id,
+                        "table": table,
+                        "start_ts": e.start_ts,
+                        "action": e.action,
+                        "reason": "missing_row",
+                        "expected_sum": e.new_sum,
+                        "actual_sum": None,
+                        "expected_state": e.new_state,
+                        "actual_state": None,
+                    }
+                )
                 continue
             cur_state, cur_sum = cur_map[e.start_ts]
-            sum_mismatch = (
-                e.new_sum is not None
-                and cur_sum is not None
-                and abs(cur_sum - e.new_sum) > 1e-4
-            )
-            state_mismatch = (
-                e.new_state is not None
-                and cur_state is not None
-                and abs(cur_state - e.new_state) > 1e-4
-            )
+            sum_mismatch = _vals_differ(e.new_sum, cur_sum) if e.new_sum is not None else False
+            state_mismatch = _vals_differ(e.new_state, cur_state) if e.new_state is not None else False
             if sum_mismatch or state_mismatch:
                 conflict_details.append(
                     {
@@ -1363,6 +1408,7 @@ async def ws_backup_undo(
                         "table": table,
                         "start_ts": e.start_ts,
                         "action": e.action,
+                        "reason": "sum_mismatch" if sum_mismatch else "state_mismatch",
                         "expected_sum": e.new_sum,
                         "actual_sum": cur_sum,
                         "expected_state": e.new_state,
@@ -1395,12 +1441,12 @@ async def ws_backup_undo(
         connection.send_error(
             msg["id"],
             "conflict",
-            f"Undo aborted: {len(conflict_details)} row(s) changed after backup '{backup_id}'. "
+            f"Undo aborted: {len(conflict_details)} row(s) changed or missing after backup '{backup_id}'. "
             "Review conflicts or pass force=true to override.",
         )
         return
 
-    # Phase 2: Execute exact deletes / restores / adjustments.
+    # Phase 2: Execute exact deletes / restores (inserting missing overwrite rows) / adjustments.
     deleted_rows = 0
     restored_rows = 0
     for (stat_id, table), group in inserts_by_key.items():
@@ -1437,6 +1483,38 @@ async def ws_backup_undo(
 
     if adjust_entries:
         await async_wait_recorder_done(hass)
+
+    # Phase 3: Verify undo actually committed in SQLite before marking `reverted`.
+    for (stat_id, table), group in inserts_by_key.items():
+        ok, remaining = await async_verify_rows_deleted(
+            hass,
+            statistic_id=stat_id,
+            start_timestamps=[e.start_ts for e in group],
+            table=table,
+        )
+        if not ok:
+            connection.send_error(
+                msg["id"],
+                "undo_verify_failed",
+                f"Undo verification failed: {len(remaining)} inserted row(s) still present in {stat_id} ({table}).",
+            )
+            return
+
+    for (stat_id, table), group in overwrites_by_key.items():
+        expected = [(e.start_ts, e.old_state, e.old_sum) for e in group]
+        ok, mismatches, _ = await async_verify_statistic_rows(
+            hass,
+            statistic_id=stat_id,
+            expected_rows=expected,
+            table=table,
+        )
+        if not ok:
+            connection.send_error(
+                msg["id"],
+                "undo_verify_failed",
+                f"Undo verification failed: {len(mismatches)} restored row(s) mismatch in {stat_id} ({table}).",
+            )
+            return
 
     await hass.async_add_executor_job(mark_backup_reverted, backup_dir, backup_id)
     connection.send_result(
@@ -3111,27 +3189,43 @@ async def ws_meter_replace_execute(
         connection.send_error(msg["id"], "backup_failed", f"Could not persist backup: {err}")
         return
 
+    expected_merge_rows = [
+        (e.start_ts, e.new_state, e.new_sum) for e in backup_entries
+    ]
+    import_dispatched = False
     try:
         if is_external:
             async_add_external_statistics(hass, metadata, stat_rows)
         else:
             async_import_statistics(hass, metadata, stat_rows)
-        await async_wait_recorder_done(hass)
-        verify_map = await async_load_statistic_rows_map(
+        import_dispatched = True
+        ok, mismatches, _matched = await async_verify_statistic_rows(
             hass,
             statistic_id=new_id,
-            start_timestamps=write_timestamps,
+            expected_rows=expected_merge_rows,
             table=TABLE_STATISTICS,
         )
-        if write_timestamps and len(verify_map) < len(write_timestamps):
+        if not ok:
             raise HomeAssistantError(
-                f"Recorder verification failed: expected {len(write_timestamps)} rows, found {len(verify_map)}."
+                f"Recorder verification failed: {len(mismatches)} mismatch(es) in {new_id}."
             )
     except (HomeAssistantError, ValueError, TypeError) as err:
         err_msg = str(err)
+        final_status = BACKUP_STATUS_FAILED
+        if import_dispatched:
+            _ok2, _mm2, matched2 = await async_verify_statistic_rows(
+                hass,
+                statistic_id=new_id,
+                expected_rows=expected_merge_rows,
+                table=TABLE_STATISTICS,
+                timeout=1.0,
+            )
+            if matched2 > 0:
+                # Rows actually committed despite verification error: keep recoverable via Undo!
+                final_status = BACKUP_STATUS_APPLIED
         await hass.async_add_executor_job(
             lambda: update_backup_status(
-                backup_dir, record.backup_id, BACKUP_STATUS_FAILED, error=err_msg
+                backup_dir, record.backup_id, final_status, error=err_msg
             )
         )
         connection.send_error(msg["id"], "merge_failed", str(err))
@@ -5249,27 +5343,44 @@ async def ws_data_repair_gaps_apply(
         connection.send_error(msg["id"], "backup_failed", f"Could not persist backup: {err}")
         return
 
+    expected_gap_rows = [
+        (e.start_ts, e.new_state, e.new_sum) for e in backup_entries
+    ]
+    import_dispatched = False
     try:
         if is_external:
             async_add_external_statistics(hass, metadata, stat_rows)
         else:
             async_import_statistics(hass, metadata, stat_rows)
-        await async_wait_recorder_done(hass)
-        verify_map = await async_load_statistic_rows_map(
+        import_dispatched = True
+        ok, mismatches, _matched = await async_verify_statistic_rows(
             hass,
             statistic_id=sid,
-            start_timestamps=write_timestamps,
+            expected_rows=expected_gap_rows,
             table=TABLE_STATISTICS,
+            check_state=False,
         )
-        if write_timestamps and len(verify_map) < len(write_timestamps):
+        if not ok:
             raise HomeAssistantError(
-                f"Recorder verification failed: expected {len(write_timestamps)} rows, found {len(verify_map)}."
+                f"Recorder verification failed: {len(mismatches)} mismatch(es) in {sid}."
             )
     except (HomeAssistantError, ValueError, TypeError) as err:
         err_msg = str(err)
+        final_status = BACKUP_STATUS_FAILED
+        if import_dispatched:
+            _ok2, _mm2, matched2 = await async_verify_statistic_rows(
+                hass,
+                statistic_id=sid,
+                expected_rows=expected_gap_rows,
+                table=TABLE_STATISTICS,
+                timeout=1.0,
+                check_state=False,
+            )
+            if matched2 > 0:
+                final_status = BACKUP_STATUS_APPLIED
         await hass.async_add_executor_job(
             lambda: update_backup_status(
-                backup_dir, record.backup_id, BACKUP_STATUS_FAILED, error=err_msg
+                backup_dir, record.backup_id, final_status, error=err_msg
             )
         )
         connection.send_error(msg["id"], "gap_smooth_failed", str(err))

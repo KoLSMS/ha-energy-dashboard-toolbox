@@ -27,6 +27,7 @@ from ...core.recorder_io import (
     async_load_rows_from_ts,
     async_load_statistic_rows_map,
     async_shift_sums_only,
+    async_verify_statistic_rows,
     async_wait_recorder_done,
     build_statistic_metadata,
 )
@@ -455,37 +456,75 @@ async def async_backfill_base_fee(
     async_import_statistics(hass, cost_meta, statistics)
     await async_wait_recorder_done(hass)
 
-    # Shift ONLY `sum` on post-cutoff rows in BOTH tables (preserving `state`).
+    # Shift ONLY `sum` on the EXACT backed-up post-cutoff timestamps in BOTH tables
+    # (preserving `state`, never shifting concurrently added unbacked rows).
+    post_lt_expected = [
+        (ts, old_state, round(old_sum + result.adjustment, ROUND_DIGITS))
+        for ts, old_state, old_sum in post_lt_rows
+        if old_sum is not None
+    ]
+    post_st_expected = [
+        (ts, old_state, round(old_sum + result.adjustment, ROUND_DIGITS))
+        for ts, old_state, old_sum in post_st_rows
+        if old_sum is not None
+    ]
     if abs(result.adjustment) > 1e-9:
-        if post_lt_rows:
+        if post_lt_expected:
             await async_shift_sums_only(
                 hass,
                 statistic_id=cost_statistic,
-                start_ts=cutoff_bound.timestamp(),
                 adjustment=result.adjustment,
+                target_timestamps=[ts for ts, _, _ in post_lt_expected],
                 table=TABLE_STATISTICS,
             )
-        if post_st_rows:
+        if post_st_expected:
             await async_shift_sums_only(
                 hass,
                 statistic_id=cost_statistic,
-                start_ts=cutoff_bound.timestamp(),
                 adjustment=result.adjustment,
+                target_timestamps=[ts for ts, _, _ in post_st_expected],
                 table=TABLE_SHORT_TERM,
             )
 
-    # Verify committed rows exist in SQLite instead of trusting queue barrier alone.
-    verify_map = await async_load_statistic_rows_map(
-        hass,
-        statistic_id=cost_statistic,
-        start_timestamps=pre_timestamps,
-        table=TABLE_STATISTICS,
-    )
-    if pre_timestamps and len(verify_map) < len(pre_timestamps):
-        raise BaseFeeError(
-            f"Recorder verification failed: expected {len(pre_timestamps)} rows in {cost_statistic}, "
-            f"found {len(verify_map)}."
+    # Verify committed (state, sum) values in SQLite via polling readback.
+    pre_expected = [
+        (e.start_ts, e.new_state, e.new_sum)
+        for e in backup_entries
+        if e.table == TABLE_STATISTICS and e.start_ts < cutoff_bound.timestamp()
+    ]
+    if pre_expected:
+        ok, mismatches, _ = await async_verify_statistic_rows(
+            hass,
+            statistic_id=cost_statistic,
+            expected_rows=pre_expected,
+            table=TABLE_STATISTICS,
         )
+        if not ok:
+            raise BaseFeeError(
+                f"Recorder verification failed for {cost_statistic}: {len(mismatches)} mismatch(es)."
+            )
+    if post_lt_expected:
+        ok, mismatches, _ = await async_verify_statistic_rows(
+            hass,
+            statistic_id=cost_statistic,
+            expected_rows=post_lt_expected,
+            table=TABLE_STATISTICS,
+        )
+        if not ok:
+            raise BaseFeeError(
+                f"Recorder post-cutoff verification failed for {cost_statistic}: {len(mismatches)} mismatch(es)."
+            )
+    if post_st_expected:
+        ok, mismatches, _ = await async_verify_statistic_rows(
+            hass,
+            statistic_id=cost_statistic,
+            expected_rows=post_st_expected,
+            table=TABLE_SHORT_TERM,
+        )
+        if not ok:
+            raise BaseFeeError(
+                f"Recorder short-term verification failed for {cost_statistic}: {len(mismatches)} mismatch(es)."
+            )
 
     result.backup_entries = backup_entries
 

@@ -496,7 +496,11 @@ def compute_device_costs(
     )[:5]
 
     has_recorded_bf = recorded_base_fee_cost is not None and recorded_base_fee_cost > 0
-    has_native_bf = native_fixed_cost_amount is not None and float(native_fixed_cost_amount) > 0
+    # Respect an explicit 0.00 EUR native HA fixed cost when mode indicates active coverage.
+    has_native_bf = (
+        native_fixed_cost_mode in ("recorded", "partial", "estimated")
+        or (native_fixed_cost_amount is not None and float(native_fixed_cost_amount) > 0)
+    )
     est_toolbox_bf = (
         _estimate_base_fee_for_dates(min_day, max_day, base_fee_configs)
         if min_day and max_day
@@ -511,7 +515,7 @@ def compute_device_costs(
         effective_native_mode = None
         native_fixed_cost_overlap = has_native_bf
     elif has_native_bf:
-        base_fee_cost = float(native_fixed_cost_amount)
+        base_fee_cost = float(native_fixed_cost_amount or 0.0)
         base_fee_source = "ha_native"
         effective_native_mode = native_fixed_cost_mode or "estimated"
         native_fixed_cost_overlap = has_toolbox_bf

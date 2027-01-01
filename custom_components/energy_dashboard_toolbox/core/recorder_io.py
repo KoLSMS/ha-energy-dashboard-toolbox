@@ -231,12 +231,129 @@ def build_statistic_metadata(
 
 
 async def async_wait_recorder_done(hass: HomeAssistant) -> None:
-    """Wait until queued recorder writes complete."""
+    """Wait until queued recorder writes complete (including pending commits)."""
     instance = get_instance(hass)
     if hasattr(instance, "async_block_till_done"):
         await instance.async_block_till_done()
-    else:  # pragma: no cover
+    elif hasattr(instance, "block_till_done"):  # pragma: no cover
         await hass.async_add_executor_job(instance.block_till_done)
+
+
+def _values_match(actual: float | None, expected: float | None, tol: float = 1e-4) -> bool:
+    """Compare nullable floats strictly (NULL != number)."""
+    if expected is None and actual is None:
+        return True
+    if expected is None or actual is None:
+        return False
+    return abs(float(actual) - float(expected)) <= tol
+
+
+async def async_verify_statistic_rows(
+    hass: HomeAssistant,
+    *,
+    statistic_id: str,
+    expected_rows: list[tuple[float, float | None, float | None]],
+    table: str = TABLE_STATISTICS,
+    timeout: float = 15.0,
+    check_state: bool = True,
+    check_sum: bool = True,
+) -> tuple[bool, list[dict[str, Any]], int]:
+    """Wait and poll SQLite until all expected ``(start_ts, state, sum)`` values commit.
+
+    Returns ``(all_ok, mismatches, matched_count)``.
+    """
+    import asyncio
+    import time
+
+    if not expected_rows:
+        return True, [], 0
+
+    timestamps = [float(ts) for ts, _, _ in expected_rows]
+    deadline = time.monotonic() + max(0.2, float(timeout))
+    delay = 0.05
+    mismatches: list[dict[str, Any]] = []
+    matched = 0
+
+    while True:
+        await async_wait_recorder_done(hass)
+        cur_map = await async_load_statistic_rows_map(
+            hass,
+            statistic_id=statistic_id,
+            start_timestamps=timestamps,
+            table=table,
+        )
+        mismatches = []
+        matched = 0
+        for ts, exp_state, exp_sum in expected_rows:
+            fts = float(ts)
+            if fts not in cur_map:
+                mismatches.append(
+                    {
+                        "start_ts": fts,
+                        "reason": "missing_row",
+                        "expected_state": exp_state,
+                        "actual_state": None,
+                        "expected_sum": exp_sum,
+                        "actual_sum": None,
+                    }
+                )
+                continue
+            cur_state, cur_sum = cur_map[fts]
+            sum_ok = (not check_sum) or _values_match(cur_sum, exp_sum)
+            state_ok = (not check_state) or _values_match(cur_state, exp_state)
+            if sum_ok and state_ok:
+                matched += 1
+            else:
+                mismatches.append(
+                    {
+                        "start_ts": fts,
+                        "reason": "value_mismatch",
+                        "expected_state": exp_state,
+                        "actual_state": cur_state,
+                        "expected_sum": exp_sum,
+                        "actual_sum": cur_sum,
+                    }
+                )
+
+        if not mismatches:
+            return True, [], matched
+        if time.monotonic() >= deadline:
+            return False, mismatches, matched
+        await asyncio.sleep(delay)
+        delay = min(0.5, delay * 2.0)
+
+
+async def async_verify_rows_deleted(
+    hass: HomeAssistant,
+    *,
+    statistic_id: str,
+    start_timestamps: list[float],
+    table: str = TABLE_STATISTICS,
+    timeout: float = 5.0,
+) -> tuple[bool, list[float]]:
+    """Confirm deleted timestamps are no longer present in SQLite."""
+    import asyncio
+    import time
+
+    if not start_timestamps:
+        return True, []
+    deadline = time.monotonic() + max(0.1, float(timeout))
+    delay = 0.05
+    remaining: list[float] = []
+    while True:
+        cur_map = await async_load_statistic_rows_map(
+            hass,
+            statistic_id=statistic_id,
+            start_timestamps=start_timestamps,
+            table=table,
+        )
+        remaining = sorted(cur_map.keys())
+        if not remaining:
+            return True, []
+        if time.monotonic() >= deadline:
+            return False, remaining
+        await asyncio.sleep(delay)
+        delay = min(0.5, delay * 2.0)
 
 
 async def async_load_statistic_rows_map(
@@ -334,7 +451,7 @@ async def async_restore_statistic_rows(
     rows: list[tuple[float, float | None, float | None]],
     table: str = TABLE_STATISTICS,
 ) -> int:
-    """Restore exact ``(state, sum)`` values for existing statistic rows."""
+    """Restore exact ``(state, sum)`` values for rows (re-inserting if missing)."""
     if not rows:
         return 0
     instance = get_instance(hass)
@@ -352,11 +469,12 @@ async def async_restore_statistic_rows(
             metadata_id = int(meta[0])
             restored = 0
             for row_ts, old_state, old_sum in rows:
+                fts = float(row_ts)
                 updated = (
                     session.query(stat_model)
                     .filter(
                         stat_model.metadata_id == metadata_id,
-                        stat_model.start_ts == float(row_ts),
+                        stat_model.start_ts == fts,
                     )
                     .update(
                         {
@@ -366,7 +484,20 @@ async def async_restore_statistic_rows(
                         synchronize_session=False,
                     )
                 )
-                restored += int(updated or 0)
+                if updated:
+                    restored += int(updated)
+                else:
+                    # Re-insert overwritten row that was deleted externally so Undo restores exactly.
+                    session.add(
+                        stat_model(
+                            metadata_id=metadata_id,
+                            start_ts=fts,
+                            created_ts=fts,
+                            state=old_state,
+                            sum=old_sum,
+                        )
+                    )
+                    restored += 1
             return restored
 
     return await instance.async_add_executor_job(_restore)
@@ -448,15 +579,16 @@ async def async_shift_sums_only(
     hass: HomeAssistant,
     *,
     statistic_id: str,
-    start_ts: float,
     adjustment: float,
+    target_timestamps: list[float],
     table: str = TABLE_STATISTICS,
 ) -> int:
-    """Shift only the ``sum`` column for rows with ``start_ts >= start_ts`` (preserving ``state``)."""
-    if abs(adjustment) <= 1e-9:
+    """Shift only ``sum`` on the exact backed-up ``target_timestamps`` (preserving ``state``)."""
+    if abs(adjustment) <= 1e-9 or not target_timestamps:
         return 0
     instance = get_instance(hass)
     stat_model = _model_for_table(table)
+    ts_list = [float(ts) for ts in target_timestamps]
 
     def _update() -> int:
         with session_scope(hass=hass) as session:
@@ -467,19 +599,23 @@ async def async_shift_sums_only(
             )
             if meta is None:
                 return 0
-            rows = (
-                session.query(stat_model)
-                .filter(
-                    stat_model.metadata_id == int(meta[0]),
-                    stat_model.start_ts >= float(start_ts),
-                )
-                .all()
-            )
+            metadata_id = int(meta[0])
             updated = 0
-            for row in rows:
-                if row.sum is not None:
-                    row.sum = round(float(row.sum) + float(adjustment), 6)
-                    updated += 1
+            chunk_size = 500
+            for idx in range(0, len(ts_list), chunk_size):
+                chunk = ts_list[idx : idx + chunk_size]
+                rows = (
+                    session.query(stat_model)
+                    .filter(
+                        stat_model.metadata_id == metadata_id,
+                        stat_model.start_ts.in_(chunk),
+                    )
+                    .all()
+                )
+                for row in rows:
+                    if row.sum is not None:
+                        row.sum = round(float(row.sum) + float(adjustment), 6)
+                        updated += 1
             return updated
 
     return await instance.async_add_executor_job(_update)
