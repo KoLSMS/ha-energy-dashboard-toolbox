@@ -2413,6 +2413,9 @@ async def ws_cost_backfill_run(
                 start_bound = dt_util.as_utc(
                     dt_util.start_of_local_day(datetime(d_s.year, d_s.month, d_s.day))
                 )
+    except (CostBackfillError, IndexError, ValueError, KeyError, TypeError) as err:
+        connection.send_error(msg["id"], "cost_backfill_error", str(err))
+        return
 
     backup_dir = _backup_dir(hass)
     pending_backup_id: list[str] = []
