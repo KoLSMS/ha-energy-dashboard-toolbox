@@ -86,13 +86,13 @@ def _run_with_real_recorder(tmp_path: Path, body):
         hass.data[DATA_INSTANCE] = recorder
         recorder.async_initialize()
         recorder.start()
-        connected = await recorder.async_db_connected
+        connected = await asyncio.wait_for(recorder.async_db_connected, timeout=15.0)
         assert connected is True
+        await hass.async_start()
         try:
-            await body(hass, get_instance(hass), dt_util)
+            await asyncio.wait_for(body(hass, get_instance(hass), dt_util), timeout=45.0)
         finally:
-            await recorder.async_block_till_done()
-            await hass.async_stop()
+            await asyncio.wait_for(hass.async_stop(), timeout=15.0)
 
     asyncio.run(_runner())
 
