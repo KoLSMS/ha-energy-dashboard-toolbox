@@ -230,13 +230,21 @@ def build_statistic_metadata(
     return StatisticMetaData(**kwargs)
 
 
-async def async_wait_recorder_done(hass: HomeAssistant) -> None:
-    """Wait until queued recorder writes complete (including pending commits)."""
+async def async_wait_recorder_done(hass: HomeAssistant, *, timeout: float = 10.0) -> None:
+    """Wait until queued recorder writes complete (bounded so readback loops cannot hang)."""
+    import asyncio
+
     instance = get_instance(hass)
-    if hasattr(instance, "async_block_till_done"):
-        await instance.async_block_till_done()
-    elif hasattr(instance, "block_till_done"):  # pragma: no cover
-        await hass.async_add_executor_job(instance.block_till_done)
+    try:
+        if hasattr(instance, "async_block_till_done"):
+            await asyncio.wait_for(instance.async_block_till_done(), timeout=timeout)
+        elif hasattr(instance, "block_till_done"):  # pragma: no cover
+            await asyncio.wait_for(
+                hass.async_add_executor_job(instance.block_till_done),
+                timeout=timeout,
+            )
+    except TimeoutError:
+        _LOGGER.debug("Timed out waiting %.1fs for recorder barrier; continuing with readback", timeout)
 
 
 def _values_match(actual: float | None, expected: float | None, tol: float = 1e-4) -> bool:
@@ -275,7 +283,8 @@ async def async_verify_statistic_rows(
     matched = 0
 
     while True:
-        await async_wait_recorder_done(hass)
+        remaining_budget = max(0.2, deadline - time.monotonic())
+        await async_wait_recorder_done(hass, timeout=min(3.0, remaining_budget))
         cur_map = await async_load_statistic_rows_map(
             hass,
             statistic_id=statistic_id,

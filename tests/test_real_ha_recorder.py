@@ -59,9 +59,9 @@ def _unwrap(fn):
 
 
 def _run_with_real_recorder(tmp_path: Path, body):
-    from homeassistant.components.recorder import Recorder, get_instance
+    from homeassistant.components.recorder import get_instance
     from homeassistant.core import HomeAssistant
-    from homeassistant.helpers.recorder import DATA_INSTANCE, DATA_RECORDER, RecorderData
+    from homeassistant.setup import async_setup_component
     from homeassistant.util import dt as dt_util
 
     async def _runner():
@@ -70,27 +70,23 @@ def _run_with_real_recorder(tmp_path: Path, body):
         await hass.config.async_set_time_zone("UTC")
         hass.data[DOMAIN] = {}
         db_url = f"sqlite:///{tmp_path / 'home-assistant_v2.db'}"
-        hass.data[DATA_RECORDER] = RecorderData()
-        recorder = Recorder(
+        ok = await async_setup_component(
             hass,
-            auto_purge=False,
-            auto_repack=False,
-            keep_days=10,
-            commit_interval=1,
-            uri=db_url,
-            db_max_retries=10,
-            db_retry_wait=0.1,
-            entity_filter=lambda _eid: True,
-            exclude_event_types=set(),
+            "recorder",
+            {
+                "recorder": {
+                    "db_url": db_url,
+                    "commit_interval": 1,
+                    "auto_purge": False,
+                    "auto_repack": False,
+                }
+            },
         )
-        hass.data[DATA_INSTANCE] = recorder
-        recorder.async_initialize()
-        recorder.start()
-        connected = await asyncio.wait_for(recorder.async_db_connected, timeout=15.0)
-        assert connected is True
+        assert ok is True
         await hass.async_start()
+        recorder = get_instance(hass)
         try:
-            await asyncio.wait_for(body(hass, get_instance(hass), dt_util), timeout=45.0)
+            await asyncio.wait_for(body(hass, recorder, dt_util), timeout=45.0)
         finally:
             await asyncio.wait_for(hass.async_stop(), timeout=15.0)
 
