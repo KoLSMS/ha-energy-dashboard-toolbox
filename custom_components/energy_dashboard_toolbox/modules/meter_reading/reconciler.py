@@ -167,3 +167,79 @@ def plan_meter_reading_correction(
         latest_sum=float(latest.sum) if latest.sum is not None else None,
         adjustments=adjustments,
     )
+
+
+def compute_meter_drift(
+    *,
+    statistic_id: str,
+    unit: str | None,
+    points: list[StatPoint],
+    ref_value: float,
+    ref_ts: float,
+    reference_mode: str = REF_STATE,
+    threshold_pct: float = 2.0,
+) -> dict[str, Any]:
+    """Compare a stored physical meter reference reading against HA long-term statistics.
+
+    Returns baseline difference at the reference timestamp, delta accumulated in HA since
+    then, projected current physical meter reading, percentage drift, and alert flag.
+    """
+    if reference_mode not in REFERENCES:
+        raise ValueError(f"Unsupported reference mode: {reference_mode}")
+
+    valid = sorted(
+        [p for p in points if p.sum is not None or p.state is not None],
+        key=lambda p: p.start_ts,
+    )
+    if not valid:
+        raise ValueError("No long-term statistics found for this sensor.")
+
+    at_or_before = [p for p in valid if p.start_ts <= ref_ts]
+    ref_pt = at_or_before[-1] if at_or_before else valid[0]
+    latest_pt = valid[-1]
+
+    def _pick(pt: StatPoint, preferred: str) -> tuple[float, str]:
+        if preferred == REF_STATE and pt.state is not None:
+            return float(pt.state), REF_STATE
+        if preferred == REF_SUM and pt.sum is not None:
+            return float(pt.sum), REF_SUM
+        if pt.sum is not None:
+            return float(pt.sum), REF_SUM
+        if pt.state is not None:
+            return float(pt.state), REF_STATE
+        raise ValueError("No numeric state or sum value found.")
+
+    ref_ha_val, ref_used = _pick(ref_pt, reference_mode)
+    latest_ha_val, _ = _pick(latest_pt, ref_used)
+
+    baseline_diff = round(float(ref_value) - ref_ha_val, 4)
+    recorded_delta = round(latest_ha_val - ref_ha_val, 4)
+    projected_meter_now = round(float(ref_value) + recorded_delta, 4)
+
+    if abs(float(ref_value)) > 1e-9:
+        drift_pct: float | None = round((baseline_diff / abs(float(ref_value))) * 100.0, 2)
+    elif abs(baseline_diff) <= 1e-4:
+        drift_pct = 0.0
+    else:
+        drift_pct = None
+
+    thr = max(0.0, float(threshold_pct))
+    alert = bool(thr > 0.0 and drift_pct is not None and abs(drift_pct) >= thr)
+    return {
+        "statistic_id": statistic_id,
+        "unit": unit,
+        "ref_ts": ref_ts,
+        "ref_target_ts": ref_pt.start_ts,
+        "ref_value": round(float(ref_value), 4),
+        "ref_ha_value": round(ref_ha_val, 4),
+        "reference_used": ref_used,
+        "baseline_diff": baseline_diff,
+        "recorded_delta": recorded_delta,
+        "latest_ts": latest_pt.start_ts,
+        "latest_ha_value": round(latest_ha_val, 4),
+        "projected_meter_now": projected_meter_now,
+        "drift_pct": drift_pct,
+        "threshold_pct": thr,
+        "alert": alert,
+        "status": "alert" if alert else "ok",
+    }

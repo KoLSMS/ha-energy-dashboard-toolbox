@@ -43,6 +43,8 @@ from .const import (
     CONF_PERIOD_OFF_PEAK_PRICE,
     CONF_BILL_CHECKS,
     CONF_BILL_CHECK_ENTRIES,
+    CONF_METER_DRIFT_THRESHOLD_PCT,
+    CONF_METER_REFERENCES,
     CONF_SIM_TARIFFS,
     CONF_PERIOD_OFF_PEAK_START,
     CONF_PAYBACK_INVESTMENTS,
@@ -64,6 +66,7 @@ from .const import (
     DEFAULT_OUTLIER_ENABLED,
     DEFAULT_OUTLIER_MIN_ABS_DELTA,
     DEFAULT_OVERTRACKING_MIN_KWH,
+    DEFAULT_METER_DRIFT_THRESHOLD_PCT,
     DEFAULT_SHOW_SENSOR_IDS,
     DEFAULT_STALE_SCAN_DAYS,
     DEFAULT_STALE_SENSOR_HOURS,
@@ -161,6 +164,7 @@ from .modules.meter_reading.reconciler import (
     MODES,
     REF_STATE,
     REFERENCES,
+    compute_meter_drift,
     plan_meter_reading_correction,
 )
 from .modules.meter_replace.merger import plan_meter_merge, unit_family
@@ -280,6 +284,9 @@ def _current_options(hass: HomeAssistant) -> dict[str, Any]:
         CONF_EXCLUDED_STATISTICS: excluded,
         CONF_OVERTRACKING_MIN_KWH: float(
             opts.get(CONF_OVERTRACKING_MIN_KWH, DEFAULT_OVERTRACKING_MIN_KWH)
+        ),
+        CONF_METER_DRIFT_THRESHOLD_PCT: float(
+            opts.get(CONF_METER_DRIFT_THRESHOLD_PCT, DEFAULT_METER_DRIFT_THRESHOLD_PCT)
         ),
         CONF_STARTUP_REMINDER_ENABLED: bool(
             opts.get(CONF_STARTUP_REMINDER_ENABLED, DEFAULT_STARTUP_REMINDER_ENABLED)
@@ -502,6 +509,9 @@ def async_register_websocket_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_meter_replace_execute)
     websocket_api.async_register_command(hass, ws_meter_reading_preview)
     websocket_api.async_register_command(hass, ws_meter_reading_apply)
+    websocket_api.async_register_command(hass, ws_meter_ref_list)
+    websocket_api.async_register_command(hass, ws_meter_ref_save)
+    websocket_api.async_register_command(hass, ws_meter_ref_delete)
     websocket_api.async_register_command(hass, ws_overtracking_scan)
     websocket_api.async_register_command(hass, ws_overtracking_last_scan)
     websocket_api.async_register_command(hass, ws_overtracking_fix)
@@ -610,6 +620,11 @@ async def ws_overview(
                 ed_sources,
                 int(options.get(CONF_STALE_SENSOR_HOURS, DEFAULT_STALE_SENSOR_HOURS)),
             ),
+            "meter_drift_alerts": [
+                item
+                for item in await _compute_meter_drift_items(hass)
+                if item.get("alert")
+            ],
             "onboarding": {
                 "has_energy_sources": len(health.get("sources") or []) > 0,
                 "has_scan": scanned_at is not None,
@@ -1926,6 +1941,7 @@ async def ws_backup_undo(
         vol.Optional(CONF_OUTLIER_MIN_ABS_DELTA): vol.All(vol.Coerce(float), vol.Range(min=0.0, max=10000.0)),
         vol.Optional(CONF_EXCLUDED_STATISTICS): [str],
         vol.Optional(CONF_OVERTRACKING_MIN_KWH): vol.All(vol.Coerce(float), vol.Range(min=0.0, max=100.0)),
+        vol.Optional(CONF_METER_DRIFT_THRESHOLD_PCT): vol.All(vol.Coerce(float), vol.Range(min=0.0, max=100.0)),
         vol.Optional(CONF_STARTUP_REMINDER_ENABLED): bool,
         vol.Optional(CONF_MOOD_RED_THRESHOLD): vol.All(int, vol.Range(min=1, max=1000)),
         vol.Optional(CONF_SHOW_SENSOR_IDS): bool,
@@ -1957,6 +1973,7 @@ async def ws_settings_update(
         CONF_OUTLIER_MIN_ABS_DELTA,
         CONF_EXCLUDED_STATISTICS,
         CONF_OVERTRACKING_MIN_KWH,
+        CONF_METER_DRIFT_THRESHOLD_PCT,
         CONF_STARTUP_REMINDER_ENABLED,
         CONF_MOOD_RED_THRESHOLD,
         CONF_SHOW_SENSOR_IDS,
@@ -5064,6 +5081,191 @@ async def ws_meter_reading_preview(
         return
 
     connection.send_result(msg["id"], plan.summary_dict())
+
+
+async def _compute_meter_drift_items(hass: HomeAssistant) -> list[dict[str, Any]]:
+    """Evaluate drift for all saved physical meter reference readings."""
+    entry = _get_entry(hass)
+    if entry is None:
+        return []
+    opts = dict(entry.options)
+    raw_refs = [
+        dict(item)
+        for item in (opts.get(CONF_METER_REFERENCES) or [])
+        if isinstance(item, dict) and item.get("statistic_id")
+    ]
+    if not raw_refs:
+        return []
+    threshold_pct = float(
+        opts.get(CONF_METER_DRIFT_THRESHOLD_PCT, DEFAULT_METER_DRIFT_THRESHOLD_PCT)
+    )
+    stat_ids = sorted({str(r["statistic_id"]) for r in raw_refs})
+    series_map = await async_load_statistics_series(
+        hass, stat_ids, start_time=None, table=TABLE_STATISTICS
+    )
+    items: list[dict[str, Any]] = []
+    for ref in raw_refs:
+        sid = str(ref["statistic_id"])
+        ref_date = str(ref.get("ref_date") or "").strip()
+        ref_hour = int(ref.get("ref_hour", 12))
+        ref_mode = str(ref.get("reference_mode") or REF_STATE)
+        if ref_mode not in REFERENCES:
+            ref_mode = REF_STATE
+        try:
+            ref_value = float(ref["ref_value"])
+            ref_ts = _local_date_hour_to_ts(hass, ref_date, ref_hour)
+        except (KeyError, TypeError, ValueError):
+            continue
+        series = series_map.get(sid)
+        if not series:
+            items.append(
+                {
+                    "statistic_id": sid,
+                    "unit": None,
+                    "ref_date": ref_date,
+                    "ref_hour": ref_hour,
+                    "ref_value": round(ref_value, 4),
+                    "reference_mode": ref_mode,
+                    "threshold_pct": threshold_pct,
+                    "alert": False,
+                    "status": "missing_data",
+                    "drift_pct": None,
+                    "baseline_diff": None,
+                    "projected_meter_now": None,
+                }
+            )
+            continue
+        try:
+            res = compute_meter_drift(
+                statistic_id=sid,
+                unit=series.unit_of_measurement,
+                points=series.points,
+                ref_value=ref_value,
+                ref_ts=ref_ts,
+                reference_mode=ref_mode,
+                threshold_pct=threshold_pct,
+            )
+        except ValueError:
+            continue
+        res["ref_date"] = ref_date
+        res["ref_hour"] = ref_hour
+        items.append(res)
+    items.sort(
+        key=lambda x: (
+            not bool(x.get("alert")),
+            -abs(float(x.get("drift_pct") or 0.0)),
+            str(x.get("statistic_id") or ""),
+        )
+    )
+    return items
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/meter_ref_list",
+    }
+)
+@websocket_api.async_response
+async def ws_meter_ref_list(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """List saved meter reference readings with live drift metrics."""
+    opts = _current_options(hass)
+    items = await _compute_meter_drift_items(hass)
+    connection.send_result(
+        msg["id"],
+        {
+            "items": items,
+            "threshold_pct": float(
+                opts.get(CONF_METER_DRIFT_THRESHOLD_PCT, DEFAULT_METER_DRIFT_THRESHOLD_PCT)
+            ),
+        },
+    )
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/meter_ref_save",
+        vol.Required("statistic_id"): str,
+        vol.Required("ref_value"): vol.Coerce(float),
+        vol.Required("ref_date"): str,
+        vol.Optional("ref_hour", default=12): vol.All(vol.Coerce(int), vol.Range(min=0, max=23)),
+        vol.Optional("reference_mode", default=REF_STATE): vol.In(REFERENCES),
+    }
+)
+@websocket_api.async_response
+async def ws_meter_ref_save(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Save or update a physical meter reference reading for ongoing drift checks."""
+    entry = _get_entry(hass)
+    if entry is None:
+        connection.send_error(msg["id"], "not_found", "Config entry not found")
+        return
+    sid = str(msg["statistic_id"]).strip()
+    ref_date = str(msg["ref_date"]).strip()
+    ref_hour = int(msg["ref_hour"])
+    try:
+        _local_date_hour_to_ts(hass, ref_date, ref_hour)
+    except ValueError:
+        connection.send_error(msg["id"], "invalid_date", "Invalid date format (expected YYYY-MM-DD).")
+        return
+
+    new_ref = {
+        "statistic_id": sid,
+        "ref_value": round(float(msg["ref_value"]), 4),
+        "ref_date": ref_date,
+        "ref_hour": ref_hour,
+        "reference_mode": str(msg["reference_mode"]),
+    }
+    raw_refs = [
+        dict(item)
+        for item in (entry.options.get(CONF_METER_REFERENCES) or [])
+        if isinstance(item, dict) and str(item.get("statistic_id") or "") != sid
+    ]
+    raw_refs.append(new_ref)
+    new_opts = dict(entry.options)
+    new_opts[CONF_METER_REFERENCES] = raw_refs
+    hass.config_entries.async_update_entry(entry, options=new_opts)
+    items = await _compute_meter_drift_items(hass)
+    connection.send_result(msg["id"], {"saved": new_ref, "items": items})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/meter_ref_delete",
+        vol.Required("statistic_id"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_meter_ref_delete(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Remove a saved physical meter reference reading."""
+    entry = _get_entry(hass)
+    if entry is None:
+        connection.send_error(msg["id"], "not_found", "Config entry not found")
+        return
+    sid = str(msg["statistic_id"]).strip()
+    raw_refs = [
+        dict(item)
+        for item in (entry.options.get(CONF_METER_REFERENCES) or [])
+        if isinstance(item, dict) and str(item.get("statistic_id") or "") != sid
+    ]
+    new_opts = dict(entry.options)
+    new_opts[CONF_METER_REFERENCES] = raw_refs
+    hass.config_entries.async_update_entry(entry, options=new_opts)
+    items = await _compute_meter_drift_items(hass)
+    connection.send_result(msg["id"], {"deleted": sid, "items": items})
 
 
 @websocket_api.require_admin

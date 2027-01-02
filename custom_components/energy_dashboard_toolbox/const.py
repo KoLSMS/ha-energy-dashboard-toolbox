@@ -6,7 +6,7 @@ from typing import Final
 
 DOMAIN: Final = "energy_dashboard_toolbox"
 NAME: Final = "Energy Dashboard Toolbox"
-VERSION: Final = "2.0.0-beta.1"
+VERSION: Final = "2.0.0-beta.2"
 
 PANEL_URL_PATH: Final = "energy-toolbox"
 PANEL_TITLE: Final = "Energy Toolbox"
@@ -69,6 +69,7 @@ DEFAULT_DETECT_ZERO_DROPS: Final = True
 DEFAULT_OUTLIER_ENABLED: Final = True
 DEFAULT_OUTLIER_MIN_ABS_DELTA: Final = 1.0
 DEFAULT_OVERTRACKING_MIN_KWH: Final = 0.0
+DEFAULT_METER_DRIFT_THRESHOLD_PCT: Final = 2.0
 DEFAULT_STARTUP_REMINDER_ENABLED: Final = True
 DEFAULT_MOOD_RED_THRESHOLD: Final = 11
 DEFAULT_SHOW_SENSOR_IDS: Final = False
@@ -103,6 +104,8 @@ CONF_PERIOD_OFF_PEAK_END: Final = "off_peak_end"
 CONF_BASE_FEES: Final = "base_fees"
 CONF_BILL_CHECKS: Final = "bill_checks"
 CONF_BILL_CHECK_ENTRIES: Final = "bill_check_entries"
+CONF_METER_REFERENCES: Final = "meter_references"
+CONF_METER_DRIFT_THRESHOLD_PCT: Final = "meter_drift_threshold_pct"
 CONF_SIM_TARIFFS: Final = "sim_tariffs"
 CONF_PAYBACK_INVESTMENTS: Final = "payback_investments"
 CONF_PAYBACK_SCENARIOS: Final = "payback_scenarios"

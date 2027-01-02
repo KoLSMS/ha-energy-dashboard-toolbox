@@ -884,6 +884,103 @@ def test_base_fee_energy_sensor_gas_unit_and_heat() -> None:
     assert s_water.icon == "mdi:water"
 
 
+def test_compute_meter_drift_ok_alert_projected_and_edge_cases() -> None:
+    from custom_components.energy_dashboard_toolbox.core.models import StatPoint
+    from custom_components.energy_dashboard_toolbox.modules.meter_reading.reconciler import (
+        compute_meter_drift,
+    )
+
+    t0 = datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc).timestamp()
+    t1 = datetime(2026, 12, 15, 12, 0, tzinfo=timezone.utc).timestamp()
+    t2 = datetime(2027, 1, 1, 12, 0, tzinfo=timezone.utc).timestamp()
+    points = [
+        StatPoint(start_ts=t0, state=1000.0, sum=500.0),
+        StatPoint(start_ts=t1, state=1200.0, sum=700.0),
+        StatPoint(start_ts=t2, state=1500.0, sum=1000.0),
+    ]
+
+    # 1. Small drift (1.0 %) below default 2.0 % threshold -> ok
+    ok_res = compute_meter_drift(
+        statistic_id="sensor.grid_in",
+        unit="kWh",
+        points=points,
+        ref_value=1010.0,
+        ref_ts=t0,
+        reference_mode="state",
+        threshold_pct=2.0,
+    )
+    assert ok_res["status"] == "ok"
+    assert ok_res["alert"] is False
+    assert ok_res["baseline_diff"] == 10.0
+    assert ok_res["recorded_delta"] == 500.0
+    assert ok_res["projected_meter_now"] == 1510.0
+    assert abs(ok_res["drift_pct"] - 0.99) < 0.01
+
+    # 2. Large negative drift (-5.26 %) >= 2.0 % -> alert
+    alert_res = compute_meter_drift(
+        statistic_id="sensor.grid_in",
+        unit="kWh",
+        points=points,
+        ref_value=950.0,
+        ref_ts=t0,
+        reference_mode="state",
+        threshold_pct=2.0,
+    )
+    assert alert_res["status"] == "alert"
+    assert alert_res["alert"] is True
+    assert alert_res["baseline_diff"] == -50.0
+    assert alert_res["projected_meter_now"] == 1450.0
+    assert alert_res["drift_pct"] == -5.26
+
+    # 3. Threshold 0 disables alerts even for large drift
+    disabled = compute_meter_drift(
+        statistic_id="sensor.grid_in",
+        unit="kWh",
+        points=points,
+        ref_value=900.0,
+        ref_ts=t0,
+        threshold_pct=0.0,
+    )
+    assert disabled["alert"] is False
+    assert disabled["status"] == "ok"
+
+    # 4. Sum reference mode
+    sum_res = compute_meter_drift(
+        statistic_id="sensor.grid_in",
+        unit="kWh",
+        points=points,
+        ref_value=520.0,
+        ref_ts=t0,
+        reference_mode="sum",
+        threshold_pct=2.0,
+    )
+    assert sum_res["reference_used"] == "sum"
+    assert sum_res["baseline_diff"] == 20.0
+    assert sum_res["projected_meter_now"] == 1020.0
+    assert sum_res["alert"] is True
+
+    # 5. Zero reference value edge cases
+    zero_exact = compute_meter_drift(
+        statistic_id="sensor.zero",
+        unit="kWh",
+        points=[StatPoint(start_ts=t0, state=0.0, sum=0.0)],
+        ref_value=0.0,
+        ref_ts=t0,
+    )
+    assert zero_exact["drift_pct"] == 0.0
+    assert zero_exact["alert"] is False
+
+    zero_nonzero = compute_meter_drift(
+        statistic_id="sensor.zero",
+        unit="kWh",
+        points=[StatPoint(start_ts=t0, state=5.0, sum=5.0)],
+        ref_value=0.0,
+        ref_ts=t0,
+    )
+    assert zero_nonzero["drift_pct"] is None
+    assert zero_nonzero["alert"] is False
+
+
 def test_native_fixed_costs_estimation_and_no_double_counting() -> None:
     from custom_components.energy_dashboard_toolbox.modules.device_costs.calculator import (
         estimate_native_fixed_costs_for_dates,

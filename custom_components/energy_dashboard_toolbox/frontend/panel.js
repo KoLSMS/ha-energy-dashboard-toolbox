@@ -264,7 +264,7 @@ const STRINGS = {
     fbForumUrl: "https://community.home-assistant.io/t/custom-integration-energy-dashboard-toolbox-alpha-clean-statistics-fix-over-tracking-manage-base-fees/1040857",
     fbCloseBtn: "Close",
     tsTitle: "Tariff Simulator",
-    tsSubtitle: "Simulate an alternative tariff (flat or day/night HT/NT) on your real hourly Home Assistant usage — read-only, no data is changed.",
+    tsSubtitle: "Simulate an alternative tariff (flat or Time-of-Use peak / off-peak) on your real hourly Home Assistant usage — read-only, no data is changed.",
     tsRanges: {
       last_12_months: "Last 12 months",
       this_year: "This year",
@@ -273,10 +273,10 @@ const STRINGS = {
     },
     tsUnitPriceLabel: "Unit price ({cur}/{unit})",
     tsBaseFeeLabel: "Base fee ({cur}/month)",
-    tsHtNtToggle: "Day / Night tariff (HT/NT, optional)",
-    tsOffPeakPriceLabel: "Off-peak / NT price ({cur}/{unit})",
-    tsOffPeakStartLabel: "NT starts (hour)",
-    tsOffPeakEndLabel: "NT ends (hour)",
+    tsHtNtToggle: "Time-of-Use tariff (peak / off-peak, optional)",
+    tsOffPeakPriceLabel: "Off-peak price ({cur}/{unit})",
+    tsOffPeakStartLabel: "Off-peak starts (hour)",
+    tsOffPeakEndLabel: "Off-peak ends (hour)",
     tsCalcBtn: "Simulate tariff",
     tsCalculating: "Simulating...",
     tsKpiCurrent: "Current cost (HA)",
@@ -446,6 +446,7 @@ const STRINGS = {
     setExcludedNone: "none selected",
     setExcludedCount: "{n} excluded",
     setOtMin: "Report over-tracking from (kWh, 0 = all)",
+    setDriftPct: "Meter drift alert threshold (%, 0 = off)",
     setStartupRem: "Show restart reminder when a base fee is not linked yet",
     setMoodRed: "Turn hint icon red at (hints)",
     setShowIds: "Show technical sensor IDs below friendly names",
@@ -467,7 +468,7 @@ const STRINGS = {
     costPriceLabel: "Unit price",
     costEndLabel: "Valid until (empty = ongoing)",
     costPricePeriods: "Price periods",
-    costOffPeakToggle: "Off-peak tariff (HT/NT)",
+    costOffPeakToggle: "Time-of-Use tariff (peak / off-peak)",
     costOffPeakPrice: "Off-peak unit price",
     costOffPeakFrom: "From",
     costOffPeakUntil: "Until",
@@ -486,7 +487,7 @@ const STRINGS = {
     costApplySelected: "Apply selected (with backup)",
     costConfirmWrite: "Apply {n} selected month(s) ({diff} difference)? A statistics backup will be saved automatically first.",
     costWritten: "Updated {hours} hours ({diff} difference). Backup: {id}",
-    costHtNtBadge: "HT/NT",
+    costHtNtBadge: "ToU",
     costCopyFromFeeBtn: "Copy dates from base fee",
     feeCopyFromCostBtn: "Copy dates from price profile",
     costCopiedToast: "Copied {n} date period(s).",
@@ -785,7 +786,25 @@ const STRINGS = {
     mrdPreviewTarget: "Matched recorded hour: {ts}",
     mrdPreviewBoth: "Recorded at that hour — state: {st} · sum: {sm}",
     mrdNoDiffNote: "No adjustment needed — Home Assistant already matches this reading.",
-    mrdNote: "Only long-term statistics (sum) are adjusted; your live sensor state stays untouched. An automatic backup is created before every change.",
+    mrdNote: "Only long-term statistics (sum) are adjusted; your live sensor state stays untouched. An automatic backup is created before every change. Your calibrated utility meter reading is always authoritative for billing.",
+    mrdSaveRefBtn: "Save as reference",
+    mrdDriftTitle: "Drift & Calibration Check",
+    mrdDriftSub: "Save a physical meter reading above to track long-term drift against Home Assistant. Your calibrated utility meter is always authoritative. Alert threshold: {t} % (0 = off, configurable in Settings).",
+    mrdDriftEmpty: "No reference readings saved yet. Enter a meter reading above and click \"Save as reference\".",
+    mrdDriftColSensor: "Sensor",
+    mrdDriftColRef: "Reference reading",
+    mrdDriftColHa: "HA at date",
+    mrdDriftColDiff: "Drift",
+    mrdDriftColProjected: "Est. meter now",
+    mrdDriftColStatus: "Status",
+    mrdDriftStatusOk: "OK",
+    mrdDriftStatusAlert: "Drift alert",
+    mrdDriftStatusMissing: "No data",
+    mrdDriftSaved: "Reference reading saved for drift tracking.",
+    mrdDriftDeleted: "Reference reading removed.",
+    mrdDriftDeleteConfirm: "Remove saved reference reading for {name}?",
+    hintDriftOne: "1 sensor exceeds drift threshold →",
+    hintDriftMany: "{n} sensors exceed drift threshold →",
     mrdDone: "Adjusted {hours} hour(s) by {diff} {unit}. Backup: {id}",
     mrdGoBackups: "Open Backups & Undo →",
     mrdEnterValue: "Please enter a valid numeric meter reading.",
@@ -1201,6 +1220,7 @@ const STRINGS = {
     setExcludedNone: "keine ausgewählt",
     setExcludedCount: "{n} ausgeschlossen",
     setOtMin: "Mindestabweichung melden ab (kWh, 0 = alle)",
+    setDriftPct: "Zähler-Drift-Warnung ab (%, 0 = aus)",
     setStartupRem: "Beim Neustart erinnern, falls eine Grundgebühr nicht verknüpft ist",
     setMoodRed: "Rotes Symbol ab (Hinweise)",
     setShowIds: "Technische Sensor-IDs klein unter dem Klarnamen anzeigen",
@@ -1540,7 +1560,25 @@ const STRINGS = {
     mrdPreviewTarget: "Zugeordnete Stunde: {ts}",
     mrdPreviewBoth: "Zu diesem Zeitpunkt gespeichert — state: {st} · sum: {sm}",
     mrdNoDiffNote: "Keine Korrektur nötig – Home Assistant stimmt bereits mit dem Zählerstand überein.",
-    mrdNote: "Es werden ausschließlich die Langzeitstatistiken (sum) angepasst; der Live-Sensorwert bleibt unverändert. Vor jeder Änderung wird automatisch ein Backup angelegt.",
+    mrdNote: "Es werden ausschließlich die Langzeitstatistiken (sum) angepasst; der Live-Sensorwert bleibt unverändert. Vor jeder Änderung wird automatisch ein Backup angelegt. Maßgeblich für die Abrechnung ist immer der geeichte Zähler deines Energieversorgers.",
+    mrdSaveRefBtn: "Als Referenz speichern",
+    mrdDriftTitle: "Drift- & Kalibrierungs-Check",
+    mrdDriftSub: "Speichere oben einen abgelesenen Zählerstand, um langfristige Abweichungen gegenüber Home Assistant zu überwachen. Maßgeblich ist immer der geeichte Versorgerzähler. Warnschwelle: {t} % (0 = aus, einstellbar unter Einstellungen).",
+    mrdDriftEmpty: "Noch keine Referenz-Ablesungen gespeichert. Gib oben einen Zählerstand ein und klicke auf „Als Referenz speichern“.",
+    mrdDriftColSensor: "Sensor",
+    mrdDriftColRef: "Referenz-Ablesung",
+    mrdDriftColHa: "HA am Stichtag",
+    mrdDriftColDiff: "Abweichung",
+    mrdDriftColProjected: "Geschätzter Zähler heute",
+    mrdDriftColStatus: "Status",
+    mrdDriftStatusOk: "OK",
+    mrdDriftStatusAlert: "Drift-Warnung",
+    mrdDriftStatusMissing: "Keine Daten",
+    mrdDriftSaved: "Referenz-Ablesung für Drift-Check gespeichert.",
+    mrdDriftDeleted: "Referenz-Ablesung entfernt.",
+    mrdDriftDeleteConfirm: "Gespeicherte Referenz-Ablesung für {name} entfernen?",
+    hintDriftOne: "1 Sensor über Drift-Schwelle →",
+    hintDriftMany: "{n} Sensoren über Drift-Schwelle →",
     mrdDone: "{hours} Stunde(n) um {diff} {unit} korrigiert. Backup: {id}",
     mrdGoBackups: "Zu Backups & Undo →",
     mrdEnterValue: "Bitte einen gültigen Zählerstand eingeben.",
@@ -1585,6 +1623,9 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this._mrdPreview = null;
     this._mrdError = null;
     this._mrdDoneInfo = null;
+    this._mrdRefs = [];
+    this._mrdRefsLoaded = false;
+    this._mrdDriftThreshold = 2.0;
     this._showWhatsNew = false;
     this._showFeedback = false;
     this._showReport = false;
@@ -2081,6 +2122,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       outlier_min_abs_delta: Number(String(formEl.querySelector("#opt-out-min").value).replace(",", ".")),
       excluded_statistics,
       overtracking_min_kwh: Number(String(formEl.querySelector("#opt-ot-min").value).replace(",", ".")),
+      meter_drift_threshold_pct: Number(String(formEl.querySelector("#opt-drift-pct")?.value ?? 2).replace(",", ".")),
       startup_reminder_enabled: Boolean(formEl.querySelector("#opt-rem").checked),
       mood_red_threshold: 11,
       backup_retention_count: Number(formEl.querySelector("#opt-ret-count").value),
@@ -2111,6 +2153,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         outlier_min_abs_delta: 1.0,
         excluded_statistics: [],
         overtracking_min_kwh: 0,
+        meter_drift_threshold_pct: 2.0,
         startup_reminder_enabled: true,
         mood_red_threshold: 11,
         backup_retention_count: 25,
@@ -2164,7 +2207,10 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     if (tab === "spike_cleaner" && !this._scanLoaded) this._loadLastScan();
     if (tab === "overtracking" && !this._otLoaded) this._loadLastOvertracking();
     if (tab === "meter_replace" && !this._mrLoaded) this._loadMeterReplaceSources();
-    if (tab === "meter_reading" && !this._mrLoaded) this._loadMeterReplaceSources();
+    if (tab === "meter_reading") {
+      if (!this._mrLoaded) this._loadMeterReplaceSources();
+      this._loadMeterRefs();
+    }
     if (tab === "data_repair" || tab === "dr_gaps") { this._drMode = "gaps"; this._drError = null; this._drDoneMsg = null; if (!this._mrLoaded) this._loadMeterReplaceSources(); }
     if (tab === "dr_scale") { this._drMode = "scale"; this._drError = null; this._drDoneMsg = null; if (!this._mrLoaded) this._loadMeterReplaceSources(); }
     if (tab === "dr_shift") { this._drMode = "shift"; this._drError = null; this._drDoneMsg = null; if (!this._mrLoaded) this._loadMeterReplaceSources(); }
@@ -2887,6 +2933,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
 
             <div class="toolbar">
               <button class="btn primary" id="btn-mrd-preview" ${canPreview ? "" : "disabled"}>${this._esc(t.mrdPreviewBtn)}</button>
+              <button class="btn" id="btn-mrd-save-ref" type="button" ${canPreview ? "" : "disabled"}>${this._esc(t.mrdSaveRefBtn)}</button>
               ${p && Number(p.hours_count || 0) > 0 ? `<button class="btn danger" id="btn-mrd-apply" ${canApply ? "" : "disabled"}>${this._esc(t.mrdApplyBtn)}</button>` : ""}
             </div>
 
@@ -2919,7 +2966,119 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
             <p class="muted" style="margin:12px 0 0;font-size:12px">${this._esc(t.mrdNote)}</p>
           `}
       </div>
+
+      <div class="card" style="margin-top:16px">
+        <h3 style="margin-bottom:4px">${this._esc(t.mrdDriftTitle)}</h3>
+        <p class="muted" style="margin:0 0 12px;font-size:13px;max-width:780px">${this._esc(
+          t.mrdDriftSub.replace("{t}", Number(this._mrdDriftThreshold ?? 2).toLocaleString(lang, { maximumFractionDigits: 2 }))
+        )}</p>
+        ${!this._mrdRefs.length ? `<div class="muted" style="font-size:13px">${this._esc(t.mrdDriftEmpty)}</div>` : `
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>${this._esc(t.mrdDriftColSensor)}</th>
+                  <th class="num-col">${this._esc(t.mrdDriftColRef)}</th>
+                  <th class="num-col">${this._esc(t.mrdDriftColHa)}</th>
+                  <th class="num-col">${this._esc(t.mrdDriftColDiff)}</th>
+                  <th class="num-col">${this._esc(t.mrdDriftColProjected)}</th>
+                  <th>${this._esc(t.mrdDriftColStatus)}</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                ${this._mrdRefs.map((r) => {
+                  const pctStr = r.drift_pct !== null && r.drift_pct !== undefined
+                    ? `${Number(r.drift_pct) > 0 ? "+" : ""}${Number(r.drift_pct).toLocaleString(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} %`
+                    : "—";
+                  const badgeCls = r.status === "alert" ? "warn" : r.status === "missing_data" ? "muted-b" : "ok";
+                  const badgeTxt = r.status === "alert" ? t.mrdDriftStatusAlert : r.status === "missing_data" ? t.mrdDriftStatusMissing : t.mrdDriftStatusOk;
+                  return `
+                    <tr>
+                      <td>
+                        <div><strong>${this._esc(this._sensorName(r.statistic_id))}</strong></div>
+                        <div class="muted mono" style="font-size:11px">${this._esc(r.ref_date || "")} ${String(r.ref_hour ?? 0).padStart(2, "0")}:00</div>
+                      </td>
+                      <td class="mono num-col">${this._esc(fmtVal(r.ref_value, r.unit))}</td>
+                      <td class="mono num-col">${r.ref_ha_value !== undefined && r.ref_ha_value !== null ? this._esc(fmtVal(r.ref_ha_value, r.unit)) : "—"}</td>
+                      <td class="mono num-col">
+                        <div>${r.baseline_diff !== undefined && r.baseline_diff !== null ? this._esc(fmtSigned(r.baseline_diff, r.unit)) : "—"}</div>
+                        <div class="muted" style="font-size:11px">${this._esc(pctStr)}</div>
+                      </td>
+                      <td class="mono num-col">${r.projected_meter_now !== undefined && r.projected_meter_now !== null ? this._esc(fmtVal(r.projected_meter_now, r.unit)) : "—"}</td>
+                      <td><span class="badge ${badgeCls}">${this._esc(badgeTxt)}</span></td>
+                      <td class="num-col"><button class="btn" type="button" data-mrd-del-ref="${this._esc(r.statistic_id)}">${this._esc(t.deleteBtn)}</button></td>
+                    </tr>
+                  `;
+                }).join("")}
+              </tbody>
+            </table>
+          </div>
+        `}
+      </div>
     `;
+  }
+
+  async _loadMeterRefs() {
+    this._mrdRefsLoaded = true;
+    try {
+      const res = await this._hass.callWS({ type: "energy_dashboard_toolbox/meter_ref_list" });
+      this._mrdRefs = Array.isArray(res?.items) ? res.items : [];
+      if (res && res.threshold_pct !== undefined) {
+        this._mrdDriftThreshold = Number(res.threshold_pct);
+      }
+    } catch {
+      // ignore if unavailable
+    }
+    this._render();
+  }
+
+  async _saveMeterRef() {
+    const t = this._t();
+    if (!this._mrdSensorId || !this._mrdDate) return;
+    const rawVal = Number(String(this._mrdValue).replace(",", "."));
+    if (!Number.isFinite(rawVal)) {
+      this._showToast(t.mrdEnterValue, true);
+      return;
+    }
+    this._busy = true;
+    this._render();
+    try {
+      const res = await this._hass.callWS({
+        type: "energy_dashboard_toolbox/meter_ref_save",
+        statistic_id: this._mrdSensorId,
+        ref_value: rawVal,
+        ref_date: this._mrdDate,
+        ref_hour: Number(this._mrdHour || 12),
+        reference_mode: this._mrdRefMode || "state",
+      });
+      this._mrdRefs = Array.isArray(res?.items) ? res.items : this._mrdRefs;
+      this._showToast(t.mrdDriftSaved);
+      await this._loadOverview();
+    } catch (err) {
+      this._showToast(err.message || String(err), true);
+    } finally {
+      this._busy = false;
+      this._render();
+    }
+  }
+
+  async _deleteMeterRef(statId) {
+    const t = this._t();
+    const name = this._sensorName(statId);
+    if (!window.confirm(t.mrdDriftDeleteConfirm.replace("{name}", name))) return;
+    try {
+      const res = await this._hass.callWS({
+        type: "energy_dashboard_toolbox/meter_ref_delete",
+        statistic_id: statId,
+      });
+      this._mrdRefs = Array.isArray(res?.items) ? res.items : [];
+      this._showToast(t.mrdDriftDeleted);
+      await this._loadOverview();
+    } catch (err) {
+      this._showToast(err.message || String(err), true);
+    }
+    this._render();
   }
 
   async _loadLastOvertracking() {
@@ -5839,7 +5998,10 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     const dupFees = Array.isArray(this._overview?.duplicate_base_fee_warning)
       ? this._overview.duplicate_base_fee_warning
       : [];
-    const totalHints = issues.length + anomalyCount + unlinkedFees.length + overCount + dupFees.length;
+    const driftAlerts = Array.isArray(this._overview?.meter_drift_alerts)
+      ? this._overview.meter_drift_alerts
+      : [];
+    const totalHints = issues.length + anomalyCount + unlinkedFees.length + overCount + dupFees.length + driftAlerts.length;
     const moodColor = totalHints === 0 ? "#4caf50" : totalHints <= 10 ? "#ff9800" : "#db4437";
     const moodMouth = totalHints === 0
       ? `<path d="M8 14s1.5 2 4 2 4-2 4-2" />`
@@ -5871,6 +6033,15 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       const dupLabels = dupFees.map((k) => (t.bcTypes && t.bcTypes[k]) || k).join(", ");
       hintLinks.push(
         `<button class="hint-link-btn" data-goto-fees="1">${fmtHint(t.hintDupBaseFee.replace("{types}", dupLabels))}</button>`
+      );
+    }
+    if (driftAlerts.length > 0) {
+      hintLinks.push(
+        `<button class="hint-link-btn" data-goto-meter-reading="1">${fmtHint(
+          driftAlerts.length === 1
+            ? t.hintDriftOne
+            : t.hintDriftMany.replace("{n}", String(driftAlerts.length))
+        )}</button>`
       );
     }
     if (overCount > 0) {
@@ -6527,6 +6698,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           <h3>${t.setSecOvertracking}</h3>
           <div class="form-grid" style="margin-bottom:0">
             <label>${t.setOtMin}<input id="opt-ot-min" type="number" step="0.001" min="0" max="100" value="${opts.overtracking_min_kwh}"/></label>
+            <label>${t.setDriftPct}<input id="opt-drift-pct" type="number" step="0.1" min="0" max="100" value="${opts.meter_drift_threshold_pct ?? 2}"/></label>
           </div>
         </div>
 
@@ -6755,7 +6927,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">v${this._esc(this._overview?.version || "2.0.0-beta.1")}</span>
+            <span class="alpha">v${this._esc(this._overview?.version || "2.0.0-beta.2")}</span>
           </div>
         </div>
       </header>
@@ -6869,7 +7041,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         `;
       })() : ""}
       ${this._showFeedback ? (() => {
-        const ver = encodeURIComponent(`v${this._overview?.version || "2.0.0-beta.1"}`);
+        const ver = encodeURIComponent(`v${this._overview?.version || "2.0.0-beta.2"}`);
         const haVer = encodeURIComponent(String(this._hass?.config?.version || ""));
         const areaMap = {
           overview: "Overview",
@@ -7145,6 +7317,9 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this.shadowRoot.querySelectorAll("[data-goto-ot]").forEach((btn) => {
       btn.addEventListener("click", () => this._switchTab("overtracking"));
     });
+    this.shadowRoot.querySelectorAll("[data-goto-meter-reading]").forEach((btn) => {
+      btn.addEventListener("click", () => this._switchTab("meter_reading"));
+    });
     this.shadowRoot.querySelectorAll("[data-goto-tariff-sim]").forEach((btn) => {
       btn.addEventListener("click", (e) => { e.stopPropagation(); this._switchTab("tariff_sim"); });
     });
@@ -7220,6 +7395,11 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     if (mrdSpread) mrdSpread.addEventListener("change", (e) => { this._mrdSpreadStart = e.target.value; this._mrdPreview = null; this._mrdDoneInfo = null; });
     const mrdPreviewBtn = this.shadowRoot.querySelector("#btn-mrd-preview");
     if (mrdPreviewBtn) mrdPreviewBtn.addEventListener("click", () => this._runMeterReadingPreview());
+    const mrdSaveRefBtn = this.shadowRoot.querySelector("#btn-mrd-save-ref");
+    if (mrdSaveRefBtn) mrdSaveRefBtn.addEventListener("click", () => this._saveMeterRef());
+    this.shadowRoot.querySelectorAll("[data-mrd-del-ref]").forEach((btn) => {
+      btn.addEventListener("click", () => this._deleteMeterRef(btn.dataset.mrdDelRef));
+    });
     const mrdApplyBtn = this.shadowRoot.querySelector("#btn-mrd-apply");
     if (mrdApplyBtn) mrdApplyBtn.addEventListener("click", () => this._applyMeterReading());
     const mrdBackupsBtn = this.shadowRoot.querySelector("#btn-mrd-backups");
