@@ -706,6 +706,7 @@ const STRINGS = {
     feeName: "Name",
     feeNamePlaceholder: "e.g. Electricity base fee",
     feeType: "Energy type",
+    feeAmountRequired: "Please enter a fee amount for every period.",
     feeBookingMode: "How to book",
     feeEnergyTypes: { electricity: "Electricity (kWh)", gas: "Gas (m³)", water: "Water (m³)" },
     feeBookingModes: { pro_rata: "Spread evenly over every hour", lump_sum: "Book at the start of each cycle (e.g. every 1st of the month)" },
@@ -1454,6 +1455,7 @@ const STRINGS = {
     feeName: "Name",
     feeNamePlaceholder: "z. B. Strom Grundgebühr",
     feeType: "Energieart",
+    feeAmountRequired: "Bitte gib für jeden Zeitraum einen Betrag ein.",
     feeBookingMode: "Verteilung",
     feeEnergyTypes: { electricity: "Strom (kWh)", gas: "Gas (m³)", water: "Wasser (m³)" },
     feeBookingModes: { pro_rata: "Gleichmäßig auf jede Stunde verteilen", lump_sum: "Am Anfang jedes Zyklus buchen (z. B. jeden 1. des Monats)" },
@@ -5550,9 +5552,9 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this._syncFeeFormFromDom();
     const f = this._feeForm;
     if (!f) return;
-    const hasEmptyPrice = f.periods.some((p) => String(p.price ?? "").trim() === "");
-    if (hasEmptyPrice) {
-      this._showToast(t.costPriceRequired, true);
+    const hasEmptyFee = f.periods.some((p) => String(p.fee ?? "").trim() === "");
+    if (hasEmptyFee) {
+      this._showToast(t.feeAmountRequired, true);
       return;
     }
     this._busy = true;
@@ -6720,7 +6722,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">v${this._esc(this._overview?.version || "1.6.0")}</span>
+            <span class="alpha">v${this._esc(this._overview?.version || "1.6.1")}</span>
           </div>
         </div>
       </header>
@@ -6834,7 +6836,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         `;
       })() : ""}
       ${this._showFeedback ? (() => {
-        const ver = encodeURIComponent(`v${this._overview?.version || "1.6.0"}`);
+        const ver = encodeURIComponent(`v${this._overview?.version || "1.6.1"}`);
         const haVer = encodeURIComponent(String(this._hass?.config?.version || ""));
         const areaMap = {
           overview: "Overview",
