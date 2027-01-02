@@ -2648,9 +2648,9 @@ def test_heat_resource_health_backfill_bill_check_tariff_sim_and_fixed_costs(tmp
                 for i in health["issues"]
             )
 
-            # 2. Cost backfill sources keeps GJ unit and excludes GJ sensors from cost targets
+            # 2. Cost backfill list keeps GJ unit and excludes GJ sensors from cost targets
             cb_conn = _FakeConn()
-            asyncio.run(_unwrap(ws.ws_cost_backfill_sources)(hass, cb_conn, {"id": 1}))
+            asyncio.run(_unwrap(ws.ws_cost_backfill_list)(hass, cb_conn, {"id": 1}))
             assert cb_conn.error is None
             all_src = {s["statistic_id"]: s for s in cb_conn.result["all_energy_sources"]}
             assert all_src["sensor.district_heat"]["unit"] == "GJ"
