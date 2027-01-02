@@ -2733,3 +2733,173 @@ def test_heat_resource_health_backfill_bill_check_tariff_sim_and_fixed_costs(tmp
     finally:
         _exit_patches(patches)
         recorder.dispose()
+
+
+def test_orphaned_statistics_scan_guards_and_delete(tmp_path: Path) -> None:
+    from types import SimpleNamespace
+
+    from homeassistant.components.recorder.db_schema import (
+        Statistics,
+        StatisticsMeta,
+        StatisticsShortTerm,
+    )
+
+    recorder = _FakeRecorder(tmp_path / "ha.db")
+    hass = _FakeHass(tmp_path, recorder)
+    # Mark one sensor as a live state and one as only present in entity registry
+    hass.states = SimpleNamespace(async_entity_ids=lambda: ["sensor.live_entity"])
+    fake_reg = SimpleNamespace(entities={"sensor.disabled_in_reg": object()})
+
+    def _clear_stats(stat_ids: list[str]) -> None:
+        with recorder.get_session() as session:
+            metas = (
+                session.query(StatisticsMeta)
+                .filter(StatisticsMeta.statistic_id.in_(stat_ids))
+                .all()
+            )
+            mids = [m.id for m in metas]
+            if mids:
+                session.query(Statistics).filter(Statistics.metadata_id.in_(mids)).delete(
+                    synchronize_session=False
+                )
+                session.query(StatisticsShortTerm).filter(
+                    StatisticsShortTerm.metadata_id.in_(mids)
+                ).delete(synchronize_session=False)
+                session.query(StatisticsMeta).filter(StatisticsMeta.id.in_(mids)).delete(
+                    synchronize_session=False
+                )
+            session.commit()
+
+    recorder.async_clear_statistics = _clear_stats
+    patches = _make_recorder_patches(recorder)
+    _enter_patches(patches)
+    try:
+        t0 = datetime(2026, 12, 1, 0, 0, tzinfo=timezone.utc)
+        # 1. Protected: configured in Energy Dashboard
+        _seed_stat(recorder, statistic_id="sensor.ed_protected", unit="kWh", unit_class="energy", rows=[(t0, 1.0, 1.0)])
+        # 2. Protected: live entity in hass.states
+        _seed_stat(recorder, statistic_id="sensor.live_entity", unit="kWh", unit_class="energy", rows=[(t0, 2.0, 2.0)])
+        # 3. Protected: disabled entity still in entity registry
+        _seed_stat(recorder, statistic_id="sensor.disabled_in_reg", unit="kWh", unit_class="energy", rows=[(t0, 3.0, 3.0)])
+        # 4. Orphaned recorder statistic (3 LT + 2 ST rows)
+        _seed_stat(
+            recorder,
+            statistic_id="sensor.deleted_plug",
+            unit="kWh",
+            unit_class="energy",
+            rows=[(t0, 1.0, 1.0), (t0 + timedelta(hours=1), 2.0, 2.0), (t0 + timedelta(hours=2), 3.0, 3.0)],
+            short_term_rows=[(t0 + timedelta(minutes=5), 1.1, 1.1), (t0 + timedelta(minutes=10), 1.2, 1.2)],
+        )
+        # 5. Orphaned external statistic (source != "recorder")
+        _seed_stat(
+            recorder,
+            statistic_id="external:old_import",
+            source="external",
+            unit="kWh",
+            unit_class="energy",
+            rows=[(t0, 5.0, 5.0)],
+        )
+
+        ed_data = {
+            "sources": [
+                {"resource": "electricity", "type": "meter", "stat_energy_from": "sensor.ed_protected", "stat_cost": None}
+            ]
+        }
+        with patch(
+            "custom_components.energy_dashboard_toolbox.core.orphaned_stats.async_get_energy_dashboard_data",
+            return_value=ed_data,
+        ), patch(
+            "homeassistant.helpers.entity_registry.async_get",
+            return_value=fake_reg,
+        ):
+            # Default scan excludes external & protected
+            c_scan = _FakeConn()
+            asyncio.run(
+                _unwrap(ws.ws_orphaned_stats_scan)(hass, c_scan, {"id": 1, "include_external": False})
+            )
+            assert c_scan.error is None
+            assert [i["statistic_id"] for i in c_scan.result["items"]] == ["sensor.deleted_plug"]
+            assert c_scan.result["total_lt_rows"] == 3
+            assert c_scan.result["total_st_rows"] == 2
+            assert c_scan.result["protected_count"] == 3
+            assert c_scan.result["external_count"] == 1
+
+            # With include_external=True both appear sorted by row count desc
+            c_ext = _FakeConn()
+            asyncio.run(
+                _unwrap(ws.ws_orphaned_stats_scan)(hass, c_ext, {"id": 2, "include_external": True})
+            )
+            assert [i["statistic_id"] for i in c_ext.result["items"]] == [
+                "sensor.deleted_plug",
+                "external:old_import",
+            ]
+
+            # Deleting without confirm=True MUST abort
+            c_noconf = _FakeConn()
+            asyncio.run(
+                _unwrap(ws.ws_orphaned_stats_delete)(
+                    hass,
+                    c_noconf,
+                    {"id": 3, "statistic_ids": ["sensor.deleted_plug"], "confirm": False},
+                )
+            )
+            assert c_noconf.error is not None and c_noconf.error[0] == "confirmation_required"
+            assert len(_snapshot_stat(recorder, "sensor.deleted_plug")) == 3
+
+            # Server-side guard refuses protected & non-allowed external IDs, deletes only safe orphan
+            c_del = _FakeConn()
+            asyncio.run(
+                _unwrap(ws.ws_orphaned_stats_delete)(
+                    hass,
+                    c_del,
+                    {
+                        "id": 4,
+                        "statistic_ids": [
+                            "sensor.ed_protected",
+                            "sensor.live_entity",
+                            "sensor.disabled_in_reg",
+                            "external:old_import",
+                            "sensor.deleted_plug",
+                        ],
+                        "confirm": True,
+                        "allow_external": False,
+                    },
+                )
+            )
+            assert c_del.error is None
+            assert c_del.result["deleted"] == ["sensor.deleted_plug"]
+            assert c_del.result["verified"] is True
+            assert sorted(c_del.result["skipped_protected"]) == [
+                "external:old_import",
+                "sensor.disabled_in_reg",
+                "sensor.ed_protected",
+                "sensor.live_entity",
+            ]
+            # Deleted row counts are 0 in both tables; protected ones untouched
+            assert _snapshot_stat(recorder, "sensor.deleted_plug", short_term=False) == []
+            assert _snapshot_stat(recorder, "sensor.deleted_plug", short_term=True) == []
+            assert len(_snapshot_stat(recorder, "sensor.ed_protected")) == 1
+            assert len(_snapshot_stat(recorder, "sensor.live_entity")) == 1
+            assert len(_snapshot_stat(recorder, "sensor.disabled_in_reg")) == 1
+            assert len(_snapshot_stat(recorder, "external:old_import")) == 1
+
+            # Explicit allow_external=True clears external statistic
+            c_del_ext = _FakeConn()
+            asyncio.run(
+                _unwrap(ws.ws_orphaned_stats_delete)(
+                    hass,
+                    c_del_ext,
+                    {
+                        "id": 5,
+                        "statistic_ids": ["external:old_import"],
+                        "confirm": True,
+                        "allow_external": True,
+                    },
+                )
+            )
+            assert c_del_ext.error is None
+            assert c_del_ext.result["deleted"] == ["external:old_import"]
+            assert _snapshot_stat(recorder, "external:old_import") == []
+    finally:
+        _exit_patches(patches)
+        recorder.dispose()

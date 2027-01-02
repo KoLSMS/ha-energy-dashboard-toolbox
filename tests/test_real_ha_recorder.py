@@ -647,3 +647,64 @@ def test_real_ha_recorder_partial_adjust_recovery(tmp_path: Path) -> None:
             assert await _read("sensor.real_part_ambig") == [(99.0, 10.0)]
 
     _run_with_real_recorder(tmp_path, _body)
+
+
+def test_real_ha_recorder_orphaned_stats_clear(tmp_path: Path) -> None:
+    from homeassistant.components.recorder.models import StatisticData
+    from homeassistant.components.recorder.statistics import async_import_statistics
+
+    async def _body(hass, _recorder, _dt_util):
+        t0 = datetime(2026, 12, 1, 0, 0, tzinfo=timezone.utc)
+        for sid in ("sensor.real_orphan", "sensor.real_kept"):
+            meta = build_statistic_metadata(
+                statistic_id=sid,
+                unit_of_measurement="kWh",
+                existing_meta={"source": "recorder", "unit_class": "energy", "mean_type": 0},
+            )
+            async_import_statistics(
+                hass,
+                meta,
+                [StatisticData(start=t0, state=1.0, sum=1.0)],
+            )
+            ok, mm, _ = await async_verify_statistic_rows(
+                hass, statistic_id=sid, expected_rows=[(t0.timestamp(), 1.0, 1.0)]
+            )
+            assert ok, mm
+
+        # Protect `sensor.real_kept` via Energy Dashboard config
+        ed_data = {
+            "sources": [
+                {"resource": "electricity", "type": "meter", "stat_energy_from": "sensor.real_kept", "stat_cost": None}
+            ]
+        }
+        with patch(
+            "custom_components.energy_dashboard_toolbox.core.orphaned_stats.async_get_energy_dashboard_data",
+            return_value=ed_data,
+        ):
+            s_conn = _Conn()
+            await _unwrap(ws.ws_orphaned_stats_scan)(hass, s_conn, {"id": 1, "include_external": False})
+            assert s_conn.error is None
+            assert [i["statistic_id"] for i in s_conn.result["items"]] == ["sensor.real_orphan"]
+
+            d_conn = _Conn()
+            await _unwrap(ws.ws_orphaned_stats_delete)(
+                hass,
+                d_conn,
+                {
+                    "id": 2,
+                    "statistic_ids": ["sensor.real_orphan", "sensor.real_kept"],
+                    "confirm": True,
+                },
+            )
+            assert d_conn.error is None, d_conn.error
+            assert d_conn.result["deleted"] == ["sensor.real_orphan"]
+            assert d_conn.result["skipped_protected"] == ["sensor.real_kept"]
+            assert d_conn.result["verified"] is True
+
+            # Verify directly via SQLite readback
+            s_after = _Conn()
+            await _unwrap(ws.ws_orphaned_stats_scan)(hass, s_after, {"id": 3, "include_external": False})
+            assert s_after.result["items"] == []
+            assert s_after.result["protected_count"] == 1
+
+    _run_with_real_recorder(tmp_path, _body)

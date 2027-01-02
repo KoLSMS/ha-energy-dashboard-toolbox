@@ -57,6 +57,7 @@ const STRINGS = {
       base_fee: "Base Fees",
       payback: "Payback",
       backups: "Backups & Undo",
+      orphaned_stats: "Orphaned Stats",
       settings: "Settings",
     },
     navGroupRepair: "Repair",
@@ -808,6 +809,29 @@ const STRINGS = {
     mrdDone: "Adjusted {hours} hour(s) by {diff} {unit}. Backup: {id}",
     mrdGoBackups: "Open Backups & Undo →",
     mrdEnterValue: "Please enter a valid numeric meter reading.",
+    orphTitle: "Orphaned Recorder Statistics",
+    orphSub: "Find and permanently delete statistics left behind by removed sensors. Sensors still used in the Energy Dashboard, live states, or the Entity Registry are automatically protected.",
+    orphWarn: "Warning: Deleting orphaned statistics removes their long-term and short-term rows permanently (no Undo backup). Create a Home Assistant backup first.",
+    orphScanBtn: "Scan statistics",
+    orphIncludeExt: "Show external statistics (non-recorder)",
+    orphKpiCount: "Orphaned IDs",
+    orphKpiLtRows: "Long-term rows",
+    orphKpiStRows: "Short-term rows",
+    orphKpiProtected: "Protected active IDs",
+    orphAck: "I have a backup or I am sure these statistics are no longer needed.",
+    orphDeleteBtn: "Delete selected ({n})",
+    orphEmpty: "No orphaned statistics found.",
+    orphNoneYet: "Click \"Scan statistics\" to inspect your Recorder database.",
+    orphSelectAll: "Select all",
+    orphSelectNone: "Select none",
+    orphColId: "Statistic ID",
+    orphColSource: "Source",
+    orphColUnit: "Unit",
+    orphColLt: "Long-term",
+    orphColSt: "Short-term",
+    orphColRange: "Range",
+    orphDeletedToast: "Deleted {n} orphaned statistic(s). Skipped protected: {p}.",
+    orphConfirm: "Permanently delete {n} selected statistic(s) from Home Assistant Recorder? This cannot be undone.",
   },
   de: {
     title: "Energy Dashboard Toolbox",
@@ -831,6 +855,7 @@ const STRINGS = {
       base_fee: "Grundgebühren",
       payback: "Amortisierung",
       backups: "Backups & Undo",
+      orphaned_stats: "Verwaiste Statistiken",
       settings: "Einstellungen",
     },
     navGroupRepair: "Reparatur",
@@ -1582,6 +1607,29 @@ const STRINGS = {
     mrdDone: "{hours} Stunde(n) um {diff} {unit} korrigiert. Backup: {id}",
     mrdGoBackups: "Zu Backups & Undo →",
     mrdEnterValue: "Bitte einen gültigen Zählerstand eingeben.",
+    orphTitle: "Verwaiste Recorder-Statistiken",
+    orphSub: "Finde und lösche Statistik-Leichen entfernter Sensoren dauerhaft. Sensoren im Energiedashboard, in Live-Zuständen oder in der Entity-Registry werden automatisch geschützt.",
+    orphWarn: "Warnung: Das Löschen entfernt Langzeit- und Kurzzeitdaten endgültig aus Home Assistant (ohne Undo-Backup). Erstelle vorher am besten ein Home-Assistant-Backup.",
+    orphScanBtn: "Statistiken scannen",
+    orphIncludeExt: "Externe Statistiken anzeigen (nicht Recorder)",
+    orphKpiCount: "Verwaiste IDs",
+    orphKpiLtRows: "Langzeit-Zeilen",
+    orphKpiStRows: "Kurzzeit-Zeilen",
+    orphKpiProtected: "Geschützte aktive IDs",
+    orphAck: "Ich habe ein Backup oder bin sicher, dass diese Statistiken nicht mehr benötigt werden.",
+    orphDeleteBtn: "Ausgewählte löschen ({n})",
+    orphEmpty: "Keine verwaisten Statistiken gefunden.",
+    orphNoneYet: "Klicke auf „Statistiken scannen“, um deine Recorder-Datenbank zu prüfen.",
+    orphSelectAll: "Alle auswählen",
+    orphSelectNone: "Keine",
+    orphColId: "Statistik-ID",
+    orphColSource: "Quelle",
+    orphColUnit: "Einheit",
+    orphColLt: "Langzeit",
+    orphColSt: "Kurzzeit",
+    orphColRange: "Zeitraum",
+    orphDeletedToast: "{n} verwaiste Statistik(en) gelöscht. Geschützt übersprungen: {p}.",
+    orphConfirm: "{n} ausgewählte Statistik(en) endgültig aus der Home-Assistant-Recorder-Datenbank löschen? Das kann nicht rückgängig gemacht werden.",
   },
 };
 
@@ -1626,6 +1674,10 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this._mrdRefs = [];
     this._mrdRefsLoaded = false;
     this._mrdDriftThreshold = 2.0;
+    this._orphScan = null;
+    this._orphSelected = new Set();
+    this._orphIncludeExt = false;
+    this._orphAck = false;
     this._showWhatsNew = false;
     this._showFeedback = false;
     this._showReport = false;
@@ -2189,7 +2241,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     const tabGroupMap = {
       spike_cleaner: "repair", overtracking: "repair", meter_replace: "repair", meter_reading: "repair", data_repair: "repair", dr_gaps: "repair", dr_scale: "repair", dr_shift: "repair",
       device_costs: "costs", bill_check: "costs", tariff_sim: "costs", cost_backfill: "costs", base_fee: "costs", payback: "costs",
-      backups: "system", settings: "system",
+      backups: "system", orphaned_stats: "system", settings: "system",
     };
     const activeGrp = tabGroupMap[tab];
     if (activeGrp && this._navCollapsed[activeGrp]) {
@@ -6639,6 +6691,131 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     `;
   }
 
+  _renderOrphanedStats(t) {
+    const lang = this._hass?.language || "en";
+    const fmtInt = (v) => Number(v || 0).toLocaleString(lang);
+    const fmtDate = (ts) => {
+      if (ts === null || ts === undefined) return "—";
+      try {
+        return new Date(Number(ts) * 1000).toLocaleDateString(lang, { year: "numeric", month: "2-digit", day: "2-digit" });
+      } catch {
+        return "—";
+      }
+    };
+    const scan = this._orphScan;
+    const items = Array.isArray(scan?.items) ? scan.items : [];
+    const selCount = this._orphSelected.size;
+    return `
+      ${scan ? `
+        <div class="grid" style="margin-bottom:16px">
+          <div class="kpi"><div class="kpi-label">${this._esc(t.orphKpiCount)}</div><div class="kpi-val">${this._esc(fmtInt(scan.total_count))}</div></div>
+          <div class="kpi"><div class="kpi-label">${this._esc(t.orphKpiLtRows)}</div><div class="kpi-val">${this._esc(fmtInt(scan.total_lt_rows))}</div></div>
+          <div class="kpi"><div class="kpi-label">${this._esc(t.orphKpiStRows)}</div><div class="kpi-val">${this._esc(fmtInt(scan.total_st_rows))}</div></div>
+          <div class="kpi"><div class="kpi-label">${this._esc(t.orphKpiProtected)}</div><div class="kpi-val">${this._esc(fmtInt(scan.protected_count))}</div></div>
+        </div>
+      ` : ""}
+      <div class="card">
+        <h3 style="margin-bottom:4px">${this._esc(t.orphTitle)}</h3>
+        <p class="muted" style="margin:0 0 10px;font-size:13px;max-width:780px">${this._esc(t.orphSub)}</p>
+        <div class="preview-box warn" style="margin-bottom:12px">${this._esc(t.orphWarn)}</div>
+        <div class="toolbar">
+          <button class="btn primary" id="btn-orph-scan" type="button" ${this._busy ? "disabled" : ""}>${this._esc(t.orphScanBtn)}</button>
+          <label class="chk" style="margin:0 6px"><input id="chk-orph-ext" type="checkbox" ${this._orphIncludeExt ? "checked" : ""}/> ${this._esc(t.orphIncludeExt)}</label>
+          ${items.length ? `
+            <button class="btn" id="btn-orph-all" type="button">${this._esc(t.orphSelectAll)}</button>
+            <button class="btn" id="btn-orph-none" type="button">${this._esc(t.orphSelectNone)}</button>
+          ` : ""}
+        </div>
+        ${!scan ? `<div class="muted" style="font-size:13px">${this._esc(t.orphNoneYet)}</div>` :
+          !items.length ? `<div class="note-box">${this._esc(t.orphEmpty)}</div>` : `
+            <div class="table-wrap" style="margin-bottom:12px">
+              <table>
+                <thead>
+                  <tr>
+                    <th style="width:32px"></th>
+                    <th>${this._esc(t.orphColId)}</th>
+                    <th>${this._esc(t.orphColSource)}</th>
+                    <th>${this._esc(t.orphColUnit)}</th>
+                    <th class="num-col">${this._esc(t.orphColLt)}</th>
+                    <th class="num-col">${this._esc(t.orphColSt)}</th>
+                    <th>${this._esc(t.orphColRange)}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${items.map((it) => {
+                    const sid = String(it.statistic_id);
+                    const checked = this._orphSelected.has(sid);
+                    const badge = it.orphan_kind === "orphaned_external" ? "warn" : "muted-b";
+                    return `
+                      <tr>
+                        <td><input type="checkbox" data-orph-id="${this._esc(sid)}" ${checked ? "checked" : ""}/></td>
+                        <td class="mono" style="font-size:12px">${this._esc(sid)}</td>
+                        <td><span class="badge ${badge}">${this._esc(it.source || "—")}</span></td>
+                        <td>${this._esc(it.unit_of_measurement || "—")}</td>
+                        <td class="mono num-col">${this._esc(fmtInt(it.lt_rows))}</td>
+                        <td class="mono num-col">${this._esc(fmtInt(it.st_rows))}</td>
+                        <td class="mono" style="font-size:12px">${this._esc(fmtDate(it.oldest_ts))} – ${this._esc(fmtDate(it.newest_ts))}</td>
+                      </tr>
+                    `;
+                  }).join("")}
+                </tbody>
+              </table>
+            </div>
+            <label class="chk block" style="margin-bottom:10px"><input id="chk-orph-ack" type="checkbox" ${this._orphAck ? "checked" : ""}/> ${this._esc(t.orphAck)}</label>
+            <button class="btn danger" id="btn-orph-del" type="button" ${this._busy || selCount === 0 || !this._orphAck ? "disabled" : ""}>${this._esc(t.orphDeleteBtn.replace("{n}", String(selCount)))}</button>
+          `}
+      </div>
+    `;
+  }
+
+  async _scanOrphanedStats() {
+    this._busy = true;
+    this._orphAck = false;
+    this._render();
+    try {
+      const res = await this._hass.callWS({
+        type: "energy_dashboard_toolbox/orphaned_stats_scan",
+        include_external: Boolean(this._orphIncludeExt),
+      });
+      this._orphScan = res;
+      this._orphSelected = new Set();
+    } catch (err) {
+      this._showToast(err.message || String(err), true);
+    } finally {
+      this._busy = false;
+      this._render();
+    }
+  }
+
+  async _deleteOrphanedStats() {
+    const t = this._t();
+    const ids = Array.from(this._orphSelected);
+    if (!ids.length || !this._orphAck) return;
+    if (!window.confirm(t.orphConfirm.replace("{n}", String(ids.length)))) return;
+    this._busy = true;
+    this._render();
+    try {
+      const res = await this._hass.callWS({
+        type: "energy_dashboard_toolbox/orphaned_stats_delete",
+        statistic_ids: ids,
+        confirm: true,
+        allow_external: Boolean(this._orphIncludeExt),
+      });
+      const delCount = Array.isArray(res?.deleted) ? res.deleted.length : 0;
+      const skipCount = Array.isArray(res?.skipped_protected) ? res.skipped_protected.length : 0;
+      this._showToast(
+        t.orphDeletedToast.replace("{n}", String(delCount)).replace("{p}", String(skipCount))
+      );
+      this._orphAck = false;
+      this._orphSelected = new Set();
+      await this._scanOrphanedStats();
+    } catch (err) {
+      this._showToast(err.message || String(err), true);
+      this._busy = false;
+      this._render();
+    }
+  }
+
   _renderSettings(t) {
     const opts = this._overview?.options || {
       lookback_days: 0,
@@ -6747,6 +6924,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     else if (this._tab === "payback") body = this._renderPayback(t);
     else if (this._tab === "base_fee") body = this._renderBaseFees(t);
     else if (this._tab === "backups") body = this._renderBackups(t);
+    else if (this._tab === "orphaned_stats") body = this._renderOrphanedStats(t);
     else if (this._tab === "settings") body = this._renderSettings(t);
 
     this.shadowRoot.innerHTML = `
@@ -6927,7 +7105,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">v${this._esc(this._overview?.version || "2.0.0-beta.2")}</span>
+            <span class="alpha">v${this._esc(this._overview?.version || "2.0.0-beta.3")}</span>
           </div>
         </div>
       </header>
@@ -6981,6 +7159,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
                 </optgroup>
                 <optgroup label="${this._esc(t.navGroupSystem)}">
                   ${mOpt("backups")}
+                  ${mOpt("orphaned_stats")}
                   ${mOpt("settings")}
                   <option value="__whats_new__">${this._esc(wnTitle)}${this._whatsNewUnread ? " •" : ""}</option>
                   <option value="__feedback__">${this._esc(t.fbMenu)}</option>
@@ -7013,6 +7192,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
               <div class="nav-group ${isCol("system") ? "collapsed" : ""}">
                 ${grpHead("system", t.navGroupSystem, 0, this._whatsNewUnread)}
                 ${navBtn("backups")}
+                ${navBtn("orphaned_stats")}
                 ${navBtn("settings")}
                 <button class="nav-item" id="btn-whats-new-open" type="button"><span>${this._esc(wnTitle)}</span>${this._whatsNewUnread ? `<span class="nav-dot" aria-label="Unread"></span>` : ""}</button>
                 <button class="nav-item" id="btn-feedback-open" type="button"><span>${this._esc(t.fbMenu)}</span></button>
@@ -7041,7 +7221,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         `;
       })() : ""}
       ${this._showFeedback ? (() => {
-        const ver = encodeURIComponent(`v${this._overview?.version || "2.0.0-beta.2"}`);
+        const ver = encodeURIComponent(`v${this._overview?.version || "2.0.0-beta.3"}`);
         const haVer = encodeURIComponent(String(this._hass?.config?.version || ""));
         const areaMap = {
           overview: "Overview",
@@ -7060,6 +7240,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           base_fee: "Base Fees",
           payback: "Payback",
           backups: "Backups & Undo",
+          orphaned_stats: "Orphaned Stats",
           settings: "Settings",
         };
         const areaParam = areaMap[this._tab] ? `&area=${encodeURIComponent(areaMap[this._tab])}` : "";
@@ -7507,6 +7688,39 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     if (form) form.addEventListener("submit", (e) => { e.preventDefault(); this._saveSettings(form); });
     const resetBtn = this.shadowRoot.querySelector("#btn-reset-settings");
     if (resetBtn) resetBtn.addEventListener("click", () => this._resetSettings());
+    const orphScanBtn = this.shadowRoot.querySelector("#btn-orph-scan");
+    if (orphScanBtn) orphScanBtn.addEventListener("click", () => this._scanOrphanedStats());
+    const orphExtChk = this.shadowRoot.querySelector("#chk-orph-ext");
+    if (orphExtChk) orphExtChk.addEventListener("change", (e) => {
+      this._orphIncludeExt = Boolean(e.target.checked);
+      if (this._orphScan) this._scanOrphanedStats();
+    });
+    const orphAllBtn = this.shadowRoot.querySelector("#btn-orph-all");
+    if (orphAllBtn) orphAllBtn.addEventListener("click", () => {
+      this._orphSelected = new Set((this._orphScan?.items || []).map((i) => String(i.statistic_id)));
+      this._render();
+    });
+    const orphNoneBtn = this.shadowRoot.querySelector("#btn-orph-none");
+    if (orphNoneBtn) orphNoneBtn.addEventListener("click", () => {
+      this._orphSelected = new Set();
+      this._orphAck = false;
+      this._render();
+    });
+    this.shadowRoot.querySelectorAll("[data-orph-id]").forEach((chk) => {
+      chk.addEventListener("change", (e) => {
+        const sid = e.target.dataset.orphId;
+        if (e.target.checked) this._orphSelected.add(sid);
+        else this._orphSelected.delete(sid);
+        this._render();
+      });
+    });
+    const orphAckChk = this.shadowRoot.querySelector("#chk-orph-ack");
+    if (orphAckChk) orphAckChk.addEventListener("change", (e) => {
+      this._orphAck = Boolean(e.target.checked);
+      this._render();
+    });
+    const orphDelBtn = this.shadowRoot.querySelector("#btn-orph-del");
+    if (orphDelBtn) orphDelBtn.addEventListener("click", () => this._deleteOrphanedStats());
     const newFeeBtn = this.shadowRoot.querySelector("#btn-new-fee");
     if (newFeeBtn) newFeeBtn.addEventListener("click", () => this._openFeeForm());
     const cancelFeeBtn = this.shadowRoot.querySelector("#btn-cancel-fee");

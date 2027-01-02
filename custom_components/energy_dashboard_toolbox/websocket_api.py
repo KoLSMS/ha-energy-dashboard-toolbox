@@ -109,6 +109,10 @@ from .core.energy_sources import (
     get_native_fixed_cost_sensors,
 )
 from .core.health import async_run_health_check
+from .core.orphaned_stats import (
+    async_delete_orphaned_statistics,
+    async_scan_orphaned_statistics,
+)
 from .core.models import (
     BACKUP_STATUS_APPLIED,
     BACKUP_STATUS_FAILED,
@@ -512,6 +516,8 @@ def async_register_websocket_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_meter_ref_list)
     websocket_api.async_register_command(hass, ws_meter_ref_save)
     websocket_api.async_register_command(hass, ws_meter_ref_delete)
+    websocket_api.async_register_command(hass, ws_orphaned_stats_scan)
+    websocket_api.async_register_command(hass, ws_orphaned_stats_delete)
     websocket_api.async_register_command(hass, ws_overtracking_scan)
     websocket_api.async_register_command(hass, ws_overtracking_last_scan)
     websocket_api.async_register_command(hass, ws_overtracking_fix)
@@ -5266,6 +5272,57 @@ async def ws_meter_ref_delete(
     hass.config_entries.async_update_entry(entry, options=new_opts)
     items = await _compute_meter_drift_items(hass)
     connection.send_result(msg["id"], {"deleted": sid, "items": items})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/orphaned_stats_scan",
+        vol.Optional("include_external", default=False): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_orphaned_stats_scan(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Scan Recorder metadata for orphaned statistics (read-only)."""
+    result = await async_scan_orphaned_statistics(
+        hass, include_external=bool(msg.get("include_external", False))
+    )
+    connection.send_result(msg["id"], result)
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/orphaned_stats_delete",
+        vol.Required("statistic_ids"): [str],
+        vol.Optional("confirm", default=False): bool,
+        vol.Optional("allow_external", default=False): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_orphaned_stats_delete(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Permanently clear confirmed orphaned Recorder statistics with protection guards."""
+    if not bool(msg.get("confirm", False)):
+        connection.send_error(
+            msg["id"],
+            "confirmation_required",
+            "Explicit confirmation (confirm=true) is required to delete Recorder statistics.",
+        )
+        return
+    result = await async_delete_orphaned_statistics(
+        hass,
+        [str(s) for s in msg["statistic_ids"]],
+        allow_external=bool(msg.get("allow_external", False)),
+    )
+    connection.send_result(msg["id"], result)
 
 
 @websocket_api.require_admin
