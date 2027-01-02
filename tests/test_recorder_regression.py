@@ -2634,10 +2634,31 @@ def test_heat_resource_health_backfill_bill_check_tariff_sim_and_fixed_costs(tmp
             rows=[(t0, 0.0, 0.0)],
         )
 
+        from homeassistant.components.recorder.db_schema import StatisticsMeta
+
+        async def _fake_list_stat_ids(_hass, statistic_type="sum", **_kwargs):
+            with recorder.get_session() as session:
+                rows = session.query(StatisticsMeta).all()
+                return [
+                    {
+                        "statistic_id": m.statistic_id,
+                        "statistics_unit_of_measurement": m.unit_of_measurement,
+                        "unit_class": m.unit_class,
+                    }
+                    for m in rows
+                ]
+
         with patch(
             "custom_components.energy_dashboard_toolbox.core.health.async_get_energy_dashboard_data",
             return_value=ed_data,
-        ), patch.object(ws, "async_get_energy_dashboard_data", return_value=ed_data):
+        ), patch.object(
+            ws, "async_get_energy_dashboard_data", return_value=ed_data
+        ), patch.object(
+            ws, "_get_entry", return_value=None
+        ), patch(
+            "homeassistant.components.recorder.statistics.async_list_statistic_ids",
+            side_effect=_fake_list_stat_ids,
+        ):
             # 1. Health check flags missing cost on `heat` and marks supports_cost=True
             health = asyncio.run(async_run_health_check(hass))
             by_sid = {s["statistic_id"]: s for s in health["sources"]}
