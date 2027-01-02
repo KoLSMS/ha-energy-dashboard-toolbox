@@ -2584,7 +2584,7 @@ async def ws_cost_backfill_list(
     for s in ed_sources:
         stat_id = str(s["statistic_id"])
         cat = str(s["category"])
-        if cat not in ("grid_from", "grid_to", "gas", "water"):
+        if cat not in ("grid_from", "grid_to", "gas", "water", "heat"):
             continue
         has_cost = bool(
             s.get("cost_statistic_id")
@@ -2623,7 +2623,7 @@ async def ws_cost_backfill_list(
                     if entry_row["statistic_id"] == sid and unit:
                         entry_row["unit"] = unit
                 continue
-            if unit_class not in ("energy", "volume") and unit not in ("kWh", "Wh", "MWh", "m³", "L", "ft³"):
+            if unit_class not in ("energy", "volume") and unit not in ("kWh", "Wh", "MWh", "GJ", "MJ", "kJ", "J", "m³", "L", "ft³"):
                 all_cost_statistics.append(sid)
     except Exception:  # pragma: no cover - defensive for stripped HA envs
         pass
@@ -3685,7 +3685,7 @@ async def _compute_bill_check_payload(
         e for e in all_cat_entries if not _is_base_fee_source(e.get("statistic_id"), e.get("cost_statistic_id"))
     ]
     has_sources = bool(real_entries)
-    unit = "kWh" if energy_type == "electricity" else "m³"
+    unit = "kWh" if energy_type in ("electricity", "heat") else "m³"
 
     start_dt = dt_util.as_utc(dt_util.start_of_local_day(datetime(start_day.year, start_day.month, start_day.day)))
     end_excl_day = end_day + timedelta(days=1)
@@ -3729,7 +3729,7 @@ async def _compute_bill_check_payload(
                 continue
             val = _net(sid)
             u = series_map[sid].unit_of_measurement
-            ha_usage += unit_to_kwh(val, u) if energy_type == "electricity" else _volume_to_m3(val, u)
+            ha_usage += unit_to_kwh(val, u) if energy_type in ("electricity", "heat") else _volume_to_m3(val, u)
 
         for cid in sorted(set(cost_ids)):
             ha_energy_cost += _net(cid)
@@ -3801,7 +3801,7 @@ async def _compute_bill_check_payload(
                 for ts_p, val_p in raw_p.items():
                     if ts_p < prev_start_dt.timestamp() or ts_p >= prev_end_dt.timestamp() or val_p <= 0:
                         continue
-                    conv_p = unit_to_kwh(val_p, u_p) if energy_type == "electricity" else _volume_to_m3(val_p, u_p)
+                    conv_p = unit_to_kwh(val_p, u_p) if energy_type in ("electricity", "heat") else _volume_to_m3(val_p, u_p)
                     m_num = dt_util.as_local(datetime.fromtimestamp(ts_p, tz=timezone.utc)).month
                     prior_year_monthly_usage[m_num] = prior_year_monthly_usage.get(m_num, 0.0) + conv_p
         except Exception:  # pragma: no cover
@@ -3835,6 +3835,7 @@ async def _compute_bill_check_payload(
         ),
         "gas": any(e["category"] == "gas" for e in entries),
         "water": any(e["category"] == "water" for e in entries),
+        "heat": any(e["category"] == "heat" for e in entries),
     }
     return result
 
@@ -3843,7 +3844,7 @@ async def _compute_bill_check_payload(
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/bill_check_get",
-        vol.Optional("energy_type", default="electricity"): vol.In(["electricity", "gas", "water"]),
+        vol.Optional("energy_type", default="electricity"): vol.In(ENERGY_TYPES),
         vol.Optional("start"): vol.Any(str, None),
         vol.Optional("end"): vol.Any(str, None),
         vol.Optional("monthly_prepayment"): vol.Any(vol.Coerce(float), None),
@@ -3886,7 +3887,7 @@ def _load_bill_check_entries_raw(opts: dict[str, Any]) -> list[dict[str, Any]]:
     migrated: list[dict[str, Any]] = []
     if isinstance(legacy, dict):
         for et, cfg in legacy.items():
-            if not isinstance(cfg, dict) or et not in ("electricity", "gas", "water"):
+            if not isinstance(cfg, dict) or et not in ENERGY_TYPES:
                 continue
             item = dict(cfg)
             item["entry_id"] = f"legacy_{et}"
@@ -3900,10 +3901,10 @@ async def _compute_all_bill_checks(hass: HomeAssistant) -> tuple[list[dict[str, 
     opts = dict(entry.options) if entry else {}
     raw_items = _load_bill_check_entries_raw(opts)
     items: list[dict[str, Any]] = []
-    avail: dict[str, bool] = {"electricity": False, "gas": False, "water": False}
+    avail: dict[str, bool] = {"electricity": False, "gas": False, "water": False, "heat": False}
     for r in raw_items:
         et = str(r.get("energy_type") or "electricity")
-        if et not in ("electricity", "gas", "water"):
+        if et not in ENERGY_TYPES:
             continue
         res = await _compute_bill_check_payload(hass, et, overrides=r)
         res["entry_id"] = str(r["entry_id"])
@@ -3919,6 +3920,7 @@ async def _compute_all_bill_checks(hass: HomeAssistant) -> tuple[list[dict[str, 
             ),
             "gas": any(e["category"] == "gas" for e in entries),
             "water": any(e["category"] == "water" for e in entries),
+            "heat": any(e["category"] == "heat" for e in entries),
         }
     items.sort(key=lambda x: (str(x.get("start") or ""), str(x.get("energy_type") or "")), reverse=True)
     return items, avail
@@ -3946,7 +3948,7 @@ async def ws_bill_check_list(
     {
         vol.Required("type"): f"{DOMAIN}/bill_check_save",
         vol.Optional("entry_id"): vol.Any(str, None),
-        vol.Required("energy_type"): vol.In(["electricity", "gas", "water"]),
+        vol.Required("energy_type"): vol.In(ENERGY_TYPES),
         vol.Required("start"): str,
         vol.Required("end"): str,
         vol.Required("monthly_prepayment"): vol.Coerce(float),
@@ -4096,7 +4098,7 @@ async def ws_ui_state_save(
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/tariff_simulate",
-        vol.Optional("energy_type", default="electricity"): vol.In(["electricity", "gas", "water"]),
+        vol.Optional("energy_type", default="electricity"): vol.In(ENERGY_TYPES),
         vol.Optional("range_key", default="last_12_months"): vol.In(
             ["last_12_months", "this_year", "last_year", "last_30_days"]
         ),
@@ -4138,7 +4140,7 @@ async def ws_tariff_simulate(
     real_entries = [
         e for e in all_cat_entries if not _is_base_fee_source(e.get("statistic_id"), e.get("cost_statistic_id"))
     ]
-    unit = "kWh" if energy_type == "electricity" else "m³"
+    unit = "kWh" if energy_type in ("electricity", "heat") else "m³"
     if not real_entries:
         connection.send_result(
             msg["id"],
@@ -4180,7 +4182,7 @@ async def ws_tariff_simulate(
         u = series_map[sid].unit_of_measurement
         for ts, val in raw.items():
             if min_ts <= ts < max_ts:
-                conv = unit_to_kwh(val, u) if energy_type == "electricity" else _volume_to_m3(val, u)
+                conv = unit_to_kwh(val, u) if energy_type in ("electricity", "heat") else _volume_to_m3(val, u)
                 hourly_usage[ts] = hourly_usage.get(ts, 0.0) + conv
 
     hourly_cost: dict[float, float] = {}
@@ -4297,7 +4299,7 @@ async def _compute_single_tariff_sim(
     real_entries = [
         e for e in all_cat_entries if not _is_base_fee_source(e.get("statistic_id"), e.get("cost_statistic_id"))
     ]
-    unit = "kWh" if energy_type == "electricity" else "m³"
+    unit = "kWh" if energy_type in ("electricity", "heat") else "m³"
     base_meta = {
         "tariff_id": str(cfg.get("tariff_id") or ""),
         "name": str(cfg.get("name") or ""),
@@ -4345,7 +4347,7 @@ async def _compute_single_tariff_sim(
         u = series_map[sid].unit_of_measurement
         for ts, val in raw.items():
             if min_ts <= ts < max_ts:
-                conv = unit_to_kwh(val, u) if energy_type == "electricity" else _volume_to_m3(val, u)
+                conv = unit_to_kwh(val, u) if energy_type in ("electricity", "heat") else _volume_to_m3(val, u)
                 hourly_usage[ts] = hourly_usage.get(ts, 0.0) + conv
 
     hourly_cost: dict[float, float] = {}
@@ -4525,7 +4527,7 @@ async def ws_tariff_sim_list(
         vol.Required("type"): f"{DOMAIN}/tariff_sim_save",
         vol.Optional("tariff_id"): vol.Any(str, None),
         vol.Required("name"): str,
-        vol.Optional("energy_type", default="electricity"): vol.In(["electricity", "gas", "water"]),
+        vol.Optional("energy_type", default="electricity"): vol.In(ENERGY_TYPES),
         vol.Optional("range_key", default="last_12_months"): vol.In(
             ["last_12_months", "this_year", "last_year", "last_30_days"]
         ),
@@ -4706,7 +4708,7 @@ async def ws_energy_report(
     )
     ids_needed.update(device_ids)
     cat_meta: dict[str, dict[str, list[str]]] = {}
-    for et in ("electricity", "gas", "water"):
+    for et in ENERGY_TYPES:
         cat = "grid_from" if et == "electricity" else et
         all_e = [e for e in entries if e["category"] == cat]
         ext_e = [e for e in all_e if _is_base_fee_source(e.get("statistic_id"), e.get("cost_statistic_id"))]
@@ -4739,7 +4741,7 @@ async def ws_energy_report(
             if not deltas:
                 continue
             val = sum_net_deltas(deltas)
-            if conv_et == "electricity":
+            if conv_et in ("electricity", "heat"):
                 val = unit_to_kwh(val, ser.unit_of_measurement)
             elif conv_et in ("gas", "water"):
                 val = _volume_to_m3(val, ser.unit_of_measurement)
@@ -4776,11 +4778,11 @@ async def ws_energy_report(
     elec_cur_usage = 0.0
     elec_cur_energy_cost = 0.0
     elec_cur_bf = 0.0
-    for et in ("electricity", "gas", "water"):
+    for et in ENERGY_TYPES:
         meta = cat_meta[et]
         if not meta["sources"]:
             continue
-        unit = "kWh" if et == "electricity" else "m³"
+        unit = "kWh" if et in ("electricity", "heat") else "m³"
         u_cur = max(0.0, _window_sum(meta["sources"], min_ts, max_ts, et))
         c_cur = max(0.0, _window_sum(meta["costs"], min_ts, max_ts, None))
         rec_bf_cur = max(0.0, _window_sum(meta["fees"], min_ts, max_ts, None))

@@ -109,8 +109,11 @@ const STRINGS = {
       battery: "Battery",
       gas: "Gas",
       water: "Water",
+      heat: "Heat / District heating",
       device_consumption: "Individual devices (electricity)",
+      device_consumption_gas: "Individual devices (gas)",
       device_consumption_water: "Individual devices (water)",
+      device_consumption_heat: "Individual devices (heat)",
     },
     strategies: {
       remove_spike: "Remove bad reading (set to 0)",
@@ -188,7 +191,7 @@ const STRINGS = {
     bcTitle: "Prepayments & Bills",
     bcSubtitle: "Track your monthly prepayments and credit/balance forecast — and optionally compare an actual utility bill against Home Assistant (read-only, no data is changed).",
     bcTypeLabel: "Energy type",
-    bcTypes: { electricity: "Electricity", gas: "Gas", water: "Water" },
+    bcTypes: { electricity: "Electricity", gas: "Gas", water: "Water", heat: "Heat" },
     bcNotConfigured: "No {type} source is configured in your Energy Dashboard yet.",
     bcKpiForecast: "Cost forecast (incl. base fee)",
     bcKpiForecastNoBase: "Cost forecast (excl. base fee)",
@@ -707,7 +710,7 @@ const STRINGS = {
     feeNamePlaceholder: "e.g. Electricity base fee",
     feeType: "Energy type",
     feeBookingMode: "How to book",
-    feeEnergyTypes: { electricity: "Electricity (kWh)", gas: "Gas (m³)", water: "Water (m³)" },
+    feeEnergyTypes: { electricity: "Electricity (kWh)", gas: "Gas (m³)", water: "Water (m³)", heat: "Heat (kWh)" },
     feeBookingModes: { pro_rata: "Spread evenly over every hour", lump_sum: "Book at the start of each cycle (e.g. every 1st of the month)" },
     feeBookingHint: "Tip: Spreading evenly avoids a cost spike on the 1st of every month.",
     feeCycles: { daily: "Daily", monthly: "Monthly", yearly: "Yearly" },
@@ -857,8 +860,11 @@ const STRINGS = {
       battery: "Batterie",
       gas: "Gas",
       water: "Wasser",
+      heat: "Wärme / Fernwärme",
       device_consumption: "Einzelgeräte (Strom)",
+      device_consumption_gas: "Einzelgeräte (Gas)",
       device_consumption_water: "Einzelgeräte (Wasser)",
+      device_consumption_heat: "Einzelgeräte (Wärme)",
     },
     strategies: {
       remove_spike: "Fehlmessung entfernen (auf 0 setzen)",
@@ -936,7 +942,7 @@ const STRINGS = {
     bcTitle: "Abschlag & Rechnung",
     bcSubtitle: "Verfolge deinen monatlichen Abschlag samt Guthaben-/Nachzahlungs-Prognose – und prüfe bei Bedarf optional eine echte Rechnung gegen Home Assistant (rein zur Übersicht, verändert keine Daten).",
     bcTypeLabel: "Energieart",
-    bcTypes: { electricity: "Strom", gas: "Gas", water: "Wasser" },
+    bcTypes: { electricity: "Strom", gas: "Gas", water: "Wasser", heat: "Wärme" },
     bcNotConfigured: "Für {type} ist im Energiedashboard noch keine Quelle eingerichtet.",
     bcKpiForecast: "Kosten-Prognose (inkl. Grundgebühr)",
     bcKpiForecastNoBase: "Kosten-Prognose (ohne Grundgebühr)",
@@ -1455,7 +1461,7 @@ const STRINGS = {
     feeNamePlaceholder: "z. B. Strom Grundgebühr",
     feeType: "Energieart",
     feeBookingMode: "Verteilung",
-    feeEnergyTypes: { electricity: "Strom (kWh)", gas: "Gas (m³)", water: "Wasser (m³)" },
+    feeEnergyTypes: { electricity: "Strom (kWh)", gas: "Gas (m³)", water: "Wasser (m³)", heat: "Wärme (kWh)" },
     feeBookingModes: { pro_rata: "Gleichmäßig auf jede Stunde verteilen", lump_sum: "Am Anfang jedes Zyklus buchen (z. B. jeden 1. des Monats)" },
     feeBookingHint: "Tipp: Gleichmäßiges Verteilen verhindert eine Kostenspitze an jedem 1. des Monats.",
     feeCycles: { daily: "Täglich", monthly: "Monatlich", yearly: "Jährlich" },
@@ -1656,7 +1662,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this._bcType = "electricity";
     this._bcData = null;
     this._bcItems = [];
-    this._bcAvail = { electricity: true, gas: false, water: false };
+    this._bcAvail = { electricity: true, gas: false, water: false, heat: false };
     this._bcSelectedId = null;
     this._bcEditingId = null;
     this._bcFormOpen = false;
@@ -2294,7 +2300,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     const canPreview = !this._busy && Boolean(this._mrOldId) && Boolean(this._mrNewId) && this._mrOldId !== this._mrNewId;
     const canApply = !this._busy && Boolean(p) && (!largeOverlap || this._mrOverlapAck);
 
-    const genericNames = new Set(["energie", "energy", "strom", "power", "gas", "wasser", "water"]);
+    const genericNames = new Set(["energie", "energy", "strom", "power", "gas", "wasser", "water", "waerme", "wärme", "fernwaerme", "fernwärme", "heat"]);
     const nameCounts = {};
     for (const s of this._mrSources) {
       const n = this._sensorName(s.statistic_id);
@@ -2482,7 +2488,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     const fmtVal = (v, u) => `${Number(v || 0).toLocaleString(lang, { maximumFractionDigits: 3 })}${u ? " " + u : ""}`;
     const fmtSigned = (v, u) => `${Number(v) > 0 ? "+" : ""}${Number(v || 0).toLocaleString(lang, { maximumFractionDigits: 3 })}${u ? " " + u : ""}`;
     const canAct = !this._busy && Boolean(this._drSensorId);
-    const genericNames = new Set(["energie", "energy", "strom", "power", "gas", "wasser", "water"]);
+    const genericNames = new Set(["energie", "energy", "strom", "power", "gas", "wasser", "water", "waerme", "wärme", "fernwaerme", "fernwärme", "heat"]);
     const nameCounts = {};
     for (const s of this._mrSources) {
       const n = this._sensorName(s.statistic_id);
@@ -2787,7 +2793,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     const done = this._mrdDoneInfo;
     const selectedSrc = this._mrSources.find((s) => s.statistic_id === this._mrdSensorId);
     const unitLabel = selectedSrc ? selectedSrc.unit : "";
-    const genericNames = new Set(["energie", "energy", "strom", "power", "gas", "wasser", "water"]);
+    const genericNames = new Set(["energie", "energy", "strom", "power", "gas", "wasser", "water", "waerme", "wärme", "fernwaerme", "fernwärme", "heat"]);
     const nameCounts = {};
     for (const s of this._mrSources) {
       const n = this._sensorName(s.statistic_id);
@@ -3583,7 +3589,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
                     ${(() => {
                       const srcMeta = this._costSources.find((s) => s.statistic_id === c.source_statistic);
                       const cat = srcMeta ? srcMeta.category : "";
-                      const eType = cat === "gas" ? "gas" : cat === "water" ? "water" : "electricity";
+                      const eType = cat === "gas" ? "gas" : cat === "water" ? "water" : cat === "heat" ? "heat" : "electricity";
                       const matchingFee = this._baseFees.find((bf) => bf.energy_type === eType && Array.isArray(bf.periods) && bf.periods.length);
                       if (!matchingFee || !selRows.length) return "";
                       let baseSum = 0;
@@ -3703,7 +3709,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         type: "energy_dashboard_toolbox/bill_check_list",
       });
       this._bcItems = res.items || [];
-      this._bcAvail = res.available_types || { electricity: true, gas: false, water: false };
+      this._bcAvail = res.available_types || { electricity: true, gas: false, water: false, heat: false };
       if (!this._bcSelectedId || !this._bcItems.some((x) => x.entry_id === this._bcSelectedId)) {
         this._bcSelectedId = this._bcItems.length ? this._bcItems[0].entry_id : null;
       }
@@ -3991,7 +3997,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           <div class="toolbar" style="margin-bottom:10px">
             <label>${t.bcTypeLabel}:
               <select id="bc-type">
-                ${["electricity", "gas", "water"].map((et) => `<option value="${et}" ${this._bcType === et ? "selected" : ""}>${this._esc(t.bcTypes[et])}</option>`).join("")}
+                ${["electricity", "gas", "water", "heat"].map((et) => `<option value="${et}" ${this._bcType === et ? "selected" : ""}>${this._esc(t.bcTypes[et])}</option>`).join("")}
               </select>
             </label>
           </div>
@@ -4686,7 +4692,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
             </label>
             <label>${t.bcTypeLabel}
               <select id="ts-type">
-                ${["electricity", "gas", "water"].map((et) => `<option value="${et}" ${this._tsType === et ? "selected" : ""}>${this._esc(t.bcTypes[et])}</option>`).join("")}
+                ${["electricity", "gas", "water", "heat"].map((et) => `<option value="${et}" ${this._tsType === et ? "selected" : ""}>${this._esc(t.bcTypes[et])}</option>`).join("")}
               </select>
             </label>
             <label>${this._esc(t.tsUnitPriceLabel.replace("{cur}", cur).replace("{unit}", formUnit))}
@@ -5661,6 +5667,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
               <option value="electricity" ${this._feeForm.energy_type === "electricity" ? "selected" : ""}>${t.feeEnergyTypes.electricity}</option>
               <option value="gas" ${this._feeForm.energy_type === "gas" ? "selected" : ""}>${t.feeEnergyTypes.gas}</option>
               <option value="water" ${this._feeForm.energy_type === "water" ? "selected" : ""}>${t.feeEnergyTypes.water}</option>
+              <option value="heat" ${this._feeForm.energy_type === "heat" ? "selected" : ""}>${t.feeEnergyTypes.heat}</option>
             </select>
           </label>
           <label>${t.feeBookingMode}
@@ -5884,8 +5891,11 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       "battery",
       "gas",
       "water",
+      "heat",
       "device_consumption",
+      "device_consumption_gas",
       "device_consumption_water",
+      "device_consumption_heat",
     ];
     const grouped = {};
     for (const cat of categoryOrder) grouped[cat] = [];
@@ -6720,7 +6730,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
           </span>
           <div class="header-titles">
             <h1>${t.title}</h1>
-            <span class="alpha">v${this._esc(this._overview?.version || "1.6.0")}</span>
+            <span class="alpha">v${this._esc(this._overview?.version || "2.0.0-beta.1")}</span>
           </div>
         </div>
       </header>
@@ -6834,7 +6844,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         `;
       })() : ""}
       ${this._showFeedback ? (() => {
-        const ver = encodeURIComponent(`v${this._overview?.version || "1.6.0"}`);
+        const ver = encodeURIComponent(`v${this._overview?.version || "2.0.0-beta.1"}`);
         const haVer = encodeURIComponent(String(this._hass?.config?.version || ""));
         const areaMap = {
           overview: "Overview",
@@ -7333,7 +7343,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       this._syncCostFormFromDom();
       const srcMeta = this._costSources.find((s) => s.statistic_id === this._costForm.source_statistic);
       const cat = srcMeta ? srcMeta.category : "";
-      const eType = cat === "gas" ? "gas" : cat === "water" ? "water" : "electricity";
+      const eType = cat === "gas" ? "gas" : cat === "water" ? "water" : cat === "heat" ? "heat" : "electricity";
       const bf = this._baseFees.find((b) => b.energy_type === eType && b.periods?.length) || this._baseFees[0];
       if (!bf || !bf.periods?.length) return;
       this._costForm.periods = bf.periods.map((p, idx) => ({
@@ -7354,7 +7364,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
       const cp = this._costProfiles.find((p) => {
         const meta = this._costSources.find((s) => s.statistic_id === p.source_statistic);
         const cat = meta ? meta.category : "";
-        const eType = cat === "gas" ? "gas" : cat === "water" ? "water" : "electricity";
+        const eType = cat === "gas" ? "gas" : cat === "water" ? "water" : cat === "heat" ? "heat" : "electricity";
         return eType === this._feeForm.energy_type && p.periods?.length;
       }) || this._costProfiles[0];
       if (!cp || !cp.periods?.length) return;

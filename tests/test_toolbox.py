@@ -706,7 +706,7 @@ def test_extract_source_entries_v1_and_gas_devices() -> None:
     assert ("device_consumption_gas", "sensor.boiler") in by_cat
 
 
-def test_extract_source_entries_v2_schema_and_ignore_heat() -> None:
+def test_extract_source_entries_v2_schema_with_heat() -> None:
     from custom_components.energy_dashboard_toolbox.core.energy_sources import (
         extract_native_fixed_costs,
         extract_source_entries,
@@ -767,19 +767,51 @@ def test_extract_source_entries_v2_schema_and_ignore_heat() -> None:
     assert by_cat[("battery", "sensor.bat_to_home")]["direction"] == "discharge"
     assert ("battery", "sensor.bat_to_grid") in by_cat
     assert by_cat[("battery", "sensor.bat_to_grid")]["direction"] == "discharge"
+    assert ("heat", "sensor.heat") in by_cat
+    assert by_cat[("heat", "sensor.heat")]["cost_statistic_id"] == "sensor.heat_cost"
     assert ("device_consumption", "sensor.washer") in by_cat
     assert ("device_consumption_water", "sensor.garden") in by_cat
     assert ("device_consumption_gas", "sensor.stove") in by_cat
-    # Ignored entries: heat + whole-home meter
+    assert ("device_consumption_heat", "sensor.radiator") in by_cat
+    # Whole-home meter remains ignored
     all_ids = {e["statistic_id"] for e in entries}
-    assert "sensor.heat" not in all_ids
-    assert "sensor.radiator" not in all_ids
     assert "sensor.whole_home" not in all_ids
 
     fixed = extract_native_fixed_costs(data)
-    assert len(fixed) == 1
-    assert fixed[0]["id"] == "fc1"
-    assert fixed[0]["resource"] == "electricity"
+    assert [(f["id"], f["resource"]) for f in fixed] == [
+        ("fc1", "electricity"),
+        ("fc2", "heat"),
+    ]
+
+
+def test_unit_to_kwh_heat_units_and_legacy_heat_extraction() -> None:
+    from custom_components.energy_dashboard_toolbox.core.energy_sources import (
+        extract_source_entries,
+    )
+    from custom_components.energy_dashboard_toolbox.modules.device_costs.calculator import (
+        unit_to_kwh,
+    )
+
+    assert unit_to_kwh(1000.0, "Wh") == 1.0
+    assert unit_to_kwh(2.5, "kWh") == 2.5
+    assert unit_to_kwh(1.0, "MWh") == 1000.0
+    assert abs(unit_to_kwh(3.6, "GJ") - 1000.0) < 1e-6
+    assert abs(unit_to_kwh(3.6, "MJ") - 1.0) < 1e-6
+    assert abs(unit_to_kwh(3600.0, "kJ") - 1.0) < 1e-6
+    assert abs(unit_to_kwh(3_600_000.0, "J") - 1.0) < 1e-6
+
+    legacy = {
+        "energy_sources": [
+            {"type": "heat", "stat_energy_from": "sensor.legacy_heat", "stat_cost": None}
+        ],
+        "device_consumption_heat": [
+            {"stat_consumption": "sensor.legacy_radiator", "name": "Radiator"}
+        ],
+    }
+    entries = extract_source_entries(legacy)
+    by_cat = {(e["category"], e["statistic_id"]) for e in entries}
+    assert ("heat", "sensor.legacy_heat") in by_cat
+    assert ("device_consumption_heat", "sensor.legacy_radiator") in by_cat
 
 
 def test_native_fixed_costs_estimation_and_no_double_counting() -> None:

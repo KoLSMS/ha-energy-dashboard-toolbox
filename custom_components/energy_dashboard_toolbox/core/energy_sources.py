@@ -4,10 +4,7 @@ Supports both the legacy Energy storage schema (HA <= 2026.12: `energy_sources`,
 `device_consumption*`, `grid`/`solar`/`battery`) and storage version 2
 (HA >= 2027.1: `sources`, `devices` with `resource`, `meter`/`production`/`storage`,
 flat grid import/export fields with `*_export` price keys, directional battery stats,
-and native `fixed_costs`).
-
-Heat (`resource: "heat"`) is intentionally ignored until validated on a live
-HA 2027.1 setup.
+heat / district heating `resource: "heat"`, and native `fixed_costs`).
 """
 
 from __future__ import annotations
@@ -19,11 +16,12 @@ from homeassistant.core import HomeAssistant
 
 _LOGGER = logging.getLogger(__name__)
 
-_SUPPORTED_METER_RESOURCES = frozenset({"gas", "water"})
+_SUPPORTED_METER_RESOURCES = frozenset({"gas", "water", "heat"})
 _DEVICE_RESOURCE_TO_CATEGORY = {
     "electricity": "device_consumption",
     "water": "device_consumption_water",
     "gas": "device_consumption_gas",
+    "heat": "device_consumption_heat",
 }
 # From Home Assistant's battery perspective:
 # - `stat_energy_to` = energy flowing INTO the battery (charge)
@@ -65,10 +63,6 @@ def _extract_v2_source(
     """Extract normalized entries from a storage v2 (HA >= 2027.1) source object."""
     resource = str(source.get("resource") or "")
     source_type = str(source.get("type") or "")
-
-    # Heat is intentionally ignored for v1.6.0-beta.1 until live-tested
-    if resource == "heat":
-        return
 
     if resource == "electricity":
         if source_type == "meter":
@@ -173,8 +167,6 @@ def _extract_v1_source(
 ) -> None:
     """Extract normalized entries from a legacy storage v1 (HA <= 2026.12) source object."""
     source_type = str(source.get("type", "unknown"))
-    if source_type == "heat":
-        return
 
     if source_type == "grid":
         for flow in source.get("flow_from") or []:
@@ -317,8 +309,6 @@ def extract_source_entries(data: dict[str, Any]) -> list[dict[str, Any]]:
             if not stat:
                 continue
             resource = str(device.get("resource") or "electricity")
-            if resource == "heat":
-                continue
             cat = _DEVICE_RESOURCE_TO_CATEGORY.get(resource)
             if not cat:
                 continue
@@ -339,6 +329,7 @@ def extract_source_entries(data: dict[str, Any]) -> list[dict[str, Any]]:
             ("device_consumption", "device_consumption"),
             ("device_consumption_water", "device_consumption_water"),
             ("device_consumption_gas", "device_consumption_gas"),
+            ("device_consumption_heat", "device_consumption_heat"),
         ):
             for device in data.get(key) or []:
                 if isinstance(device, dict) and (stat := device.get("stat_consumption")):
@@ -359,13 +350,13 @@ def extract_source_entries(data: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def extract_native_fixed_costs(data: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return native HA 2027.1+ fixed cost entries (excluding `heat`)."""
+    """Return native HA 2027.1+ fixed cost entries (electricity, gas, water, heat)."""
     out: list[dict[str, Any]] = []
     for item in data.get("fixed_costs") or []:
         if not isinstance(item, dict):
             continue
         resource = str(item.get("resource") or "")
-        if resource == "heat" or resource not in ("electricity", "gas", "water"):
+        if resource not in ("electricity", "gas", "water", "heat"):
             continue
         period = str(item.get("period") or "month")
         if period not in ("day", "month", "year"):

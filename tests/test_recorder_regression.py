@@ -2545,3 +2545,170 @@ def test_partial_adjust_recovery_sum_state_combos_null_and_retry(tmp_path: Path)
     finally:
         _exit_patches(patches)
         recorder.dispose()
+
+
+def test_heat_resource_health_backfill_bill_check_tariff_sim_and_fixed_costs(tmp_path: Path) -> None:
+    from custom_components.energy_dashboard_toolbox.core.health import async_run_health_check
+
+    recorder = _FakeRecorder(tmp_path / "ha.db")
+    hass = _FakeHass(tmp_path, recorder)
+    patches = _make_recorder_patches(recorder)
+    _enter_patches(patches)
+    try:
+        t0 = datetime(2027, 1, 2, 0, 0, tzinfo=timezone.utc)
+        # Seed a district heating sensor in GJ (3.6 GJ delta == 1000.0 kWh)
+        _seed_stat(
+            recorder,
+            statistic_id="sensor.district_heat",
+            unit="GJ",
+            unit_class="energy",
+            rows=[
+                (t0, 10.0, 10.0),
+                (t0 + timedelta(hours=1), 13.6, 13.6),
+            ],
+        )
+        # Another heat sensor with unit_class=None to ensure GJ unit filter blocks it from cost targets
+        _seed_stat(
+            recorder,
+            statistic_id="sensor.heat_aux_gj",
+            unit="GJ",
+            unit_class=None,
+            rows=[(t0, 1.0, 1.0)],
+        )
+        _seed_stat(
+            recorder,
+            statistic_id="sensor.district_heat_cost",
+            unit="EUR",
+            unit_class=None,
+            rows=[
+                (t0, 0.0, 0.0),
+                (t0 + timedelta(hours=1), 120.0, 120.0),
+            ],
+        )
+        _seed_stat(
+            recorder,
+            statistic_id="sensor.heat_fixed_cost",
+            unit="EUR",
+            unit_class=None,
+            rows=[
+                (datetime(2026, 12, 31, 23, 0, tzinfo=timezone.utc), 0.0, 0.0),
+                (datetime(2027, 1, 1, 0, 0, tzinfo=timezone.utc), 40.0, 40.0),
+            ],
+        )
+
+        ed_data = {
+            "sources": [
+                {
+                    "resource": "heat",
+                    "type": "meter",
+                    "stat_energy_from": "sensor.district_heat",
+                    "stat_cost": "sensor.district_heat_cost",
+                },
+                {
+                    "resource": "heat",
+                    "type": "meter",
+                    "stat_energy_from": "sensor.heat_no_cost",
+                    "stat_cost": None,
+                },
+            ],
+            "devices": [
+                {"resource": "heat", "stat_consumption": "sensor.radiator_living", "name": "Living Radiator"},
+            ],
+            "fixed_costs": [
+                {
+                    "id": "fc-heat",
+                    "resource": "heat",
+                    "name": "District heat fee",
+                    "number_amount": 40.0,
+                    "entity_amount": None,
+                    "period": "month",
+                }
+            ],
+        }
+        hass.data["energy"] = {"fixed_cost_sensors": {"fc-heat": "sensor.heat_fixed_cost"}}
+        _seed_stat(
+            recorder,
+            statistic_id="sensor.heat_no_cost",
+            unit="kWh",
+            unit_class="energy",
+            rows=[(t0, 0.0, 0.0)],
+        )
+
+        with patch(
+            "custom_components.energy_dashboard_toolbox.core.health.async_get_energy_dashboard_data",
+            return_value=ed_data,
+        ), patch.object(ws, "async_get_energy_dashboard_data", return_value=ed_data):
+            # 1. Health check flags missing cost on `heat` and marks supports_cost=True
+            health = asyncio.run(async_run_health_check(hass))
+            by_sid = {s["statistic_id"]: s for s in health["sources"]}
+            assert by_sid["sensor.district_heat"]["supports_cost"] is True
+            assert by_sid["sensor.heat_no_cost"]["status"] == "info"
+            assert any(
+                i["statistic_id"] == "sensor.heat_no_cost" and i["code"] == "missing_cost"
+                for i in health["issues"]
+            )
+
+            # 2. Cost backfill sources keeps GJ unit and excludes GJ sensors from cost targets
+            cb_conn = _FakeConn()
+            asyncio.run(_unwrap(ws.ws_cost_backfill_sources)(hass, cb_conn, {"id": 1}))
+            assert cb_conn.error is None
+            all_src = {s["statistic_id"]: s for s in cb_conn.result["all_energy_sources"]}
+            assert all_src["sensor.district_heat"]["unit"] == "GJ"
+            assert "sensor.district_heat" not in cb_conn.result["all_cost_statistics"]
+            assert "sensor.heat_aux_gj" not in cb_conn.result["all_cost_statistics"]
+            assert "sensor.district_heat_cost" in cb_conn.result["all_cost_statistics"]
+
+            # 3. Native fixed_costs resolves recorded heat fee (40.00 EUR)
+            fc = asyncio.run(
+                ws.async_resolve_native_fixed_cost(
+                    hass, ed_data, date(2027, 1, 1), date(2027, 1, 31), "heat"
+                )
+            )
+            assert fc == {
+                "amount": 40.0,
+                "mode": "recorded",
+                "recorded_amount": 40.0,
+                "estimated_amount": 0.0,
+            }
+
+            # 4. Bill check converts 3.6 GJ -> 1000.0 kWh and exposes heat in available_types
+            bc = asyncio.run(
+                ws._compute_bill_check_payload(
+                    hass,
+                    "heat",
+                    overrides={
+                        "start": "2027-01-01",
+                        "end": "2027-01-31",
+                        "monthly_prepayment": 200.0,
+                    },
+                )
+            )
+            assert bc["unit"] == "kWh"
+            assert bc["available_types"]["heat"] is True
+            assert abs(bc["ha_usage"] - 1000.0) < 1e-4
+            assert abs(bc["ha_energy_cost"] - 120.0) < 1e-4
+            assert abs(bc["ha_base_fee_cost"] - 40.0) < 1e-4
+            assert bc["base_fee_source"] == "ha_native"
+
+            # 5. Tariff simulator converts 3.6 GJ -> 1000.0 kWh and calculates alternative heat cost
+            ts = asyncio.run(
+                ws._compute_single_tariff_sim(
+                    hass,
+                    {
+                        "tariff_id": "heat_alt",
+                        "name": "Alt Heat",
+                        "energy_type": "heat",
+                        "alt_unit_price": 0.10,
+                        "alt_base_fee_monthly": 30.0,
+                    },
+                    "last_30_days",
+                )
+            )
+            assert ts["has_sources"] is True
+            assert ts["unit"] == "kWh"
+            assert abs(ts["total_usage"] - 1000.0) < 1e-4
+            assert abs(ts["alt_energy_cost"] - 100.0) < 1e-4
+            assert ts["base_fee_source"] == "ha_native"
+    finally:
+        _exit_patches(patches)
+        recorder.dispose()

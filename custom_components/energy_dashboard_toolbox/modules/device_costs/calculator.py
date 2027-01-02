@@ -11,12 +11,20 @@ from ..cost_backfill.periods import PricePeriod
 
 
 def unit_to_kwh(value: float, unit: str | None) -> float:
-    """Convert Wh/kWh/MWh values to kWh."""
+    """Convert Wh/kWh/MWh/J/kJ/MJ/GJ energy values to kWh."""
     u = str(unit or "kWh").strip()
     if u == "Wh":
         return value / 1000.0
     if u == "MWh":
         return value * 1000.0
+    if u == "GJ":
+        return value * (1_000_000_000.0 / 3_600_000.0)
+    if u == "MJ":
+        return value * (1_000_000.0 / 3_600_000.0)
+    if u == "kJ":
+        return value * (1_000.0 / 3_600_000.0)
+    if u == "J":
+        return value / 3_600_000.0
     return value
 
 

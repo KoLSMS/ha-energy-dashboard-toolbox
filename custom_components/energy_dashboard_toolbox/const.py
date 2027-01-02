@@ -6,7 +6,7 @@ from typing import Final
 
 DOMAIN: Final = "energy_dashboard_toolbox"
 NAME: Final = "Energy Dashboard Toolbox"
-VERSION: Final = "1.6.0"
+VERSION: Final = "2.0.0-beta.1"
 
 PANEL_URL_PATH: Final = "energy-toolbox"
 PANEL_TITLE: Final = "Energy Toolbox"
@@ -127,10 +127,12 @@ BOOKING_MODES: Final[tuple[str, ...]] = (
 ENERGY_TYPE_ELECTRICITY: Final = "electricity"
 ENERGY_TYPE_GAS: Final = "gas"
 ENERGY_TYPE_WATER: Final = "water"
+ENERGY_TYPE_HEAT: Final = "heat"
 ENERGY_TYPES: Final[tuple[str, ...]] = (
     ENERGY_TYPE_ELECTRICITY,
     ENERGY_TYPE_GAS,
     ENERGY_TYPE_WATER,
+    ENERGY_TYPE_HEAT,
 )
 
 

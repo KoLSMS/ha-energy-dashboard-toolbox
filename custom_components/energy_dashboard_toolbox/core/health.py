@@ -41,7 +41,7 @@ async def async_run_health_check(hass: HomeAssistant) -> dict[str, Any]:
                     "message": f"No long-term sum statistic found for {stat_id}.",
                 }
             )
-        elif category in ("grid_from", "gas", "water") and not has_cost:
+        elif category in ("grid_from", "gas", "water", "heat") and not has_cost:
             status = "info"
             issues.append(
                 {
@@ -70,7 +70,7 @@ async def async_run_health_check(hass: HomeAssistant) -> dict[str, Any]:
                 "unit": unit,
                 "cost_statistic_id": entry.get("cost_statistic_id"),
                 "has_cost_tracking": has_cost,
-                "supports_cost": category in ("grid_from", "grid_to", "gas", "water"),
+                "supports_cost": category in ("grid_from", "grid_to", "gas", "water", "heat"),
                 "exists_in_recorder": exists_in_recorder,
                 "status": status,
             }
