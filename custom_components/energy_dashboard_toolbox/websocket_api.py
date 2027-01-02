@@ -71,6 +71,9 @@ from .const import (
     DEFAULT_STRATEGY,
     DOMAIN,
     ENERGY_TYPES,
+    CONF_GAS_UNIT,
+    GAS_UNIT_M3,
+    GAS_UNITS,
     MODULE_BASE_FEE,
     MODULE_COST_BACKFILL,
     MODULE_DATA_REPAIR,
@@ -2073,6 +2076,7 @@ async def ws_base_fee_list(
         vol.Optional("fee_id"): str,
         vol.Required("name"): str,
         vol.Required("energy_type"): vol.In(ENERGY_TYPES),
+        vol.Optional(CONF_GAS_UNIT, default=GAS_UNIT_M3): vol.In(GAS_UNITS),
         vol.Required("booking_mode"): vol.In(BOOKING_MODES),
         vol.Required("periods"): [
             vol.Schema(
@@ -2124,10 +2128,15 @@ async def ws_base_fee_save(
         }
         for p in parsed_periods
     ]
+    energy_type = str(msg["energy_type"])
+    gas_unit = str(msg.get(CONF_GAS_UNIT) or GAS_UNIT_M3)
+    if energy_type != "gas":
+        gas_unit = GAS_UNIT_M3
     new_item = {
         "id": fee_id,
         "name": name,
-        "energy_type": str(msg["energy_type"]),
+        "energy_type": energy_type,
+        CONF_GAS_UNIT: gas_unit,
         "booking_mode": str(msg["booking_mode"]),
         "periods": normalized_periods,
     }

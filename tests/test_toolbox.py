@@ -814,6 +814,76 @@ def test_unit_to_kwh_heat_units_and_legacy_heat_extraction() -> None:
     assert ("device_consumption_heat", "sensor.legacy_radiator") in by_cat
 
 
+def test_base_fee_energy_sensor_gas_unit_and_heat() -> None:
+    from unittest.mock import MagicMock
+
+    from homeassistant.components.sensor import SensorDeviceClass
+    from homeassistant.const import UnitOfEnergy, UnitOfVolume
+
+    from custom_components.energy_dashboard_toolbox.sensor import BaseFeeEnergySensor
+
+    hass = MagicMock()
+
+    # Default gas -> m³ with device_class=gas
+    s_gas_m3 = BaseFeeEnergySensor(
+        hass, "entry1", "f1", {"name": "Gas Fee", "energy_type": "gas"}
+    )
+    assert s_gas_m3.device_class == SensorDeviceClass.GAS
+    assert s_gas_m3.native_unit_of_measurement == UnitOfVolume.CUBIC_METERS
+    assert s_gas_m3.icon == "mdi:fire"
+
+    # Gas in kWh -> device_class=energy (avoids HA "Unexpected unit of measurement" warning!)
+    s_gas_kwh = BaseFeeEnergySensor(
+        hass,
+        "entry1",
+        "f2",
+        {"name": "Gas Fee kWh", "energy_type": "gas", "gas_unit": "kWh"},
+    )
+    assert s_gas_kwh.device_class == SensorDeviceClass.ENERGY
+    assert s_gas_kwh.native_unit_of_measurement == UnitOfEnergy.KILO_WATT_HOUR
+    assert s_gas_kwh.icon == "mdi:fire"
+
+    # Live reconfiguration m³ -> kWh -> m³ triggers state write only when changed
+    s_gas_m3.hass = hass
+    s_gas_m3.async_write_ha_state = MagicMock()
+    s_gas_m3.apply_unit_config("gas", "kWh")
+    assert s_gas_m3.device_class == SensorDeviceClass.ENERGY
+    assert s_gas_m3.native_unit_of_measurement == UnitOfEnergy.KILO_WATT_HOUR
+    s_gas_m3.async_write_ha_state.assert_called_once()
+
+    s_gas_m3.async_write_ha_state.reset_mock()
+    s_gas_m3.apply_unit_config("gas", "kWh")
+    s_gas_m3.async_write_ha_state.assert_not_called()
+
+    s_gas_m3.apply_unit_config("gas", "m³")
+    assert s_gas_m3.device_class == SensorDeviceClass.GAS
+    assert s_gas_m3.native_unit_of_measurement == UnitOfVolume.CUBIC_METERS
+    s_gas_m3.async_write_ha_state.assert_called_once()
+
+    # Heat -> device_class=energy, kWh, radiator icon
+    s_heat = BaseFeeEnergySensor(
+        hass, "entry1", "f3", {"name": "Heat Fee", "energy_type": "heat"}
+    )
+    assert s_heat.device_class == SensorDeviceClass.ENERGY
+    assert s_heat.native_unit_of_measurement == UnitOfEnergy.KILO_WATT_HOUR
+    assert s_heat.icon == "mdi:radiator"
+
+    # Electricity & Water unchanged
+    s_elec = BaseFeeEnergySensor(
+        hass, "entry1", "f4", {"name": "Power Fee", "energy_type": "electricity"}
+    )
+    assert s_elec.device_class == SensorDeviceClass.ENERGY
+    assert s_elec.native_unit_of_measurement == UnitOfEnergy.KILO_WATT_HOUR
+    assert s_elec.icon == "mdi:lightning-bolt-outline"
+
+    s_water = BaseFeeEnergySensor(
+        hass, "entry1", "f5", {"name": "Water Fee", "energy_type": "water"}
+    )
+    assert s_water.device_class == SensorDeviceClass.WATER
+    assert s_water.native_unit_of_measurement == UnitOfVolume.CUBIC_METERS
+    assert s_water.icon == "mdi:water"
+
+
 def test_native_fixed_costs_estimation_and_no_double_counting() -> None:
     from custom_components.energy_dashboard_toolbox.modules.device_costs.calculator import (
         estimate_native_fixed_costs_for_dates,

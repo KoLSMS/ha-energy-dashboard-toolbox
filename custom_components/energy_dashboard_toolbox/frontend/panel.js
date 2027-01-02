@@ -705,10 +705,14 @@ const STRINGS = {
     feeNativeNote: "Note: Home Assistant is introducing built-in fixed costs (once per period from setup onwards) in January. Use this tool if you want fees spread evenly across every hour (no spike on the 1st), to add past months/years, or to keep a date-range tariff history.",
     feeExternalNote: "Already detected in your Energy Dashboard (managed externally, e.g. by Energy Base Fee): {names}. You do not need to recreate it here.",
     feeAddBtn: "Add base fee",
-    feeEmpty: "No base fees configured yet. Click 'Add base fee' to track fixed daily, monthly, or yearly charges for electricity, gas, or water.",
+    feeEmpty: "No base fees configured yet. Click 'Add base fee' to track fixed daily, monthly, or yearly charges for electricity, gas, water, or heat.",
     feeName: "Name",
     feeNamePlaceholder: "e.g. Electricity base fee",
     feeType: "Energy type",
+    feeGasUnit: "Gas unit",
+    feeGasUnits: { "m³": "m³ (Volume)", "kWh": "kWh (Energy)" },
+    feeGasUnitHint: "Choose kWh if your existing gas meter in the Energy Dashboard measures in kWh. Uses device_class: energy to avoid HA unit warnings.",
+    feeAmountRequired: "Please enter a fee amount for every period.",
     feeBookingMode: "How to book",
     feeEnergyTypes: { electricity: "Electricity (kWh)", gas: "Gas (m³)", water: "Water (m³)", heat: "Heat (kWh)" },
     feeBookingModes: { pro_rata: "Spread evenly over every hour", lump_sum: "Book at the start of each cycle (e.g. every 1st of the month)" },
@@ -1456,10 +1460,14 @@ const STRINGS = {
     feeNativeNote: "Hinweis: Home Assistant bringt ab Januar eigene Fixkosten (Einmalbetrag ab Einrichtung) mit. Nutze dieses Werkzeug, wenn du Gebühren gleichmäßig auf jede Stunde verteilen möchtest (keine Spitze am 1. des Monats), vergangene Monate/Jahre nachtragen oder mehrere Tarifzeiträume pflegen willst.",
     feeExternalNote: "Bereits im Energiedashboard erkannt (extern verwaltet, z. B. über Energy Base Fee): {names}. Du musst sie hier nicht noch einmal anlegen.",
     feeAddBtn: "Grundgebühr anlegen",
-    feeEmpty: "Noch keine Grundgebühren eingerichtet. Klicke auf „Grundgebühr anlegen“, um feste Tages-, Monats- oder Jahresgebühren für Strom, Gas oder Wasser zu erfassen.",
+    feeEmpty: "Noch keine Grundgebühren eingerichtet. Klicke auf „Grundgebühr anlegen“, um feste Tages-, Monats- oder Jahresgebühren für Strom, Gas, Wasser oder Wärme zu erfassen.",
     feeName: "Name",
     feeNamePlaceholder: "z. B. Strom Grundgebühr",
     feeType: "Energieart",
+    feeGasUnit: "Gas-Einheit",
+    feeGasUnits: { "m³": "m³ (Volumen)", "kWh": "kWh (Energie)" },
+    feeGasUnitHint: "Wähle kWh, wenn dein bestehender Gaszähler im Energiedashboard in kWh misst. Verwendet device_class: energy, um HA-Einheitenwarnungen zu vermeiden.",
+    feeAmountRequired: "Bitte gib für jeden Zeitraum einen Betrag ein.",
     feeBookingMode: "Verteilung",
     feeEnergyTypes: { electricity: "Strom (kWh)", gas: "Gas (m³)", water: "Wasser (m³)", heat: "Wärme (kWh)" },
     feeBookingModes: { pro_rata: "Gleichmäßig auf jede Stunde verteilen", lump_sum: "Am Anfang jedes Zyklus buchen (z. B. jeden 1. des Monats)" },
@@ -5511,6 +5519,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         id: existing.id,
         name: existing.name,
         energy_type: existing.energy_type,
+        gas_unit: existing.gas_unit || "m³",
         booking_mode: existing.booking_mode,
         periods: (existing.periods || []).map((p) => ({
           start: p.start,
@@ -5524,6 +5533,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         id: "",
         name: "",
         energy_type: "electricity",
+        gas_unit: "m³",
         booking_mode: "pro_rata",
         periods: [{ start: `${today.slice(0, 7)}-01`, end: "", fee: "", billing_cycle: "monthly" }],
       };
@@ -5538,6 +5548,8 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     if (nameEl) this._feeForm.name = nameEl.value;
     const typeEl = sr.querySelector("#fee-type");
     if (typeEl) this._feeForm.energy_type = typeEl.value;
+    const gasUnitEl = sr.querySelector("#fee-gas-unit");
+    if (gasUnitEl) this._feeForm.gas_unit = gasUnitEl.value;
     const modeEl = sr.querySelector("#fee-mode");
     if (modeEl) this._feeForm.booking_mode = modeEl.value;
     const rows = sr.querySelectorAll(".fee-period-row");
@@ -5556,9 +5568,9 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     this._syncFeeFormFromDom();
     const f = this._feeForm;
     if (!f) return;
-    const hasEmptyPrice = f.periods.some((p) => String(p.price ?? "").trim() === "");
-    if (hasEmptyPrice) {
-      this._showToast(t.costPriceRequired, true);
+    const hasEmptyFee = f.periods.some((p) => String(p.fee ?? "").trim() === "");
+    if (hasEmptyFee) {
+      this._showToast(t.feeAmountRequired, true);
       return;
     }
     this._busy = true;
@@ -5568,6 +5580,7 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
         type: "energy_dashboard_toolbox/base_fee_save",
         name: f.name.trim(),
         energy_type: f.energy_type,
+        gas_unit: f.energy_type === "gas" ? (f.gas_unit || "m³") : "m³",
         booking_mode: f.booking_mode,
         periods: f.periods.map((p) => ({
           start: p.start,
@@ -5670,6 +5683,14 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
               <option value="heat" ${this._feeForm.energy_type === "heat" ? "selected" : ""}>${t.feeEnergyTypes.heat}</option>
             </select>
           </label>
+          ${this._feeForm.energy_type === "gas" ? `
+          <label>${t.feeGasUnit}
+            <select id="fee-gas-unit">
+              <option value="m³" ${(this._feeForm.gas_unit || "m³") === "m³" ? "selected" : ""}>${t.feeGasUnits["m³"]}</option>
+              <option value="kWh" ${this._feeForm.gas_unit === "kWh" ? "selected" : ""}>${t.feeGasUnits["kWh"]}</option>
+            </select>
+            <span class="muted" style="font-size:11px;font-weight:400">${this._esc(t.feeGasUnitHint)}</span>
+          </label>` : ""}
           <label>${t.feeBookingMode}
             <select id="fee-mode">
               <option value="pro_rata" ${this._feeForm.booking_mode === "pro_rata" ? "selected" : ""}>${t.feeBookingModes.pro_rata}</option>
@@ -5762,7 +5783,11 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
               <div class="card-header">
                 <div>
                   <strong>${this._esc(f.name)}</strong>
-                  <span class="badge muted-b" style="margin-left:8px">${this._esc(t.feeEnergyTypes[f.energy_type] || f.energy_type)}</span>
+                  <span class="badge muted-b" style="margin-left:8px">${this._esc(
+                    f.energy_type === "gas" && f.gas_unit === "kWh"
+                      ? `Gas (kWh)`
+                      : (t.feeEnergyTypes[f.energy_type] || f.energy_type)
+                  )}</span>
                   <span class="badge ${f.linked ? "ok" : "warn"}" style="margin-left:4px">${f.linked ? t.feeLinked : t.feeNotLinked}</span>
                 </div>
                 <div class="header-actions">
@@ -7308,6 +7333,11 @@ class EnergyDashboardToolboxPanel extends HTMLElement {
     if (cancelFeeBtn) cancelFeeBtn.addEventListener("click", () => { this._feeForm = null; this._render(); });
     const saveFeeBtn = this.shadowRoot.querySelector("#btn-save-fee");
     if (saveFeeBtn) saveFeeBtn.addEventListener("click", () => this._saveBaseFee());
+    const feeTypeSel = this.shadowRoot.querySelector("#fee-type");
+    if (feeTypeSel) feeTypeSel.addEventListener("change", () => {
+      this._syncFeeFormFromDom();
+      this._render();
+    });
     const addPeriodBtn = this.shadowRoot.querySelector("#btn-add-period");
     if (addPeriodBtn) addPeriodBtn.addEventListener("click", () => {
       this._syncFeeFormFromDom();

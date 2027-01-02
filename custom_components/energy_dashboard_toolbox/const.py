@@ -134,6 +134,10 @@ ENERGY_TYPES: Final[tuple[str, ...]] = (
     ENERGY_TYPE_WATER,
     ENERGY_TYPE_HEAT,
 )
+CONF_GAS_UNIT: Final = "gas_unit"
+GAS_UNIT_M3: Final = "m³"
+GAS_UNIT_KWH: Final = "kWh"
+GAS_UNITS: Final[tuple[str, ...]] = (GAS_UNIT_M3, GAS_UNIT_KWH)
 
 
 def signal_base_fee_sync(fee_id: str) -> str:
